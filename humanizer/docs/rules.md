@@ -131,9 +131,10 @@ is above `δ_min` (0 at launch; it may be raised after the first periods, with n
 (GPTZero `2026-11-04-base`, Pangram `pangram-4.1`, Originality.ai `model-5.0`); a new model is taken only at
 the start of a period. An answer from another model than the requested one is an error, never a score.
 All three answer the same text with the same score (measured 2026-11-28: GPTZero 64 of 64 within 0.0003,
-Pangram 64 of 64, Originality.ai 184 of 184; over a day of panel runs Originality.ai gave 4 of 360 answers
-0.01 off, each back on the next call, so its canaries take the median of 3 calls and its scores carry that
-small variance). Originality.ai names only its model line (`model-5.0`), not a
+Pangram 64 of 64, Originality.ai 184 of 184). Originality.ai is not fully deterministic: on a fixed panel
+of 40 texts scored every 6 h, 17 of 520 answers were off (2026-11-28..30), mostly by 0.01, once 8 of 40 in
+one run by up to 0.07, all back 30 s later; its scores carry that small variance, and its canaries take the
+median of 3 calls and confirm a difference a minute later. Originality.ai names only its model line (`model-5.0`), not a
 finer version, so it may change the model behind that name: the canaries (mid-range human texts scored
 again before every evaluation, tolerance 0.001) catch any such change, the queue is held and H is scored again
 before anything is compared. Anyone can score the published texts again and get the same scores

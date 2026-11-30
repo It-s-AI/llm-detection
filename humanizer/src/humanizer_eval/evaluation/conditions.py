@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import time
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -56,9 +57,11 @@ CANARY_TOL_BY_DETECTOR = {"gptzero": 0.02, "winston": 0.005}  # Winston: odd ans
 #: off): its canaries are the median of 5 calls, a difference is confirmed by 5 more calls before it counts
 #: (a model change moves every answer, an odd answer is outvoted), and a canary is only a text whose single
 #: stored H score agrees with that median (an odd stored answer is skipped, never a hold)
-#: Originality.ai (model-5.0) answers a text the same way almost always, now and then 0.01 off (4 of 360
-#: answers on a fixed 40-text panel, 2026-11-28/29, each back the next call): median of 3, confirmed by 3
+#: Originality.ai (model-5.0) answers a text the same way almost always: on a fixed 40-text panel 17 of 520
+#: answers were off (2026-11-28..30), mostly by 0.01, but once 8 of 40 in one run by up to 0.07, all back
+#: 30 s later: median of 3 calls, a difference confirmed by 3 more calls a minute later (out of the burst)
 CANARY_REPEATS = {"winston": 5, "originality": 3}
+CANARY_CONFIRM_DELAY_S = {"originality": 60.0}
 #: candidates tried per repeated detector to find ``CANARIES_PER_DETECTOR`` agreeing ones: most must agree
 CANARY_CANDIDATES = 6
 
@@ -178,6 +181,7 @@ def check(baseline: Mapping[str, Any] | None, watch: Mapping[str, Any] | None,
             runs = _canary_runs(name, watch[name], texts)
             diff = max((abs(_median(r) - y) for r, y in zip(runs, want, strict=True)), default=0.0)
             if diff > canary_tol(name) and name in CANARY_REPEATS:  # confirm: an odd answer is outvoted
+                time.sleep(CANARY_CONFIRM_DELAY_S.get(name, 0.0))
                 more = _canary_runs(name, watch[name], texts)
                 runs = [r + m for r, m in zip(runs, more, strict=True)]
                 diff = max((abs(_median(r) - y) for r, y in zip(runs, want, strict=True)), default=0.0)

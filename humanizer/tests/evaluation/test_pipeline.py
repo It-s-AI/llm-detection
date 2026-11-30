@@ -731,6 +731,8 @@ def test_originality_canary_outvotes_a_rare_odd_answer(monkeypatch):
     from humanizer_eval.evaluation import conditions
 
     base = {"originality": {"versions": ["model-5.0"], "canary": {"texts": ["t"], "scores": [0.53]}}}
+    slept = []
+    monkeypatch.setattr(conditions.time, "sleep", slept.append)
 
     def answers(seq):
         it = iter(seq)
@@ -738,5 +740,8 @@ def test_originality_canary_outvotes_a_rare_odd_answer(monkeypatch):
 
     answers([0.54, 0.53, 0.53])
     assert conditions.check(base, {"originality": object()}) == []
+    answers([0.60, 0.60, 0.60, 0.53, 0.53, 0.53])  # a burst of odd answers: confirmed a minute later, outvoted
+    assert conditions.check(base, {"originality": object()}) == []
+    assert slept == [60.0]
     answers([0.60] * 6)  # the model moved
     assert len(conditions.check(base, {"originality": object()})) == 1

@@ -254,7 +254,8 @@ class Originality(VendorDetector):
     scored; the API gives no finer version than the model's name, so a change behind the same name is caught
     by the canaries (evaluation/conditions.py); an answer by another model is an error. Answers are almost
     always the same (184 of 184 calls on 2026-11-28, incl. mid-range texts and parallel requests; on a fixed
-    40-text panel 4 of 360 answers were 0.01 off and back the next call), so canaries take a median of 3.
+    40-text panel 17 of 520 answers were off, mostly by 0.01, once 8 of 40 in one run by up to 0.07, all back
+    30 s later), so canaries take a median of 3 and confirm a difference a minute later.
     The score is the document's AI share the vendor reports
     (``ai_assisted_percent`` / 100); the length-weighted mean of its sentence scores is a second candidate."""
 
