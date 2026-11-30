@@ -223,6 +223,9 @@ def main() -> int:
             return True
     else:
         snap = MetagraphSnapshot(args.metagraph, netuid=args.netuid)
+        snap.on_load = accounts.link_owners  # a balance is shared by every hotkey of one coldkey
+        with contextlib.suppress(Exception):
+            snap.registration("")  # link the owners now (a stale snapshot is refused later, per call)
         registration, is_registered = snap.registration, snap.is_registered
     hub = HubClient()
     commitment = None if args.metagraph is None else snap.commitment

@@ -13,6 +13,10 @@ sha256, so a statement can always be recomputed.
 All money here is **USDC** (1 USDC = 1 US dollar on the card): your balance, quotes, holds, charges and
 refunds. You pay in **TAO**; it is converted to USDC when it arrives.
 
+**One balance per coldkey.** Every hotkey of the same coldkey (its owner on chain) shares one balance:
+what is left after a run pays for the next submission from a new hotkey, with no refund and no new
+deposit. Each hotkey keeps its own deposit address; TAO sent to any of them lands on the shared balance.
+
 | Item | Unit | Rate (card 2026-11-28b) |
 |---|---|---|
 | Pangram | words per output | 0.05 USDC per 100 words, rounded up per text |
@@ -102,7 +106,8 @@ refunds. You pay in **TAO**; it is converted to USDC when it arrives.
 * A refund is paid in **TAO** to **any address you name** in the request (`--to`, default: your wallet's
   coldkey). Deposits can likewise come from any wallet. Refunds keep working after your hotkey is
   deregistered: they are signed with the hotkey, not checked against the metagraph. Whoever holds your
-  hotkey can therefore withdraw your balance: keep the balance small. The USDC is swapped to TAO on Base at the rate of that moment
+  hotkey can therefore withdraw your balance, and since the balance is shared, any hotkey of your coldkey
+  can withdraw all of it: keep the balance small. The USDC is swapped to TAO on Base at the rate of that moment
   and bridged back to Finney (about 30 minutes: the bridge unstakes). You see the TAO sent and the CCIP
   message id (`refund-status --key K`).
 * The cost of the way back comes out of the refunded amount: the bridge's CCIP fee (about 0.0023 ETH ≈

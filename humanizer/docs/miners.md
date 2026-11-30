@@ -23,7 +23,8 @@ HUMEVAL_SUB=bundle HUMEVAL_IN=items_dir HUMEVAL_OUT=out python harness/run.py   
   registered while you hold a crown: a king whose hotkey loses its registration drops out of the payouts.
 * **A Hugging Face account** with a model repo for the bundle: it may be private while you pay, it must be
   **public** when the evaluation starts.
-* **TAO** for the evaluation hold. Your balance is kept in USDC; a typical quote is about 110–150 USDC,
+* **TAO** for the evaluation hold. Your balance is kept in USDC and shared by all hotkeys of your coldkey
+  (what is left after a run pays for the next one from a new hotkey); a typical quote is about 110–150 USDC,
   depending on the period's number of texts (`miner_submit.py --api <evaluator> info`). You are charged the metered cost (usually less) and the rest stays on your balance.
 
 ## 3. Submit

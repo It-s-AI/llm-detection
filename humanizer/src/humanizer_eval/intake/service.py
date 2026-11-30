@@ -597,10 +597,20 @@ class IntakeService:
             log.debug("no TAO price: %s", e)
         return {**dep, "price_usdc_per_tao": price, **self.balance(hotkey)}
 
+    def _owners(self) -> None:
+        """Read the metagraph snapshot again if it changed: it links new hotkeys to their coldkeys, whose
+        hotkeys share one balance (billing/accounts.py)."""
+        try:
+            self.registration("")
+        except Exception as e:  # a stale snapshot: the links already made still hold
+            log.debug("owners not refreshed: %s", e)
+
     def balance(self, hotkey: str) -> dict[str, Any]:
+        self._owners()
         acc = self.billing.accounts
         out = {"hotkey": hotkey, "currency": "usdc", "balance_usdc": usdc(acc.balance(hotkey)),
-               "available_usdc": usdc(acc.available(hotkey))}  # fmt: skip
+               "available_usdc": usdc(acc.available(hotkey)),
+               "hotkeys_sharing_balance": len(acc.account_hotkeys(hotkey))}  # fmt: skip
         tao = getattr(self.billing, "tao", None)
         if tao is not None:
             out["arriving_usdc"] = usdc(tao.pending_cents(hotkey))
@@ -621,6 +631,7 @@ class IntakeService:
 
     def refund_quote(self, hotkey: str, to: Any, amount_usdc: Any = None) -> dict[str, Any]:
         """What a refund would send now: the TAO estimate after the cost of the way back."""
+        self._owners()
         return self.billing.refund_quote(hotkey, self._dest(to), self._cents(amount_usdc))
 
     def refund(self, hotkey: str, key: str, to: Any, amount_usdc: Any = None) -> dict[str, Any]:
@@ -629,6 +640,7 @@ class IntakeService:
         come out of the amount; the TAO sent is reported."""
         if not re.match(r"^[A-Za-z0-9_-]{8,64}$", key or ""):
             raise ValueError("refund key: 8-64 of [A-Za-z0-9_-] (reuse it to retry safely)")
+        self._owners()
         st = self.billing.refund(hotkey, f"{hotkey}:{key}", self._dest(to), self._cents(amount_usdc))
         return {"refund": st, **self.balance(hotkey)}
 

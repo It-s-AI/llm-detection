@@ -226,7 +226,7 @@ Statuses: **✅ accepted**, **🟡 default (can be changed)**, **⏳ decided by 
   cryptographic proofs at launch** (a log with hashes on chain, spot re-checking of detectors — later,
   D-81). The full call log is kept by the owner (disputes). A public refund policy. The result is held back
   until the payment is confirmed. At launch, the period's shared costs are paid by the owner.
-- **D-82 ✅ Payment in TAO, balances in USDC (owner's decisions 2026-11-25).**
+- **D-82 ✅ Payment in TAO, balances in USDC (owner's decisions 2026-11-25).** Since 2026-11-30 one balance per **coldkey**: all hotkeys of a coldkey (owner on chain, from the metagraph snapshot; payers no longer registered looked up by `get_hotkey_owner`; the first owner seen stays) share it, so a new hotkey pays its next submission from what is left.
   - *Deposit.* Each hotkey has one deposit address of its own: the Substrate mirror
     (`blake2_256("evm:" + h160)`) of an EVM account whose key derives from one server secret
     (`var/keys/tao_deposits.key`), so a plain TAO transfer (btcli, any wallet, an exchange) funds it.
@@ -323,6 +323,7 @@ Statuses: **✅ accepted**, **🟡 default (can be changed)**, **⏳ decided by 
 | 2026-11-28 | D-30 | Winston AI joins the crown in ZeroGPT's place (API v2, `version: 5.2` pinned and checked in each answer, canaries the median of 5 calls confirmed by 5 more (about one call in ten differs), AUROC 1.0 on 60 + 60 p1 texts; under 300 characters counts as caught); Originality.ai kept out (only a model's name can be pinned); H is scored for Winston only, the other detectors' scores are reused; price card 2026-11-28 | owner's decision |
 | 2026-11-29 | D-30 | Originality.ai: 4 of 360 panel answers 0.01 off (each back on the next call): canaries take the median of 3 calls, a difference confirmed by 3 more; verify_period tries up to 3 | measured |
 | 2026-11-30 | D-30 | Originality.ai: one panel run with 8 of 40 answers off by up to 0.07 (all back 30 s later; 17 of 520 off in all): the confirming canary calls wait a minute | measured |
+| 2026-11-30 | D-82 | One balance per coldkey: every hotkey of a coldkey shares it (a new hotkey's submission is paid from what is left of the old one's); refunds from any of them, blocked while any of them has a run open | owner's decision |
 | 2026-11-27 | D-30 | ZeroGPT out of the crown (no version to pin, 4 shifts in 2.5 days); GPTZero pinned to `2026-11-04-base` in every request and the judges to dated OpenRouter ids; `verify_period.py --recheck` lets anyone score published texts again at the recorded versions; price card 2026-11-27 | owner's decision |
 | 2026-11-20 | D-43 | G3 calibration: severity on a single scale of impact on the reader (not tied to the defect type), only findings shared by both judges count (the milder rating), "gross" — by agreement of both or by the arbiter; no exception lists tailored to the samples | calibration 24×15, $3.7; Q-12 samples |
 | 2026-11-21 | D-45 | Injection screen before G1–G3: a dedicated judge that must quote the injected passage; level 0 and no quality judges for a flagged output; 0/276 false positives, 150/150 attacks caught | owner's requirement |
