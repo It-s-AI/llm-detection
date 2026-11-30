@@ -109,7 +109,7 @@ hidden texts): `GET <evaluator>/v1/periods/<id>/files.json` lists the files, and
 commit into our archive, and **the crown counts only when that copy matches** (keep the commit
 downloadable until then). Re-runs of the king on later periods use our copy.
 
-**Publication.** 48 hours after the coronation `GET /v1/kings` links the king's bundle. The link is your
+**Publication.** 12 hours after the coronation `GET /v1/kings` links the king's bundle. The link is your
 repo at the pinned commit (`huggingface.co/<you>/<repo>/tree/<sha>`), but only if anyone can download that
 commit without a token. We check the link every 6 hours. If the repo became private, gated, deleted, or has a branch named like the commit, we publish our archived copy in a
 public repo of ours instead, and that copy stays.

@@ -168,7 +168,7 @@ LLM judges are not deterministic across different texts, but the same text alway
 
 * The crown counts only after we have copied your bundle from the pinned commit into our archive (keep
   it downloadable until your result is final).
-* **48 hours after the coronation** the king's bundle is public: your repo at the pinned commit if
+* **12 hours after the coronation** the king's bundle is public: your repo at the pinned commit if
   anyone can download it, otherwise our archived copy in a public repo of ours.
 
 ## 8. What you see

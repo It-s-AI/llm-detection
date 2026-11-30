@@ -26,7 +26,7 @@ default: your wallet's coldkey); the cost of the way back (bridge fee, swap) com
 Rules (docs/billing-policy.md): only the exact commit you put on chain is evaluated (a branch such as
 "main" is never used, so pushing to the repo later changes nothing); one submission per registration of
 the hotkey; keep the commit downloadable until your result is final: a crown counts only after we have
-copied the bundle, and if you win, the bundle is published from our copy 48 h later.
+copied the bundle, and if you win, the bundle is published from our copy 12 h later.
 """
 
 from __future__ import annotations

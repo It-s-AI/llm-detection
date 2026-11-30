@@ -203,7 +203,7 @@ Statuses: **✅ accepted**, **🟡 default (can be changed)**, **⏳ decided by 
 
 ## Code openness
 
-- **D-70 ✅** All evaluator code is open. The king's code and weights are published **48 h** (🟡) after
+- **D-70 ✅** All evaluator code is open. The king's code and weights are published **12 h** after
   coronation. The crown counts only after the bundle has been downloaded from the pinned commit into our
   archive and matched by sha256 (otherwise the crown is not awarded); king re-runs also come from the archive.
   The public link (`GET /v1/kings`) is the miner's repository at the pinned commit, if anyone can
@@ -291,7 +291,7 @@ Statuses: **✅ accepted**, **🟡 default (can be changed)**, **⏳ decided by 
 | Q-3 | Judges (D-44) | two closed models from different vendors via OpenRouter |
 | Q-4 | δ_min (D-25) | 0 until the first data |
 | Q-5 | Deposit size (D-80) | ✅ ~$220 (decided 2026-11-09) |
-| Q-6 | Delay before publishing the king's code (D-70) | 48 h |
+| Q-6 | Delay before publishing the king's code (D-70) | 12 h (owner's decision 2026-11-30) |
 | Q-7 | Two-stage crown (D-63): gVisor does not start on Lium | ✅ instant, one run; we catch exploits through the open code (D-63, D-64) |
 | Q-8 | Lium currently has no CVM nodes that passed TDX attestation (D-62) | ✅ we run on regular Lium nodes (owner's decision 2026-11-10): the risk — the node owner sees the current period's inputs; protection — recomputing the king on D_{t+1}, open code (D-63, D-70). CVM — when they appear |
 | Q-9 | Text length: the pool is built for 150–350 words, the specification says 150–300 (D-55) | ✅ 150–350 |
@@ -326,6 +326,7 @@ Statuses: **✅ accepted**, **🟡 default (can be changed)**, **⏳ decided by 
 | 2026-11-28 | D-30 | Winston AI joins the crown in ZeroGPT's place (API v2, `version: 5.2` pinned and checked in each answer, canaries the median of 5 calls confirmed by 5 more (about one call in ten differs), AUROC 1.0 on 60 + 60 p1 texts; under 300 characters counts as caught); Originality.ai kept out (only a model's name can be pinned); H is scored for Winston only, the other detectors' scores are reused; price card 2026-11-28 | owner's decision |
 | 2026-11-29 | D-30 | Originality.ai: 4 of 360 panel answers 0.01 off (each back on the next call): canaries take the median of 3 calls, a difference confirmed by 3 more; verify_period tries up to 3 | measured |
 | 2026-11-30 | D-30 | Originality.ai: one panel run with 8 of 40 answers off by up to 0.07 (all back 30 s later; 17 of 520 off in all): the confirming canary calls wait a minute | measured |
+| 2026-11-30 | D-70 | The king's bundle is published 12 h after the coronation instead of 48 h | owner's decision |
 | 2026-11-30 | D-91 | No fixed spend caps in production: the dynamic limit alone, now enforced in every spending process (the period's rotation too), not only in intake | owner's decision |
 | 2026-11-30 | D-82 | One balance per coldkey: every hotkey of a coldkey shares it (a new hotkey's submission is paid from what is left of the old one's); refunds from any of them, blocked while any of them has a run open | owner's decision |
 | 2026-11-27 | D-30 | ZeroGPT out of the crown (no version to pin, 4 shifts in 2.5 days); GPTZero pinned to `2026-11-04-base` in every request and the judges to dated OpenRouter ids; `verify_period.py --recheck` lets anyone score published texts again at the recorded versions; price card 2026-11-27 | owner's decision |

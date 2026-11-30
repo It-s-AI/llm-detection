@@ -2,7 +2,7 @@
 
 The bundle is downloaded again from the pinned commit after the evaluation that won, streamed to disk,
 checked against the sha256 recorded at submission and kept under ``<root>/<submission_id>/bundle.tar``.
-King re-runs on later periods use this copy, and the code is published from it 48 h after the coronation,
+King re-runs on later periods use this copy, and the code is published from it 12 h after the coronation,
 so a miner who wins and then deletes or closes the repo changes nothing.
 """
 

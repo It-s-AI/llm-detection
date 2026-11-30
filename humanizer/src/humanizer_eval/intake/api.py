@@ -6,7 +6,7 @@ as TAO at the hotkey's deposit address and goes back as TAO (billing/tao.py).
     GET    /v1/leaderboard                  the signed list of kings validators pay (D-92)
     GET    /v1/results?period=<id>          finished submissions of a period: scores and aggregates (public)
     GET    /v1/kings                        the kings, newest first, with the public link to each bundle
-                                            48 h after its coronation (D-70; publish/kings.py)
+                                            12 h after its coronation (D-70; publish/kings.py)
     GET    /v1/periods                      commitments, seed blocks, Merkle roots, reveal state (D-57)
     GET    /v1/periods/{id}/{file}          the reveal of a closed period: files.json, dataset.json, ...
     POST   /v1/submissions                  {commitment?, hf_token?, name?}: the bundle pinned by the hotkey's

@@ -104,5 +104,5 @@ Miners pay only in TAO; balances, holds and charges are USDC. Each hotkey has it
 - **RPC:** public endpoints by default; others via `TAO_RPC` (Bittensor EVM) and `BASE_RPC` (Base) in env, both optional.
 
 ## What is not automated
-- **HF repository for king copies.** After 48 h the server shows the miner's repository. If it has been closed, our copy is needed: a public repository `<organization>/sn32-kings`, the flag `--mirror-repo <organization>/sn32-kings` in `humeval-intake.service`, and `HF_MIRROR_TOKEN` (write access only to that repository) in env. Without them such a king is marked `unavailable`.
+- **HF repository for king copies.** After 12 h the server shows the miner's repository. If it has been closed, our copy is needed: a public repository `<organization>/sn32-kings`, the flag `--mirror-repo <organization>/sn32-kings` in `humeval-intake.service`, and `HF_MIRROR_TOKEN` (write access only to that repository) in env. Without them such a king is marked `unavailable`.
 - **Off-machine copy of backups.** `/srv/humeval/backups` must be copied to encrypted storage: it holds keys and miner balances.

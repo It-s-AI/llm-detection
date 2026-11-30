@@ -6,7 +6,7 @@
 Production: no --period (the period named in var/periods/CURRENT), crown detectors, the metagraph
 snapshot with commitments (--metagraph, written by scripts/refresh_metagraph.py every few minutes),
 bundles on the miners' Hugging Face repos pinned by those commitments, runs on Lium (--lium); a crown
-counts once the bundle is in <state>/archive. 48 h after a coronation GET /v1/kings links the king's bundle:
+counts once the bundle is in <state>/archive. 12 h after a coronation GET /v1/kings links the king's bundle:
 the miner's repo at the pinned commit if anyone can download it, else our copy in --mirror-repo.
 Development: --replay-map {bundle_url: saved outputs name in the period dir} runs no pod; --dev-any-hotkey
 skips the registration check. Payments: TAO to per-hotkey deposit addresses, kept as USDC on Base

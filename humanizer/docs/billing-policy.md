@@ -81,7 +81,7 @@ deposit. Each hotkey keeps its own deposit address; TAO sent to any of them land
   that moment, nothing is charged and the registration counts as used.
 * Keep the commit downloadable until your result is final. **A crown counts only after we have copied
   your bundle** from that commit; if the file is gone or changed by then, the crown is not awarded (the
-  evaluation is still charged). 48 hours after the coronation the king's bundle is public: your repo at the pinned commit if anyone
+  evaluation is still charged). 12 hours after the coronation the king's bundle is public: your repo at the pinned commit if anyone
   can download it without a token, otherwise our archived copy in a public repo of ours.
 * An identical bundle (same sha256) submitted from another hotkey counts once, for the hotkey that
   **committed it on chain first**; a later copy is refused, or dropped before it runs (nothing charged).
