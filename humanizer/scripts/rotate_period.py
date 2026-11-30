@@ -26,7 +26,7 @@ from humanizer_eval.paths import var_dir
 from humanizer_eval.period.chain import FINNEY_RPC, Chain
 from humanizer_eval.period.lifecycle import Lifecycle, LifecycleConfig
 
-CROWN_TAG = "gptzero-pangram-winston"
+CROWN_TAG = "gptzero-originality-pangram"
 
 
 def human_cache_path(pdir: Path, tag: str = CROWN_TAG) -> Path:

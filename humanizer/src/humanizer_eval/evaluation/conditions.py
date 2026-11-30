@@ -56,7 +56,9 @@ CANARY_TOL_BY_DETECTOR = {"gptzero": 0.02, "winston": 0.005}  # Winston: odd ans
 #: off): its canaries are the median of 5 calls, a difference is confirmed by 5 more calls before it counts
 #: (a model change moves every answer, an odd answer is outvoted), and a canary is only a text whose single
 #: stored H score agrees with that median (an odd stored answer is skipped, never a hold)
-CANARY_REPEATS = {"winston": 5}
+#: Originality.ai (model-5.0) answers a text the same way almost always, now and then 0.01 off (4 of 360
+#: answers on a fixed 40-text panel, 2026-11-28/29, each back the next call): median of 3, confirmed by 3
+CANARY_REPEATS = {"winston": 5, "originality": 3}
 #: candidates tried per repeated detector to find ``CANARIES_PER_DETECTOR`` agreeing ones: most must agree
 CANARY_CANDIDATES = 6
 

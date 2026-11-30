@@ -723,3 +723,20 @@ def test_winston_baseline_skips_an_odd_stored_h_answer_but_catches_a_stale_h(mon
     truth = {t: min(1.0, v + 0.1) for t, v in zip(texts, hs, strict=True)}  # H from an older model
     with pytest.raises(RuntimeError, match="differ from the vendor"):
         conditions.take_baseline({"winston": ["5.2"]}, {"winston": object()}, texts, {"winston": hs})
+
+
+def test_originality_canary_outvotes_a_rare_odd_answer(monkeypatch):
+    """Originality.ai now and then answers 0.01 off (0.53 -> 0.54): a single odd answer never holds the
+    queue (median of 3), a model change (every call moved) does."""
+    from humanizer_eval.evaluation import conditions
+
+    base = {"originality": {"versions": ["model-5.0"], "canary": {"texts": ["t"], "scores": [0.53]}}}
+
+    def answers(seq):
+        it = iter(seq)
+        monkeypatch.setattr(conditions, "_score_texts", lambda det, texts: [next(it)])
+
+    answers([0.54, 0.53, 0.53])
+    assert conditions.check(base, {"originality": object()}) == []
+    answers([0.60] * 6)  # the model moved
+    assert len(conditions.check(base, {"originality": object()})) == 1

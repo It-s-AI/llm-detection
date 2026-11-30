@@ -50,14 +50,14 @@ def same_code(root: Path) -> str | None:
     try:
         from types import SimpleNamespace
 
-        from humanizer_eval.detectors.vendors import GPTZero, Pangram, Winston
+        from humanizer_eval.detectors.vendors import GPTZero, Originality, Pangram
         from humanizer_eval.evaluation.conditions import scoring_fingerprint
 
         gates = json.loads((Path(__file__).resolve().parents[1] / "configs" / "gates.json").read_text())
         dets = {
             "gptzero": SimpleNamespace(config=GPTZero.config),
             "pangram": SimpleNamespace(config=f"task-{Pangram.__init__.__kwdefaults__['model']}"),
-            "winston": SimpleNamespace(config=Winston.config),
+            "originality": SimpleNamespace(config=Originality.config),
         }  # the server's crown detectors (registry.CROWN_DETECTORS) with the configs their instances carry
         mine = scoring_fingerprint(gates, dets, {"n_boot": 2000})
     except Exception as e:
@@ -76,14 +76,15 @@ def same_code(root: Path) -> str | None:
 TOL = 1e-3
 #: Winston answers about one call in ten with another value (spec D-30): a text is asked up to this many
 #: times and passes if one answer is the published score (an odd answer is not a made-up score)
-TRIES = {"winston": 3}
+TRIES = {"winston": 3, "originality": 3}
 
 
 def recheck(root: Path, k: int, seed: int = 0) -> list[str]:
     """Score ``k`` published human texts and ``k`` published outputs again with YOUR OWN detector keys
     (GPTZERO_API_KEY, PANGRAM_API_KEY, WINSTON_API_KEY), at the model version they were scored with, and compare.
     Pangram answers a text the same way at a fixed version, GPTZero within its canary tolerance (two close
-    values), Winston mostly the same way (about one call in ten differs: up to TRIES calls, one must match):
+    values), Originality.ai almost always (now and then 0.01 off) and Winston mostly the same way (about one
+    call in ten differs): up to TRIES calls, one must match;
     every text none of whose answers matches is reported, so our scores cannot be made up. Costs a few cents
     per text, paid to the vendors by you."""
     import os

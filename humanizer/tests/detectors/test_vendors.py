@@ -333,3 +333,15 @@ def test_winston_does_not_send_texts_under_its_minimum():
     led = ledger(__import__("pathlib").Path(__import__("tempfile").mkdtemp()))
     s = Winston(_spy("winston", seen), ledger=led, cost_fn=winston_cost).score(["Too short."])[0]
     assert not seen and s.ok and s.score == 1.0 and s.raw == {"too_short": True}
+
+
+def test_originality_answer_by_another_model_is_an_error(tmp_path):
+    """A retired model name is mapped to another model by Originality (seen 2026-08-25): never a score."""
+
+    def handler(request):
+        return httpx.Response(200, json={"results": {"ai": {"model": "model-5.1", "ai_assisted_percent": 40,
+                                                             "prediction_label": "ai", "sentences": []}}})  # fmt: skip
+
+    h = HttpClient("", transport=httpx.MockTransport(handler), sleep=lambda _s: None)
+    s = Originality(h, ledger=ledger(tmp_path), cost_fn=originality_cost).score(TEXTS[:1])[0]
+    assert not s.ok and "model-5.1" in s.error

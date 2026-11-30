@@ -21,7 +21,7 @@ from humanizer_eval.paths import ledger_path, var_dir
 # days; Winston AI took its place on 2026-11-28 (version pinned in the request and checked in the answer,
 # deterministic). Originality.ai is supported but not in the crown (it pins a model's name, not a version).
 # It's AI is a simulation proxy only (D-33).
-CROWN_DETECTORS = ("gptzero", "pangram", "winston")
+CROWN_DETECTORS = ("gptzero", "pangram", "originality")
 
 
 def build_detector(

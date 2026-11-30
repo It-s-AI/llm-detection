@@ -252,8 +252,10 @@ class Originality(VendorDetector):
 
     The model is asked for by name in every request (``aiModelVersion``) and the answer names the model that
     scored; the API gives no finer version than the model's name, so a change behind the same name is caught
-    by the canaries (evaluation/conditions.py). Answers are deterministic (the same text twice: the same
-    score, checked 2026-11-28). The score is the document's AI share the vendor reports
+    by the canaries (evaluation/conditions.py); an answer by another model is an error. Answers are almost
+    always the same (184 of 184 calls on 2026-11-28, incl. mid-range texts and parallel requests; on a fixed
+    40-text panel 4 of 360 answers were 0.01 off and back the next call), so canaries take a median of 3.
+    The score is the document's AI share the vendor reports
     (``ai_assisted_percent`` / 100); the length-weighted mean of its sentence scores is a second candidate."""
 
     name = service = "originality"
@@ -278,6 +280,8 @@ class Originality(VendorDetector):
         ai = ((p.get("results") or {}).get("ai")) if isinstance(p, dict) else None
         if not isinstance(ai, dict) or ai.get("ai_assisted_percent") is None:
             raise DetectorError(f"originality: no AI result ({str(p)[:200]})")
+        if ai.get("model") != self.MODEL:  # another model answered (a retired name is mapped elsewhere)
+            raise DetectorError(f"originality: answered by model {ai.get('model')!r}, not {self.MODEL!r}")
         sents = ai.get("sentences") or []
         words = sum(len(str(s.get("text", "")).split()) for s in sents)
         wavg = (sum(float(s.get("ai_score", 0)) * len(str(s.get("text", "")).split()) for s in sents) / words
