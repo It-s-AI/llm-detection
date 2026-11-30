@@ -12,9 +12,9 @@ import argparse
 import json
 
 from humanizer_eval.baselines.phrasly import Phrasly
-from humanizer_eval.budget import SpendLedger
+from humanizer_eval.budget import open_ledger
 from humanizer_eval.config import get_settings
-from humanizer_eval.paths import ledger_path, var_dir
+from humanizer_eval.paths import var_dir
 from humanizer_eval.period.crypto import decrypt_at_rest, encrypt_at_rest, load_or_create_key
 
 
@@ -26,7 +26,7 @@ def main() -> int:
     ap.add_argument("--model", default=None, help='"latest" forces the standard model on an Ultra account')
     args = ap.parse_args()
     s = get_settings()
-    led = SpendLedger(ledger_path(), s.caps())
+    led = open_ledger(s)
     key = load_or_create_key(var_dir() / "keys" / "period.key")
     pdir = var_dir() / "periods" / args.period
     items = json.loads(decrypt_at_rest(key, (pdir / "dataset.enc").read_bytes()))["items"]

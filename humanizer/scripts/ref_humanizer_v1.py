@@ -18,7 +18,7 @@ from pathlib import Path
 
 import numpy as np
 
-from humanizer_eval.budget import SpendLedger
+from humanizer_eval.budget import open_ledger
 from humanizer_eval.config import get_settings
 from humanizer_eval.detectors.registry import build_detector
 from humanizer_eval.gates.judges import GateRunner, Judge
@@ -26,7 +26,7 @@ from humanizer_eval.gates.meaning import prepare_facts
 from humanizer_eval.gates.normalize import apply_length_limit, normalize
 from humanizer_eval.llm.cache import CachedLLM
 from humanizer_eval.llm.openrouter import HIDDEN, ModelPricing, OpenRouter
-from humanizer_eval.paths import ledger_path, var_dir
+from humanizer_eval.paths import var_dir
 from humanizer_eval.period.crypto import decrypt_at_rest, encrypt_at_rest, load_or_create_key
 from humanizer_eval.pool.store import PoolStore
 from humanizer_eval.scoring.metric import HumanReference, SubmissionRun, submission_score
@@ -56,7 +56,7 @@ def main() -> int:
     ap.add_argument("--out", default="docs/reports/data/07-ref-v1.json")
     args = ap.parse_args()
     s = get_settings()
-    led = SpendLedger(ledger_path(), s.caps())
+    led = open_ledger(s)
     key = load_or_create_key(var_dir() / "keys" / "period.key")
     base = OpenRouter(
         s.openrouter_api_key,

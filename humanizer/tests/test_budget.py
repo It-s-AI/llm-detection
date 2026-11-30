@@ -119,3 +119,29 @@ def test_pool_limit_adds_a_weekly_allowance_per_period_begun(tmp_path):
     led.reserve("pangram", 250).commit(250)  # 50 + 2 × 100
     with pytest.raises(BudgetExceededError, match="weekly allowance"):
         led.reserve("gptzero", 0.01)
+
+
+def test_open_ledger_attaches_the_dynamic_limit_and_refuses_unlimited_caps(tmp_path, monkeypatch):
+    """Production caps are inf: every spending process (intake, the period's rotation, scripts) opens its
+    ledger with open_ledger, which attaches the dynamic limit; without it an inf cap is refused."""
+    from humanizer_eval.budget import open_ledger
+    from humanizer_eval.config import Settings
+
+    inf = float("inf")
+    caps = {f"budget_{k}_usd": inf for k in ("pangram", "gptzero", "originality", "winston", "zerogpt",
+                                             "openrouter", "lium", "phrasly")}  # fmt: skip
+    monkeypatch.setenv("SPEND_POOL_LIMIT", "true")
+    off = Settings(_env_file=None, soft_limit_since="", **caps)
+    with pytest.raises(BudgetExceededError, match="no spend limit"):
+        open_ledger(off, path=tmp_path / "ledger.sqlite")
+    on = Settings(_env_file=None, soft_limit_since="2026-01-01T00:00:00", soft_limit_gap_usd=20.0,
+                  soft_limit_weekly_usd=0.0, **caps)  # fmt: skip
+    led = open_ledger(on, path=tmp_path / "ledger.sqlite", billing_db=tmp_path / "billing.sqlite")
+    led.reserve("originality", 15).commit(15)
+    with pytest.raises(BudgetExceededError, match="spend limit"):
+        led.reserve("pangram", 6)  # the gap is used up: only miners' money can raise it
+    monkeypatch.setenv("SPEND_POOL_LIMIT", "false")
+    with pytest.raises(BudgetExceededError, match="no spend limit"):
+        open_ledger(on, path=tmp_path / "ledger.sqlite")
+    finite = Settings(_env_file=None, soft_limit_since="", budget_pangram_usd=5.0)  # dev: finite caps only
+    assert open_ledger(finite, path=tmp_path / "l2.sqlite").pool is None

@@ -22,7 +22,7 @@ import uuid
 from pathlib import Path
 
 from humanizer_eval.billing import Accounts, BillingService, PriceCard
-from humanizer_eval.budget import SpendLedger
+from humanizer_eval.budget import open_ledger
 from humanizer_eval.config import get_settings
 from humanizer_eval.detectors.registry import CROWN_DETECTORS, build_detector
 from humanizer_eval.evaluation import (
@@ -40,7 +40,7 @@ from humanizer_eval.evaluation.runners import rank_executors
 from humanizer_eval.gates.judges import GateRunner
 from humanizer_eval.llm.cache import CachedLLM
 from humanizer_eval.llm.openrouter import ModelPricing, OpenRouter
-from humanizer_eval.paths import ledger_path, var_dir
+from humanizer_eval.paths import var_dir
 from humanizer_eval.period.crypto import decrypt_at_rest, load_or_create_key
 from humanizer_eval.pool.store import PoolStore
 from humanizer_eval.runner.lium import LiumClient, Registry
@@ -85,7 +85,7 @@ def main() -> int:
         ap.error("give --replay, --bundle or --bundle-url (or --king-only)")
 
     s = get_settings()
-    led = SpendLedger(ledger_path(), s.caps())
+    led = open_ledger(s)
     spent0 = {k: v["spent"] for k, v in led.summary().items()}
     key = load_or_create_key(var_dir() / "keys" / "period.key")
     base = OpenRouter(s.openrouter_api_key, led, pricing=ModelPricing(var_dir() / "openrouter_models.json"),

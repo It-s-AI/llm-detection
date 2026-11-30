@@ -22,10 +22,10 @@ import json
 import re
 from pathlib import Path
 
-from humanizer_eval.budget import SpendLedger
+from humanizer_eval.budget import open_ledger
 from humanizer_eval.config import get_settings
 from humanizer_eval.llm.openrouter import ModelPricing, OpenRouter
-from humanizer_eval.paths import ledger_path, var_dir
+from humanizer_eval.paths import var_dir
 from humanizer_eval.period.build import build_period, save_period
 from humanizer_eval.period.crypto import load_or_create_key
 from humanizer_eval.period.generate import GenConfig
@@ -65,7 +65,7 @@ def main() -> int:
         raise SystemExit(f"{out_dir} exists; a period is never rebuilt")
 
     s = get_settings()
-    led = SpendLedger(ledger_path(), s.caps())
+    led = open_ledger(s)
     llm = OpenRouter(s.openrouter_api_key, led, pricing=ModelPricing(var_dir() / "openrouter_models.json"),
                      log_path=var_dir() / "llm_calls.jsonl")  # fmt: skip
     cfg = GenConfig.from_dict(json.loads(Path("configs/period.json").read_text()))

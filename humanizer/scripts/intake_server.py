@@ -19,14 +19,13 @@ import argparse
 import contextlib
 import json
 import logging
-import os
 import threading
 import time
 from pathlib import Path
 from typing import Any
 
 from humanizer_eval.billing import Accounts, BillingService, PriceCard
-from humanizer_eval.budget import PoolLimit, SpendLedger
+from humanizer_eval.budget import open_ledger, production_pool
 from humanizer_eval.config import get_settings
 from humanizer_eval.detectors.registry import CROWN_DETECTORS, build_detector
 from humanizer_eval.evaluation import EvalConfig, LiumRunner, ReplayRunner, SubmissionStore, load_period
@@ -49,7 +48,7 @@ from humanizer_eval.intake.hf import HubClient
 from humanizer_eval.llm.cache import CachedLLM
 from humanizer_eval.llm.openrouter import ModelPricing, OpenRouter
 from humanizer_eval.llm.ratelimit import limited
-from humanizer_eval.paths import ledger_path, var_dir
+from humanizer_eval.paths import var_dir
 from humanizer_eval.period.crypto import decrypt_at_rest, load_or_create_key
 from humanizer_eval.pool.store import PoolStore
 from humanizer_eval.publish import HFMirror, KingPublisher, build_payload, load_or_create_signing_key, sign
@@ -143,24 +142,9 @@ def main() -> int:
     s = get_settings()
     key = load_or_create_key(var_dir() / "keys" / "period.key")
     state = args.state_dir or (var_dir() / "intake")
-    pool = None
-    pool_on = os.environ.get("SPEND_POOL_LIMIT", "true").strip().lower() not in ("0", "false", "no", "off")
-    if (
-        s.soft_limit_since and pool_on
-    ):  # the dynamic limit: miners' money + gap, all paid services (budget.py)
-        import datetime as dt
-
-        since = dt.datetime.fromisoformat(s.soft_limit_since).replace(tzinfo=dt.UTC).timestamp()
-        pool = PoolLimit(
-            state / "billing.sqlite", since, s.soft_limit_gap_usd, weekly_usd=s.soft_limit_weekly_usd
-        )
-    elif args.mode == "prod" and pool_on:
-        raise SystemExit("prod needs SOFT_LIMIT_SINCE (the spend limit: miners' money + gap)")
-    if not pool_on:  # SPEND_POOL_LIMIT=false: only the hard per-service caps (BUDGET_*_USD) limit spending
-        logging.getLogger("budget").warning(
-            "dynamic spend limit off (SPEND_POOL_LIMIT=false): hard caps only"
-        )
-    led = SpendLedger(ledger_path(), s.caps(), pool=pool)
+    if args.mode == "prod" and production_pool(s) is None:
+        raise SystemExit("prod needs SOFT_LIMIT_SINCE and SPEND_POOL_LIMIT=true (the dynamic spend limit)")
+    led = open_ledger(s, billing_db=state / "billing.sqlite")  # caps + the dynamic limit (budget.py)
     state.mkdir(parents=True, exist_ok=True)
     base = OpenRouter(s.openrouter_api_key, led, pricing=ModelPricing(var_dir() / "openrouter_models.json"),
                       log_path=var_dir() / "llm_calls.jsonl")  # fmt: skip

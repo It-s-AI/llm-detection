@@ -14,6 +14,12 @@ launch, what we spent and reserved may not exceed what miners paid in (net of re
 owner's own runs plus a weekly allowance for every period begun since the launch (building a period: the
 human reference, the king's run). More submissions bring more money and so more room; a bug that loops on
 paid calls is stopped after the gap.
+
+Spend is limited by the dynamic limit only: the per-service caps (``BUDGET_*_USD``) are ``inf`` in
+production, since any fixed number is wrong both ways (it blocks paid runs once miners bring more money
+and allows a runaway loop up to it when they bring less). Every process that spends opens its ledger with
+:func:`open_ledger`, which attaches the dynamic limit from the settings and refuses an unlimited cap
+without it.
 """
 
 from __future__ import annotations
@@ -53,7 +59,7 @@ class PoolLimit:
     since_ts: float
     gap_usd: float
     services: tuple[str, ...] = (
-        "pangram", "gptzero", "originality", "winston", "zerogpt", "openrouter", "lium"
+        "pangram", "gptzero", "originality", "winston", "zerogpt", "openrouter", "lium", "phrasly"
     )  # fmt: skip
     weekly_usd: float = 0.0  # our own spend per period (the period's build), added once per period begun
     period_s: float = 7 * 86400.0
@@ -225,3 +231,47 @@ class SpendLedger:
             raise
         if not res.closed:
             res.commit(estimate_usd, {"note": "not explicitly committed; committed at estimate"})
+
+
+def pool_enabled() -> bool:
+    """``SPEND_POOL_LIMIT`` (default on); off only for tests of the hard caps alone."""
+    import os
+
+    return os.environ.get("SPEND_POOL_LIMIT", "true").strip().lower() not in ("0", "false", "no", "off")
+
+
+def production_pool(settings=None, billing_db: Path | str | None = None) -> PoolLimit | None:
+    """The dynamic limit from the settings (``SOFT_LIMIT_SINCE``, gap, weekly), or None when it is not set."""
+    import datetime as dt
+
+    from humanizer_eval.config import get_settings
+    from humanizer_eval.paths import var_dir
+
+    s = settings or get_settings()
+    if not s.soft_limit_since or not pool_enabled():
+        return None
+    since = dt.datetime.fromisoformat(s.soft_limit_since).replace(tzinfo=dt.UTC).timestamp()
+    db = Path(billing_db) if billing_db else var_dir() / "intake" / "billing.sqlite"
+    return PoolLimit(db, since, s.soft_limit_gap_usd, weekly_usd=s.soft_limit_weekly_usd)
+
+
+def open_ledger(settings=None, *, billing_db: Path | str | None = None,
+                path: Path | str | None = None) -> SpendLedger:  # fmt: skip
+    """The spend ledger every spending process uses: per-service caps plus the dynamic limit.
+
+    A paid service without a finite cap is limited only by the dynamic limit, so with no dynamic limit
+    configured such a ledger is refused instead of spending without bound."""
+    from humanizer_eval.config import get_settings
+    from humanizer_eval.paths import ledger_path
+
+    s = settings or get_settings()
+    caps = s.caps()
+    pool = production_pool(s, billing_db)
+    if pool is None:
+        free = sorted(k for k, v in caps.items() if k != "its_ai" and math.isinf(v))
+        if free:
+            raise BudgetExceededError(
+                f"no spend limit for {', '.join(free)}: the caps are inf and the dynamic limit is off "
+                "(set SOFT_LIMIT_SINCE and SPEND_POOL_LIMIT=true, or finite BUDGET_*_USD)"
+            )
+    return SpendLedger(path or ledger_path(), caps, pool=pool)

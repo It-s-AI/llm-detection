@@ -268,8 +268,11 @@ Statuses: **✅ accepted**, **🟡 default (can be changed)**, **⏳ decided by 
   with hidden period data: a provider allowlist (`provider.only`), `allow_fallbacks: false`,
   `data_collection: "deny"`, `zdr` where supported; the provider of each response is logged. Judges
   are pinned to a model; if the model is unavailable, evaluation pauses.
-- **D-91 ✅** All paid clients go through a local expense log with hard limits
-  (`humeval budget`).
+- **D-91 ✅** All paid clients go through a local expense log (`humeval budget`). Spending is limited dynamically,
+  never by fixed sums (owner's decision 2026-11-30): since the launch all paid services together may spend what
+  miners paid in (net of refunds) + a gap + a weekly allowance per period begun. Every spending process (intake,
+  the period's rotation, scripts) opens the log with this limit (`budget.open_ledger`); the per-service caps are
+  `inf` in production, and an `inf` cap without the dynamic limit is refused.
 - **D-92 ✅** Validator integration: the kings come from a signed leaderboard (schema `sn32-humanizer-leaderboard/2`,
   `"kings": [current, previous distinct, one before]`, 0–3 hotkeys, newest first; no weights in it). If there is no
   fresh one (server unavailable, invalid signature), the kings of the last valid leaderboard are paid, even after it
@@ -323,6 +326,7 @@ Statuses: **✅ accepted**, **🟡 default (can be changed)**, **⏳ decided by 
 | 2026-11-28 | D-30 | Winston AI joins the crown in ZeroGPT's place (API v2, `version: 5.2` pinned and checked in each answer, canaries the median of 5 calls confirmed by 5 more (about one call in ten differs), AUROC 1.0 on 60 + 60 p1 texts; under 300 characters counts as caught); Originality.ai kept out (only a model's name can be pinned); H is scored for Winston only, the other detectors' scores are reused; price card 2026-11-28 | owner's decision |
 | 2026-11-29 | D-30 | Originality.ai: 4 of 360 panel answers 0.01 off (each back on the next call): canaries take the median of 3 calls, a difference confirmed by 3 more; verify_period tries up to 3 | measured |
 | 2026-11-30 | D-30 | Originality.ai: one panel run with 8 of 40 answers off by up to 0.07 (all back 30 s later; 17 of 520 off in all): the confirming canary calls wait a minute | measured |
+| 2026-11-30 | D-91 | No fixed spend caps in production: the dynamic limit alone, now enforced in every spending process (the period's rotation too), not only in intake | owner's decision |
 | 2026-11-30 | D-82 | One balance per coldkey: every hotkey of a coldkey shares it (a new hotkey's submission is paid from what is left of the old one's); refunds from any of them, blocked while any of them has a run open | owner's decision |
 | 2026-11-27 | D-30 | ZeroGPT out of the crown (no version to pin, 4 shifts in 2.5 days); GPTZero pinned to `2026-11-04-base` in every request and the judges to dated OpenRouter ids; `verify_period.py --recheck` lets anyone score published texts again at the recorded versions; price card 2026-11-27 | owner's decision |
 | 2026-11-20 | D-43 | G3 calibration: severity on a single scale of impact on the reader (not tied to the defect type), only findings shared by both judges count (the milder rating), "gross" — by agreement of both or by the arbiter; no exception lists tailored to the samples | calibration 24×15, $3.7; Q-12 samples |

@@ -7,16 +7,16 @@ import random
 import sys
 from pathlib import Path
 
-from humanizer_eval.budget import SpendLedger
+from humanizer_eval.budget import open_ledger
 from humanizer_eval.config import get_settings
 from humanizer_eval.llm.openrouter import ModelPricing, OpenRouter
-from humanizer_eval.paths import ledger_path, var_dir
+from humanizer_eval.paths import var_dir
 from humanizer_eval.period.generate import GenConfig, generate_input
 
 
 def main() -> int:
     s = get_settings()
-    led = SpendLedger(ledger_path(), s.caps())
+    led = open_ledger(s)
     llm = OpenRouter(
         s.openrouter_api_key,
         led,

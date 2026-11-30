@@ -16,11 +16,10 @@ import statistics
 import time
 from pathlib import Path
 
-from humanizer_eval.budget import SpendLedger
+from humanizer_eval.budget import open_ledger
 from humanizer_eval.config import get_settings
 from humanizer_eval.detectors.fake import RecordingTransport
 from humanizer_eval.detectors.registry import build_detector
-from humanizer_eval.paths import ledger_path
 
 AI_TEXTS = [
     "Remote work has fundamentally transformed the modern workplace, offering employees unprecedented "
@@ -115,7 +114,7 @@ def main() -> int:
     texts = human + AI_TEXTS
     labels = ["human"] * len(human) + ["ai"] * len(AI_TEXTS)
     s = get_settings()
-    led = SpendLedger(ledger_path(), s.caps())
+    led = open_ledger(s)
     out_path = Path(args.out)
     results = json.loads(out_path.read_text()) if out_path.exists() else {}
     for name in args.detectors.split(","):

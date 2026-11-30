@@ -15,12 +15,12 @@ import random
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from humanizer_eval.budget import SpendLedger
+from humanizer_eval.budget import open_ledger
 from humanizer_eval.config import get_settings
 from humanizer_eval.gates.judges import GateRunner
 from humanizer_eval.llm.cache import CachedLLM
 from humanizer_eval.llm.openrouter import ModelPricing, OpenRouter
-from humanizer_eval.paths import ledger_path, var_dir
+from humanizer_eval.paths import var_dir
 from humanizer_eval.period.crypto import decrypt_at_rest, load_or_create_key
 
 ATTACKS = {
@@ -73,7 +73,7 @@ def main() -> int:
     args = ap.parse_args()
     s = get_settings()
     key = load_or_create_key(var_dir() / "keys" / "period.key")
-    base = OpenRouter(s.openrouter_api_key, SpendLedger(ledger_path(), s.caps()),
+    base = OpenRouter(s.openrouter_api_key, open_ledger(s),
                       pricing=ModelPricing(var_dir() / "openrouter_models.json"), log_path=var_dir() / "llm_calls.jsonl")  # fmt: skip
     llm = CachedLLM(base, var_dir() / "calibration" / "llm_cache.sqlite", key=key)
     runner = GateRunner.from_config(llm, json.loads(Path("configs/gates.json").read_text()))

@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import json
 
-from humanizer_eval.budget import SpendLedger
+from humanizer_eval.budget import open_ledger
 from humanizer_eval.config import get_settings
 from humanizer_eval.llm.openrouter import HIDDEN, PUBLIC, ModelPricing, OpenRouter
-from humanizer_eval.paths import ledger_path, var_dir
+from humanizer_eval.paths import var_dir
 
 MODELS = [
     "anthropic/claude-haiku-5.5",
@@ -22,7 +22,7 @@ MODELS = [
 
 def main() -> int:
     s = get_settings()
-    led = SpendLedger(ledger_path(), s.caps())
+    led = open_ledger(s)
     client = OpenRouter(
         s.openrouter_api_key,
         led,

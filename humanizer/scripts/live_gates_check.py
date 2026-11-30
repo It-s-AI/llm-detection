@@ -7,12 +7,12 @@ from __future__ import annotations
 
 import json
 
-from humanizer_eval.budget import SpendLedger
+from humanizer_eval.budget import open_ledger
 from humanizer_eval.config import get_settings
 from humanizer_eval.gates.judges import GateRunner, Judge, extract_facts
 from humanizer_eval.gates.normalize import apply_length_limit, normalize
 from humanizer_eval.llm.openrouter import ModelPricing, OpenRouter
-from humanizer_eval.paths import ledger_path, var_dir
+from humanizer_eval.paths import var_dir
 
 SOURCE = (
     "The city library reopened on Monday after an 18-month renovation that cost 12 million dollars. "
@@ -74,7 +74,7 @@ CASES = {
 
 def main() -> int:
     s = get_settings()
-    led = SpendLedger(ledger_path(), s.caps())
+    led = open_ledger(s)
     llm = OpenRouter(
         s.openrouter_api_key,
         led,

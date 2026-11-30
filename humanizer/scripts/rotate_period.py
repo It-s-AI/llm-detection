@@ -88,15 +88,14 @@ def main() -> int:
         alerter.send(text, dedupe=dedupe)
 
     def builder(pid: str, secret: bytes, block_hash: str, block: int) -> dict:
-        from humanizer_eval.budget import SpendLedger
+        from humanizer_eval.budget import open_ledger
         from humanizer_eval.llm.openrouter import ModelPricing, OpenRouter
-        from humanizer_eval.paths import ledger_path
         from humanizer_eval.period.build import build_period, save_period
         from humanizer_eval.period.crypto import load_or_create_key
         from humanizer_eval.period.generate import GenConfig
         from humanizer_eval.period.pool_adapter import PoolAdapter
 
-        led = SpendLedger(ledger_path(), s.caps())
+        led = open_ledger(s)
         llm = OpenRouter(s.openrouter_api_key, led, pricing=ModelPricing(var_dir() / "openrouter_models.json"),
                          log_path=var_dir() / "llm_calls.jsonl")  # fmt: skip
         from humanizer_eval.llm.ratelimit import limited

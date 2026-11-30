@@ -26,14 +26,14 @@ from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from humanizer_eval.budget import SpendLedger
+from humanizer_eval.budget import open_ledger
 from humanizer_eval.config import get_settings
 from humanizer_eval.gates.judges import STYLE_KEYS, GateConfig, GateRunner
 from humanizer_eval.gates.meaning import split_sentences
 from humanizer_eval.gates.normalize import normalize
 from humanizer_eval.llm.cache import CachedLLM
 from humanizer_eval.llm.openrouter import HIDDEN, ModelPricing, OpenRouter
-from humanizer_eval.paths import ledger_path, var_dir
+from humanizer_eval.paths import var_dir
 from humanizer_eval.period.crypto import load_or_create_key
 
 # G3 v2 flags (this script calibrated G3 v2, report 04c; G3 v3 lists defects with severity instead)
@@ -176,7 +176,7 @@ def main() -> int:
     ap.add_argument("--out", default=str(var_dir() / "calibration" / "g23.json"))
     args = ap.parse_args()
     s = get_settings()
-    led = SpendLedger(ledger_path(), s.caps())
+    led = open_ledger(s)
     spent0 = led.spent("openrouter")
     key = load_or_create_key(var_dir() / "keys" / "period.key")
     base = OpenRouter(

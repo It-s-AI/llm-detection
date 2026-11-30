@@ -16,10 +16,10 @@ import subprocess
 import time
 from pathlib import Path
 
-from humanizer_eval.budget import SpendLedger
+from humanizer_eval.budget import open_ledger
 from humanizer_eval.config import get_settings
 from humanizer_eval.evaluation.runners import rank_executors
-from humanizer_eval.paths import ledger_path, var_dir
+from humanizer_eval.paths import var_dir
 from humanizer_eval.runner.evaluate import TEMPLATE_DIND, PodSession, _ssh_target
 from humanizer_eval.runner.lium import LiumClient, Registry
 
@@ -61,7 +61,7 @@ def main() -> int:
                     help="pod-side test script (runs as /work/mech1_test.py)")  # fmt: skip
     args = ap.parse_args()
     s = get_settings()
-    led = SpendLedger(ledger_path(), s.caps())
+    led = open_ledger(s)
     client = LiumClient(s.lium_api_key, led, Registry(var_dir() / "lium" / "registry.json"), enabled=args.yes,
                         floor_hours=s.lium_balance_floor_hours, max_price_per_hour=args.max_price, max_hours=2)  # fmt: skip
     key = Path.home() / ".ssh" / "humeval_lium_ed25519"
