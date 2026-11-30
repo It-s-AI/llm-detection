@@ -15,9 +15,9 @@ import json
 import time
 from pathlib import Path
 
-from humanizer_eval.budget import SpendLedger
+from humanizer_eval.budget import open_ledger
 from humanizer_eval.config import get_settings
-from humanizer_eval.paths import ledger_path, var_dir
+from humanizer_eval.paths import var_dir
 from humanizer_eval.period.crypto import decrypt_at_rest, encrypt_at_rest, load_or_create_key
 from humanizer_eval.runner.evaluate import (
     HARNESS_DIR,
@@ -63,7 +63,7 @@ def main() -> int:
     ap.add_argument("--download-bundle", action="store_true", help="also fetch bundle.tar (~8 GB)")
     args = ap.parse_args()
     s = get_settings()
-    led = SpendLedger(ledger_path(), s.caps())
+    led = open_ledger(s)
     lium_dir = var_dir() / "lium"
     work = var_dir() / "ref_v2" / "run"
     work.mkdir(parents=True, exist_ok=True)

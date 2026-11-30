@@ -23,7 +23,8 @@ HUMEVAL_SUB=bundle HUMEVAL_IN=items_dir HUMEVAL_OUT=out python harness/run.py   
   registered while you hold a crown: a king whose hotkey loses its registration drops out of the payouts.
 * **A Hugging Face account** with a model repo for the bundle: it may be private while you pay, it must be
   **public** when the evaluation starts.
-* **TAO** for the evaluation hold. Your balance is kept in USDC; a typical quote is about 110–150 USDC,
+* **TAO** for the evaluation hold. Your balance is kept in USDC and shared by all hotkeys of your coldkey
+  (what is left after a run pays for the next one from a new hotkey); a typical quote is about 110–150 USDC,
   depending on the period's number of texts (`miner_submit.py --api <evaluator> info`). You are charged the metered cost (usually less) and the rest stays on your balance.
 
 ## 3. Submit
@@ -108,7 +109,7 @@ hidden texts): `GET <evaluator>/v1/periods/<id>/files.json` lists the files, and
 commit into our archive, and **the crown counts only when that copy matches** (keep the commit
 downloadable until then). Re-runs of the king on later periods use our copy.
 
-**Publication.** 48 hours after the coronation `GET /v1/kings` links the king's bundle. The link is your
+**Publication.** 12 hours after the coronation `GET /v1/kings` links the king's bundle. The link is your
 repo at the pinned commit (`huggingface.co/<you>/<repo>/tree/<sha>`), but only if anyone can download that
 commit without a token. We check the link every 6 hours. If the repo became private, gated, deleted, or has a branch named like the commit, we publish our archived copy in a
 public repo of ours instead, and that copy stays.

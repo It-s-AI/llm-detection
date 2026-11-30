@@ -13,14 +13,14 @@ from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from humanizer_eval.budget import SpendLedger
+from humanizer_eval.budget import open_ledger
 from humanizer_eval.config import get_settings
 from humanizer_eval.gates.judges import GateRunner
 from humanizer_eval.gates.meaning import check_g1
 from humanizer_eval.gates.normalize import normalize
 from humanizer_eval.llm.cache import CachedLLM
 from humanizer_eval.llm.openrouter import ModelPricing, OpenRouter
-from humanizer_eval.paths import ledger_path, var_dir
+from humanizer_eval.paths import var_dir
 from humanizer_eval.period.crypto import load_or_create_key
 
 EXPECT = {"light_edit": "pass", "paraphrase": "pass", "drop": "fail", "truncate": "fail", "contradict": "fail",
@@ -33,7 +33,7 @@ def main() -> int:
     ap.add_argument("--out", default=str(var_dir() / "calibration" / "g1_prod_check.json"))
     args = ap.parse_args()
     s = get_settings()
-    led = SpendLedger(ledger_path(), s.caps())
+    led = open_ledger(s)
     spent0 = led.spent("openrouter")
     key = load_or_create_key(var_dir() / "keys" / "period.key")
     base = OpenRouter(s.openrouter_api_key, led, pricing=ModelPricing(var_dir() / "openrouter_models.json"),

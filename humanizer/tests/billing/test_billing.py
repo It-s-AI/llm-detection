@@ -93,6 +93,29 @@ def test_refund_newest_first_and_blocked_during_run(tmp_path):
         a.plan_refund("r2", HK, 5_000)
 
 
+def test_hotkeys_of_one_coldkey_share_a_balance(tmp_path):
+    """A miner who submits again from a new hotkey of the same coldkey uses what is left of the old balance;
+    another coldkey's hotkey never does, and a known owner never changes."""
+    a = Accounts(tmp_path / "a.sqlite")
+    a.record_payment("tao:old", "5Old", 11_854, 0)
+    a.open_hold("s1", "5Old", 11_292)
+    a.settle("s1", 341)
+    assert a.available("5New") == 0  # owners not known yet: a balance of its own
+    assert a.link_owners({"5Old": "5Cold", "5New": "5Cold", "5Other": "5Cold2"}) == 3
+    assert a.available("5New") == 11_513 == a.available("5Old")
+    assert a.available("5Other") == 0
+    assert a.link_owners({"5New": "5Cold2"}) == 0 and a.available("5New") == 11_513  # first owner stays
+    a.open_hold("s2", "5New", 11_000)  # paid from the old hotkey's payment
+    assert a.available("5Old") == 513
+    with pytest.raises(BillingError, match="insufficient"):
+        a.open_hold("s3", "5Old", 1_000)
+    with pytest.raises(BillingError, match="being evaluated"):  # the other hotkey's run blocks a refund
+        a.plan_refund("r1", "5Old")
+    a.settle("s2", 500)
+    assert a.plan_refund("r1", "5New") == [("tao:old", 11_013)]  # refunded from either hotkey
+    assert a.available("5Old") == 0
+
+
 # --- service --------------------------------------------------------------------------------------------
 def test_quote_hold_settle(tmp_path):
     svc = make(tmp_path)

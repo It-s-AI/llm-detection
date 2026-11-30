@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from humanizer_eval.budget import SpendLedger
+from humanizer_eval.budget import SpendLedger, open_ledger
 from humanizer_eval.config import Settings, get_settings
 from humanizer_eval.detectors.cache import DetectorCache
 from humanizer_eval.detectors.vendors import (
@@ -14,7 +14,7 @@ from humanizer_eval.detectors.vendors import (
     Winston,
     ZeroGPT,
 )
-from humanizer_eval.paths import ledger_path, var_dir
+from humanizer_eval.paths import var_dir
 
 # Detectors that take part in crown scoring (D-30), each with its model version pinned in the request.
 # ZeroGPT left on 2026-11-27: its API takes no version and reports none, and its model moved 4 times in 2.5
@@ -33,7 +33,7 @@ def build_detector(
     transport=None,
 ) -> VendorDetector:
     s = settings or get_settings()
-    led = ledger or SpendLedger(ledger_path(), s.caps())
+    led = ledger or open_ledger(s)
     cache = DetectorCache(var_dir() / "detector_cache.sqlite") if use_cache else None
     kw = {"ledger": led, "cache": cache, "transport": transport}
     if name == "gptzero":

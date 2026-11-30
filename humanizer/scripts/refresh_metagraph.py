@@ -19,6 +19,8 @@ def main() -> int:
     ap.add_argument("--netuid", type=int, default=32)
     ap.add_argument("--network", default="finney")
     ap.add_argument("--out", type=Path, required=True)
+    ap.add_argument("--billing", type=Path, default=None,
+                    help="billing.sqlite: also look up the coldkeys of payers no longer registered")  # fmt: skip
     args = ap.parse_args()
     import bittensor as bt
 
@@ -32,9 +34,26 @@ def main() -> int:
         if hk in registered:  # commitments outlive registrations; only current ones matter
             meta = st.get_commitment_metadata(args.netuid, hk)
             commitments[hk] = (data, int(meta["block"]))
-    write_snapshot(args.out, args.netuid, int(mg.block), hotkeys, reg, commitments=commitments)
+    coldkeys = {hk: str(ck) for hk, ck in zip(hotkeys, mg.coldkeys, strict=True)}
+    if args.billing is not None and args.billing.exists():  # a balance is shared by the coldkey's hotkeys
+        import sqlite3
+
+        with sqlite3.connect(f"file:{args.billing}?mode=ro", uri=True) as c:
+            payers = {hk for (hk,) in c.execute("SELECT DISTINCT hotkey FROM payments")}
+        for hk in sorted(payers - registered):
+            try:
+                owner = st.get_hotkey_owner(hk)
+            except Exception as e:  # one lookup must not stop the snapshot
+                print(f"no owner for {hk}: {e}")
+                continue
+            if owner:
+                coldkeys[hk] = str(owner)
+    write_snapshot(
+        args.out, args.netuid, int(mg.block), hotkeys, reg, commitments=commitments, coldkeys=coldkeys
+    )
     print(
-        f"netuid {args.netuid} block {int(mg.block)}: {len(hotkeys)} hotkeys, {len(commitments)} commitments"
+        f"netuid {args.netuid} block {int(mg.block)}: {len(hotkeys)} hotkeys, {len(commitments)} commitments, "
+        f"{len(coldkeys)} owners"
     )
     return 0
 

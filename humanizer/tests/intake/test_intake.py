@@ -1210,3 +1210,17 @@ def test_snapshot_uid_is_the_metagraph_position_not_the_sorted_one(tmp_path):
     write_snapshot(p, 32, 100, ["5Zlast", "5Afirst", "5Mmid"])  # UID 0, 1, 2 (unsorted on purpose)
     snap = MetagraphSnapshot(p)
     assert [snap.uid(h) for h in ("5Zlast", "5Afirst", "5Mmid", "5Xnone")] == [0, 1, 2, None]
+
+
+def test_snapshot_coldkeys_link_the_owners(tmp_path):
+    from humanizer_eval.intake.registry import MetagraphSnapshot, write_snapshot
+
+    p = tmp_path / "mg.json"
+    write_snapshot(p, 32, 100, ["5A", "5B"], coldkeys={"5A": "5C", "5B": "5C", "5gone": "5C"})
+    m = MetagraphSnapshot(p)
+    seen = []
+    m.on_load = seen.append
+    assert m.coldkey("5A") == "5C" and m.coldkey("5gone") == "5C" and m.coldkey("5x") is None
+    assert seen == [{"5A": "5C", "5B": "5C", "5gone": "5C"}]
+    m.registration("5A")  # unchanged file: not read again
+    assert len(seen) == 1

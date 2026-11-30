@@ -14,8 +14,13 @@ a king whose hotkey was deregistered (or registered again later) drops out of th
 from __future__ import annotations
 
 import json
+import logging
 import time
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
+
+log = logging.getLogger(__name__)
 
 
 class MetagraphSnapshot:
@@ -25,6 +30,9 @@ class MetagraphSnapshot:
         self.max_age_s = max_age_s
         self._now = now
         self._cache: tuple[float, dict[str, int | None]] | None = None
+        self._coldkeys: dict[str, str] = {}
+        #: called with ``{hotkey: coldkey}`` each time the snapshot is read anew (the billing links owners)
+        self.on_load: Callable[[dict[str, str]], Any] | None = None
 
     def _load(self) -> dict[str, int | None]:
         mtime = self.path.stat().st_mtime
@@ -42,6 +50,12 @@ class MetagraphSnapshot:
             self._commitments = {
                 hk: (str(c["data"]), int(c["block"])) for hk, c in (d.get("commitments") or {}).items()
             }
+            self._coldkeys = {str(hk): str(ck) for hk, ck in (d.get("coldkeys") or {}).items() if ck}
+            if self.on_load is not None:
+                try:
+                    self.on_load(dict(self._coldkeys))
+                except Exception as e:  # the registration check must not fail on it
+                    log.warning("linking hotkeys to their coldkeys failed: %s", e)
         if self._now() - self._ts > self.max_age_s:
             raise RuntimeError("metagraph snapshot is stale")
         return self._cache[1]
@@ -60,6 +74,11 @@ class MetagraphSnapshot:
         """The hotkey's UID on the subnet; None if not registered or the snapshot predates UIDs."""
         self._load()
         return self._uids.get(hotkey)
+
+    def coldkey(self, hotkey: str) -> str | None:
+        """The hotkey's owner (coldkey) on chain, when the snapshot has it."""
+        self._load()
+        return self._coldkeys.get(hotkey)
 
     def commitment(self, hotkey: str) -> tuple[str, int] | None:
         """The hotkey's current on-chain commitment ``(data, block)`` (registered hotkeys only)."""
@@ -82,6 +101,7 @@ def write_snapshot(
     registered_at: dict[str, int] | None = None,
     now=time.time,
     commitments: dict[str, tuple[str, int]] | None = None,
+    coldkeys: dict[str, str] | None = None,  # hotkey -> owner, also of payers no longer registered
 ) -> None:
     p = Path(path)
     p.parent.mkdir(parents=True, exist_ok=True)
@@ -94,6 +114,7 @@ def write_snapshot(
         "uids": {hk: uid for uid, hk in enumerate(hotkeys)},
         "registered_at": registered_at or {},
         "commitments": {hk: {"data": d, "block": b} for hk, (d, b) in (commitments or {}).items()},
+        "coldkeys": dict(coldkeys or {}),
     }
     tmp.write_text(json.dumps(body))
     tmp.replace(p)

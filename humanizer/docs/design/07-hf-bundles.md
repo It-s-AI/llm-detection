@@ -31,7 +31,7 @@ A miner sends a bundle (code + weights, up to 100 GB). We need to:
 6. **Pod without tokens.** The server obtains a short-lived signed URL for our file: it requests `resolve` with our token and takes the CDN redirect address. This URL is passed to the pod; the pod downloads the file and checks sha256, as now. The token never reaches the pod.
 7. **After evaluation:**
    - copies without the crown stay private and are deleted after the period reveal;
-   - the king's copy becomes public after 48 h (D-70) and is used to re-run the king in each period.
+   - the king's copy becomes public after 12 h (D-70) and is used to re-run the king in each period.
 
 ## What is needed from the owner
 - **An HF organization** for submission copies and **a bot account**:

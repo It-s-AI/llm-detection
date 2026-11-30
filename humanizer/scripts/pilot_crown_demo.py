@@ -16,13 +16,13 @@ from pathlib import Path
 import numpy as np
 
 from humanizer_eval.baselines.llm_rewrite import rewrite_all
-from humanizer_eval.budget import SpendLedger
+from humanizer_eval.budget import open_ledger
 from humanizer_eval.config import get_settings
 from humanizer_eval.detectors.registry import build_detector
 from humanizer_eval.gates.judges import GateRunner, Judge
 from humanizer_eval.gates.normalize import apply_length_limit, normalize
 from humanizer_eval.llm.openrouter import ModelPricing, OpenRouter
-from humanizer_eval.paths import ledger_path, var_dir
+from humanizer_eval.paths import var_dir
 from humanizer_eval.period.crypto import decrypt_at_rest, load_or_create_key
 from humanizer_eval.pool.store import PoolStore
 from humanizer_eval.scoring.crown import crown_decision
@@ -40,7 +40,7 @@ def main() -> int:
     ap.add_argument("--detectors", default="gptzero,zerogpt,pangram", help="paid crown detectors to use")
     args = ap.parse_args()
     s = get_settings()
-    led = SpendLedger(ledger_path(), s.caps())
+    led = open_ledger(s)
     llm = OpenRouter(
         s.openrouter_api_key,
         led,

@@ -30,7 +30,7 @@ rewrites AI text so the crown detectors take it for human writing while the mean
 submission is scored on the period's hidden texts; a challenger is crowned when its score <b>S</b>
 beats the king's on the same texts with confidence. The king gets 85%, the two previous kings 10% and
 5% (a missing previous king's share goes to the king). While the owner's baseline is king, the 20%
-goes to detection. Bundles become public 48 hours after the coronation.</p>"""
+goes to detection. Bundles become public 12 hours after the coronation.</p>"""
 
 
 TEST_BANNER = """<div style="border:2px solid #d97706;border-radius:8px;padding:10px 14px;margin:6px 0">

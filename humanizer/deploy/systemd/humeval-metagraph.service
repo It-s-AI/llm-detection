@@ -9,5 +9,5 @@ EnvironmentFile=/etc/humeval/humeval.env
 WorkingDirectory=/srv/humeval/humanizer_eval
 # bittensor lives in its own venv (heavy); the snapshot holds public chain data only
 ExecStart=/srv/humeval/btenv/bin/python scripts/refresh_metagraph.py --netuid ${HUMEVAL_NETUID} --network ${HUMEVAL_NETWORK} \
-    --out /srv/humeval/var/intake/metagraph.json
+    --out /srv/humeval/var/intake/metagraph.json --billing /srv/humeval/var/intake/billing.sqlite
 TimeoutStartSec=240

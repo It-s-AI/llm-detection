@@ -78,7 +78,7 @@ Statuses: **✅ accepted**, **🟡 default (can be changed)**, **⏳ decided by 
 
 ## Detectors
 
-- **D-30 ✅** Detectors in the crown: **GPTZero, Pangram, Originality.ai** (since 2026-11-28: Originality.ai `aiModelVersion: model-5.0` in every request, the answer's model checked; it pins only a model line, not a finer version, so a change behind the name is possible: near-deterministic answers (184 of 184 the same, 2026-11-28, incl. 21 mid-range texts and 8 parallel requests; on the 6-hourly 40-text panel 4 of 360 answers 0.01 off, each back on the next call, 2026-11-29 → canaries take the median of 3 calls) let the canaries catch any change at tolerance 0.001 → hold, H scored again; a panel of 40 fixed texts is scored every 6 h to measure how often the model changes. GPTZero and Pangram since 2026-11-27 each at a pinned model version: GPTZero `2026-11-04-base` in the request, Pangram `pangram-4.1`, both deterministic (64 of 64). ZeroGPT dropped: its API neither takes nor reports a version and its scores moved 4 times in 2.5 days. Winston AI (version 5.2) tried and dropped on 2026-11-28: about one call in ten gave another value for the same text (8 of 82 calls, up to 0.14 apart). Before: GPTZero, ZeroGPT, Pangram. Originality — removed for now; Copyleaks and
+- **D-30 ✅** Detectors in the crown: **GPTZero, Pangram, Originality.ai** (since 2026-11-28: Originality.ai `aiModelVersion: model-5.0` in every request, the answer's model checked; it pins only a model line, not a finer version, so a change behind the name is possible: near-deterministic answers (184 of 184 the same, 2026-11-28, incl. 21 mid-range texts and 8 parallel requests; on the 6-hourly 40-text panel 17 of 520 answers off, mostly by 0.01, once 8 of 40 in one run by up to 0.07, all back 30 s later, 2026-11-28..30 → canaries take the median of 3 calls, a difference confirmed by 3 more a minute later) let the canaries catch any change at tolerance 0.001 → hold, H scored again; a panel of 40 fixed texts is scored every 6 h to measure how often the model changes. GPTZero and Pangram since 2026-11-27 each at a pinned model version: GPTZero `2026-11-04-base` in the request, Pangram `pangram-4.1`, both deterministic (64 of 64). ZeroGPT dropped: its API neither takes nor reports a version and its scores moved 4 times in 2.5 days. Winston AI (version 5.2) tried and dropped on 2026-11-28: about one call in ten gave another value for the same text (8 of 82 calls, up to 0.14 apart). Before: GPTZero, ZeroGPT, Pangram. Originality — removed for now; Copyleaks and
   Turnitin — excluded.
 - **D-31 ✅** Admission test: a detector is included in the track if its AUROC on raw AI texts versus
   human texts is ≥ 0.9.
@@ -203,7 +203,7 @@ Statuses: **✅ accepted**, **🟡 default (can be changed)**, **⏳ decided by 
 
 ## Code openness
 
-- **D-70 ✅** All evaluator code is open. The king's code and weights are published **48 h** (🟡) after
+- **D-70 ✅** All evaluator code is open. The king's code and weights are published **12 h** after
   coronation. The crown counts only after the bundle has been downloaded from the pinned commit into our
   archive and matched by sha256 (otherwise the crown is not awarded); king re-runs also come from the archive.
   The public link (`GET /v1/kings`) is the miner's repository at the pinned commit, if anyone can
@@ -226,7 +226,7 @@ Statuses: **✅ accepted**, **🟡 default (can be changed)**, **⏳ decided by 
   cryptographic proofs at launch** (a log with hashes on chain, spot re-checking of detectors — later,
   D-81). The full call log is kept by the owner (disputes). A public refund policy. The result is held back
   until the payment is confirmed. At launch, the period's shared costs are paid by the owner.
-- **D-82 ✅ Payment in TAO, balances in USDC (owner's decisions 2026-11-25).**
+- **D-82 ✅ Payment in TAO, balances in USDC (owner's decisions 2026-11-25).** Since 2026-11-30 one balance per **coldkey**: all hotkeys of a coldkey (owner on chain, from the metagraph snapshot; payers no longer registered looked up by `get_hotkey_owner`; the first owner seen stays) share it, so a new hotkey pays its next submission from what is left.
   - *Deposit.* Each hotkey has one deposit address of its own: the Substrate mirror
     (`blake2_256("evm:" + h160)`) of an EVM account whose key derives from one server secret
     (`var/keys/tao_deposits.key`), so a plain TAO transfer (btcli, any wallet, an exchange) funds it.
@@ -268,8 +268,11 @@ Statuses: **✅ accepted**, **🟡 default (can be changed)**, **⏳ decided by 
   with hidden period data: a provider allowlist (`provider.only`), `allow_fallbacks: false`,
   `data_collection: "deny"`, `zdr` where supported; the provider of each response is logged. Judges
   are pinned to a model; if the model is unavailable, evaluation pauses.
-- **D-91 ✅** All paid clients go through a local expense log with hard limits
-  (`humeval budget`).
+- **D-91 ✅** All paid clients go through a local expense log (`humeval budget`). Spending is limited dynamically,
+  never by fixed sums (owner's decision 2026-11-30): since the launch all paid services together may spend what
+  miners paid in (net of refunds) + a gap + a weekly allowance per period begun. Every spending process (intake,
+  the period's rotation, scripts) opens the log with this limit (`budget.open_ledger`); the per-service caps are
+  `inf` in production, and an `inf` cap without the dynamic limit is refused.
 - **D-92 ✅** Validator integration: the kings come from a signed leaderboard (schema `sn32-humanizer-leaderboard/2`,
   `"kings": [current, previous distinct, one before]`, 0–3 hotkeys, newest first; no weights in it). If there is no
   fresh one (server unavailable, invalid signature), the kings of the last valid leaderboard are paid, even after it
@@ -288,7 +291,7 @@ Statuses: **✅ accepted**, **🟡 default (can be changed)**, **⏳ decided by 
 | Q-3 | Judges (D-44) | two closed models from different vendors via OpenRouter |
 | Q-4 | δ_min (D-25) | 0 until the first data |
 | Q-5 | Deposit size (D-80) | ✅ ~$220 (decided 2026-11-09) |
-| Q-6 | Delay before publishing the king's code (D-70) | 48 h |
+| Q-6 | Delay before publishing the king's code (D-70) | 12 h (owner's decision 2026-11-30) |
 | Q-7 | Two-stage crown (D-63): gVisor does not start on Lium | ✅ instant, one run; we catch exploits through the open code (D-63, D-64) |
 | Q-8 | Lium currently has no CVM nodes that passed TDX attestation (D-62) | ✅ we run on regular Lium nodes (owner's decision 2026-11-10): the risk — the node owner sees the current period's inputs; protection — recomputing the king on D_{t+1}, open code (D-63, D-70). CVM — when they appear |
 | Q-9 | Text length: the pool is built for 150–350 words, the specification says 150–300 (D-55) | ✅ 150–350 |
@@ -322,6 +325,10 @@ Statuses: **✅ accepted**, **🟡 default (can be changed)**, **⏳ decided by 
 | 2026-11-28 | D-30 | Winston AI dropped the same day (about one call in ten another value for the same text, up to 0.14); Originality.ai in the crown instead: `model-5.0` asked for and checked in every answer, deterministic (184 of 184), canaries at tolerance 0.001 catch a change behind the model name; price card 2026-11-28b | owner's decision |
 | 2026-11-28 | D-30 | Winston AI joins the crown in ZeroGPT's place (API v2, `version: 5.2` pinned and checked in each answer, canaries the median of 5 calls confirmed by 5 more (about one call in ten differs), AUROC 1.0 on 60 + 60 p1 texts; under 300 characters counts as caught); Originality.ai kept out (only a model's name can be pinned); H is scored for Winston only, the other detectors' scores are reused; price card 2026-11-28 | owner's decision |
 | 2026-11-29 | D-30 | Originality.ai: 4 of 360 panel answers 0.01 off (each back on the next call): canaries take the median of 3 calls, a difference confirmed by 3 more; verify_period tries up to 3 | measured |
+| 2026-11-30 | D-30 | Originality.ai: one panel run with 8 of 40 answers off by up to 0.07 (all back 30 s later; 17 of 520 off in all): the confirming canary calls wait a minute | measured |
+| 2026-11-30 | D-70 | The king's bundle is published 12 h after the coronation instead of 48 h | owner's decision |
+| 2026-11-30 | D-91 | No fixed spend caps in production: the dynamic limit alone, now enforced in every spending process (the period's rotation too), not only in intake | owner's decision |
+| 2026-11-30 | D-82 | One balance per coldkey: every hotkey of a coldkey shares it (a new hotkey's submission is paid from what is left of the old one's); refunds from any of them, blocked while any of them has a run open | owner's decision |
 | 2026-11-27 | D-30 | ZeroGPT out of the crown (no version to pin, 4 shifts in 2.5 days); GPTZero pinned to `2026-11-04-base` in every request and the judges to dated OpenRouter ids; `verify_period.py --recheck` lets anyone score published texts again at the recorded versions; price card 2026-11-27 | owner's decision |
 | 2026-11-20 | D-43 | G3 calibration: severity on a single scale of impact on the reader (not tied to the defect type), only findings shared by both judges count (the milder rating), "gross" — by agreement of both or by the arbiter; no exception lists tailored to the samples | calibration 24×15, $3.7; Q-12 samples |
 | 2026-11-21 | D-45 | Injection screen before G1–G3: a dedicated judge that must quote the injected passage; level 0 and no quality judges for a flagged output; 0/276 false positives, 150/150 attacks caught | owner's requirement |

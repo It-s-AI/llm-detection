@@ -16,9 +16,9 @@ import subprocess
 import time
 from pathlib import Path
 
-from humanizer_eval.budget import SpendLedger
+from humanizer_eval.budget import open_ledger
 from humanizer_eval.config import get_settings
-from humanizer_eval.paths import ledger_path, var_dir
+from humanizer_eval.paths import var_dir
 from humanizer_eval.runner.lium import LiumClient, Registry
 
 TEMPLATE = "cbc0ffdc-aa35-441a-abaa-170a87c51a64"  # Lium official "Pytorch (Cuda + DinD)", CUDA 12.8
@@ -60,7 +60,7 @@ def main() -> int:
     ap.add_argument("--script", default=None, help="custom probe script to run instead of PROBE")
     args = ap.parse_args()
     s = get_settings()
-    led = SpendLedger(ledger_path(), s.caps())
+    led = open_ledger(s)
     lium_dir = var_dir() / "lium"
     lium_dir.mkdir(parents=True, exist_ok=True)
     client = LiumClient(

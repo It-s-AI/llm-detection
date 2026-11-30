@@ -3,11 +3,15 @@
     balance(hotkey)   = sum(net payments) - sum(settled charges) - sum(refunds)
     available(hotkey) = balance - sum(open holds)
 
+over every hotkey of the hotkey's coldkey (the owner on chain, ``link_owners``): a miner who submits again
+from a new hotkey of the same coldkey uses what is left of the balance of the old one. A hotkey whose
+coldkey is not known yet has a balance of its own.
+
 * A payment is a TAO deposit converted to USDC (billing/tao.py), credited with the USDC that came out.
 * A submission opens a hold for its quote; settling charges the metered statement, capped at the hold
   (the quote is an upper bound; an overrun is the owner's), and frees the rest.
 * A refund is reserved against the payments, newest first, never more than a payment's remaining amount;
-  it is refused while any hold of the hotkey is open (no withdrawal during a run).
+  it is refused while any hold of the coldkey's hotkeys is open (no withdrawal during a run).
 
 Every mutating call is idempotent on its natural key (payment id, submission id, refund key) and runs in
 ``BEGIN IMMEDIATE`` so concurrent processes cannot double-spend a balance.
@@ -45,6 +49,10 @@ CREATE TABLE IF NOT EXISTS hold_cards (
     submission_id TEXT PRIMARY KEY,
     card_sha256 TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS owners (
+    hotkey TEXT PRIMARY KEY, coldkey TEXT NOT NULL, ts REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS owners_coldkey ON owners(coldkey);
 CREATE INDEX IF NOT EXISTS holds_hotkey ON holds(hotkey, status);
 CREATE INDEX IF NOT EXISTS payments_hotkey ON payments(hotkey);
 """
@@ -104,22 +112,54 @@ class Accounts:
                 c.execute("ROLLBACK")
                 raise
 
-    # --- reads ------------------------------------------------------------------------------------
+    # --- owners ----------------------------------------------------------------------------------
+    def link_owners(self, owners: dict[str, str]) -> int:
+        """Record ``hotkey -> coldkey`` as the chain shows it (the metagraph snapshot). The first coldkey
+        seen for a hotkey stays: a balance never moves to another owner. Returns how many were new."""
+        rows = [(hk, ck) for hk, ck in owners.items() if hk and ck]
+        if not rows:
+            return 0
+        now = time.time()
+        with self._tx() as c:
+            before = c.execute("SELECT COUNT(*) FROM owners").fetchone()[0]
+            c.executemany("INSERT OR IGNORE INTO owners (hotkey, coldkey, ts) VALUES (?,?,?)",
+                          [(hk, ck, now) for hk, ck in rows])  # fmt: skip
+            return c.execute("SELECT COUNT(*) FROM owners").fetchone()[0] - before
+
     @staticmethod
-    def _balance(c: sqlite3.Connection, hotkey: str) -> tuple[int, int]:
+    def _keys(c: sqlite3.Connection, hotkey: str) -> list[str]:
+        """The hotkeys sharing ``hotkey``'s balance: every hotkey of its coldkey (itself if not known)."""
+        r = c.execute("SELECT coldkey FROM owners WHERE hotkey = ?", (hotkey,)).fetchone()
+        if not r:
+            return [hotkey]
+        rows = c.execute("SELECT hotkey FROM owners WHERE coldkey = ? ORDER BY hotkey", (r[0],))
+        keys = [k for (k,) in rows]
+        return keys or [hotkey]
+
+    def account_hotkeys(self, hotkey: str) -> list[str]:
+        with self._conn() as c:
+            return self._keys(c, hotkey)
+
+    # --- reads ------------------------------------------------------------------------------------
+    @classmethod
+    def _balance(cls, c: sqlite3.Connection, hotkey: str) -> tuple[int, int]:
+        keys = cls._keys(c, hotkey)
+        inn = f"hotkey IN ({','.join('?' * len(keys))})"
         net = c.execute(
-            "SELECT COALESCE(SUM(net_cents), 0) FROM payments WHERE hotkey = ?", (hotkey,)
+            f"SELECT COALESCE(SUM(net_cents), 0) FROM payments WHERE {inn}",  # noqa: S608
+            keys,
         ).fetchone()[0]
         charged = c.execute(
-            "SELECT COALESCE(SUM(charged_cents), 0) FROM holds WHERE hotkey = ? AND status = 'settled'",
-            (hotkey,),
+            f"SELECT COALESCE(SUM(charged_cents), 0) FROM holds WHERE {inn} AND status = 'settled'",  # noqa: S608
+            keys,
         ).fetchone()[0]
         refunded = c.execute(
-            "SELECT COALESCE(SUM(amount_cents), 0) FROM refunds WHERE hotkey = ? AND status != 'failed'",
-            (hotkey,),
+            f"SELECT COALESCE(SUM(amount_cents), 0) FROM refunds WHERE {inn} AND status != 'failed'",  # noqa: S608
+            keys,
         ).fetchone()[0]
         held = c.execute(
-            "SELECT COALESCE(SUM(amount_cents), 0) FROM holds WHERE hotkey = ? AND status = 'open'", (hotkey,)
+            f"SELECT COALESCE(SUM(amount_cents), 0) FROM holds WHERE {inn} AND status = 'open'",  # noqa: S608
+            keys,
         ).fetchone()[0]
         balance = net - charged - refunded
         return balance, balance - held
@@ -296,9 +336,11 @@ class Accounts:
                 raise BillingError("this refund key was closed without paying; use a new key")
             if existing:
                 return [(p, a) for p, a, _ in existing]
-            if c.execute("SELECT 1 FROM holds WHERE hotkey = ? AND status = 'open'", (hotkey,)).fetchone():
+            keys = self._keys(c, hotkey)
+            inn = f"hotkey IN ({','.join('?' * len(keys))})"
+            if c.execute(f"SELECT 1 FROM holds WHERE {inn} AND status = 'open'", keys).fetchone():  # noqa: S608
                 raise BillingError(
-                    "a submission of this hotkey is being evaluated; refunds wait until it is settled"
+                    "a submission of this coldkey is being evaluated; refunds wait until it is settled"
                 )
             _, avail = self._balance(c, hotkey)
             if prefix is not None:
@@ -310,9 +352,9 @@ class Accounts:
                 raise BillingError(f"refund {want} exceeds available balance {avail} cents")
             plan, left = [], want
             for pid, gross, refunded in c.execute(
-                "SELECT id, gross_cents, refunded_cents FROM payments WHERE hotkey = ? AND id LIKE ? "
+                f"SELECT id, gross_cents, refunded_cents FROM payments WHERE {inn} AND id LIKE ? "  # noqa: S608
                 "ORDER BY ts DESC, id DESC",
-                (hotkey, (prefix or "") + "%"),
+                (*keys, (prefix or "") + "%"),
             ).fetchall():
                 take = min(left, gross - refunded)
                 if take > 0:
@@ -331,12 +373,13 @@ class Accounts:
                 c.execute("UPDATE payments SET refunded_cents = refunded_cents + ? WHERE id = ?", (amt, pid))
             return plan
 
-    @staticmethod
-    def _refundable(c: sqlite3.Connection, hotkey: str, prefix: str) -> int:
+    @classmethod
+    def _refundable(cls, c: sqlite3.Connection, hotkey: str, prefix: str) -> int:
+        keys = cls._keys(c, hotkey)
+        inn = f"hotkey IN ({','.join('?' * len(keys))})"
         return c.execute(
-            "SELECT COALESCE(SUM(gross_cents - refunded_cents), 0) FROM payments "
-            "WHERE hotkey = ? AND id LIKE ?",
-            (hotkey, prefix + "%"),
+            f"SELECT COALESCE(SUM(gross_cents - refunded_cents), 0) FROM payments WHERE {inn} AND id LIKE ?",  # noqa: S608
+            (*keys, prefix + "%"),
         ).fetchone()[0]
 
     def refundable(self, hotkey: str, prefix: str) -> int:

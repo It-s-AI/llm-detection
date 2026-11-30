@@ -1,7 +1,7 @@
 """King bundles in public (D-70).
 
 At the coronation the king's bundle is copied into our archive (``intake/archive.py``); the crown counts
-only then. 48 hours after the coronation the bundle is public:
+only then. 12 hours after the coronation the bundle is public:
 
 * **the miner's own repo** at the pinned commit, ``https://huggingface.co/<repo>/tree/<commit>``, once we
   have checked that anyone can download that commit without a token (not private, not gated, no branch or
@@ -36,7 +36,7 @@ from humanizer_eval.scoring.crown import KingEntry, KingState
 
 log = logging.getLogger(__name__)
 
-PUBLISH_DELAY_S = 48 * 3600  # D-70 / Q-6
+PUBLISH_DELAY_S = 12 * 3600  # D-70 / Q-6 (owner's decision 2026-11-30; was 48 h)
 RECHECK_S = 6 * 3600  # the miner's link, once published
 RETRY_S = 3600  # an unavailable king (e.g. the mirror failed)
 HF = "https://huggingface.co"

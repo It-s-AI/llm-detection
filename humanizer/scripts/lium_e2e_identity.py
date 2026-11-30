@@ -10,9 +10,9 @@ import argparse
 import json
 from pathlib import Path
 
-from humanizer_eval.budget import SpendLedger
+from humanizer_eval.budget import open_ledger
 from humanizer_eval.config import get_settings
-from humanizer_eval.paths import ledger_path, var_dir
+from humanizer_eval.paths import var_dir
 from humanizer_eval.runner.bundle import pack_bundle
 from humanizer_eval.runner.evaluate import run_on_lium
 from humanizer_eval.runner.lium import LiumClient, Registry
@@ -29,7 +29,7 @@ def main() -> int:
     ap.add_argument("--max-price", type=float, default=0.30)
     args = ap.parse_args()
     s = get_settings()
-    led = SpendLedger(ledger_path(), s.caps())
+    led = open_ledger(s)
     lium_dir = var_dir() / "lium"
     client = LiumClient(
         s.lium_api_key,

@@ -19,10 +19,10 @@ from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from humanizer_eval.budget import SpendLedger
+from humanizer_eval.budget import open_ledger
 from humanizer_eval.config import get_settings
 from humanizer_eval.llm.openrouter import HIDDEN, ModelPricing, OpenRouter
-from humanizer_eval.paths import ledger_path, var_dir
+from humanizer_eval.paths import var_dir
 from humanizer_eval.period.crypto import decrypt_at_rest, load_or_create_key
 from humanizer_eval.period.generate import GenConfig, clean_generation, generator_settings, pick_generator
 from humanizer_eval.pool.store import PoolStore
@@ -46,7 +46,7 @@ def main() -> int:
     ap.add_argument("--out", default=str(var_dir() / "ref_v2" / "pairs.jsonl"))
     args = ap.parse_args()
     s = get_settings()
-    led = SpendLedger(ledger_path(), s.caps())
+    led = open_ledger(s)
     spent0 = led.spent("openrouter")
     llm = OpenRouter(s.openrouter_api_key, led, pricing=ModelPricing(var_dir() / "openrouter_models.json"),
                      log_path=var_dir() / "llm_calls.jsonl")  # fmt: skip
