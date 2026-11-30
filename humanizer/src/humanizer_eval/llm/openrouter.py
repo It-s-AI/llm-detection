@@ -122,12 +122,13 @@ class ModelPricing:
         self.transport = transport
         self._prices: dict[str, tuple[float, float]] | None = None
 
-    def _load(self) -> dict[str, tuple[float, float]]:
-        if self._prices is not None:
+    def _load(self, fresh: bool = False) -> dict[str, tuple[float, float]]:
+        if self._prices is not None and not fresh:
             return self._prices
         data = None
         if (
-            self.cache_path
+            not fresh
+            and self.cache_path
             and self.cache_path.exists()
             and time.time() - self.cache_path.stat().st_mtime < 86400
         ):
@@ -139,10 +140,12 @@ class ModelPricing:
                     emb = c.get(f"{API}/embeddings/models").json().get("data", [])
                 except Exception:
                     emb = []
-            data = {
-                m["id"]: [float(m["pricing"].get("prompt", 0)), float(m["pricing"].get("completion", 0))]
-                for m in chat + emb
-            }
+            data = {}
+            for m in chat + emb:  # the alias and the dated id (canonical_slug, what the judges are pinned to)
+                price = [float(m["pricing"].get("prompt", 0)), float(m["pricing"].get("completion", 0))]
+                for k in (m["id"], m.get("canonical_slug")):
+                    if k:
+                        data.setdefault(k, price)
             if self.cache_path:
                 self.cache_path.parent.mkdir(parents=True, exist_ok=True)
                 self.cache_path.write_text(json.dumps(data))
@@ -151,8 +154,10 @@ class ModelPricing:
 
     def per_token(self, model: str) -> tuple[float, float]:
         prices = self._load()
-        if model not in prices:
-            raise KeyError(f"unknown OpenRouter model {model!r}")
+        if model not in prices:  # a day-old cache may predate the model (or its dated id): ask once again
+            prices = self._load(fresh=True)
+        if model not in prices:  # a provider-side error for the caller (never a crash of its thread)
+            raise RuntimeError(f"unknown OpenRouter model {model!r}")
         return prices[model]
 
     def estimate(self, model: str, prompt_chars: int, max_tokens: int) -> float:
@@ -210,7 +215,9 @@ class OpenRouter:
             burst=10,
             timeout=timeout,
             transport=transport,
-            retry=RetryPolicy(max_attempts=4),
+            # 429 (a provider's rate limit) clears within a minute or two: wait it out per call (Retry-After
+            # when given, else 2, 4, ... 60 s) rather than fail the output and pause the whole evaluation
+            retry=RetryPolicy(max_attempts=8, base_delay=2.0, max_delay=60.0),
         )
 
     def _log(self, record: dict[str, Any]) -> None:
@@ -288,7 +295,7 @@ class OpenRouter:
             if n:
                 res.commit(est * n, {"status": resp.status_code, "sends": n})
             else:
-                res.release({"status": resp.status_code})  # failed requests are not billed
+                res.release({"status": resp.status_code, "model": model})  # failed requests are not billed
             err = body.get("error") if isinstance(body, dict) else None
             msg = err.get("message") if isinstance(err, dict) else err
             raise RuntimeError(f"openrouter HTTP {resp.status_code}: {str(msg)[:300]}")

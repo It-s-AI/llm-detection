@@ -127,8 +127,21 @@ The score is a soft minimum over detectors, so you must beat **all** of them:
 together, H resampled too). You are crowned if the one-sided 5% lower bound of `ΔS = S_you − S_king`
 is above `δ_min` (0 at launch; it may be raised after the first periods, with notice).
 
-**Crown detectors: GPTZero, ZeroGPT and Pangram.** It's AI's own detector is used for tests only and
-never decides a crown.
+**Crown detectors: GPTZero, Pangram and Originality.ai**, each at the model asked for in every request
+(GPTZero `2026-11-04-base`, Pangram `pangram-4.1`, Originality.ai `model-5.0`); a new model is taken only at
+the start of a period. An answer from another model than the requested one is an error, never a score.
+All three answer the same text with the same score (measured 2026-11-28: GPTZero 64 of 64 within 0.0003,
+Pangram 64 of 64, Originality.ai 184 of 184; over a day of panel runs Originality.ai gave 4 of 360 answers
+0.01 off, each back on the next call, so its canaries take the median of 3 calls and its scores carry that
+small variance). Originality.ai names only its model line (`model-5.0`), not a
+finer version, so it may change the model behind that name: the canaries (mid-range human texts scored
+again before every evaluation, tolerance 0.001) catch any such change, the queue is held and H is scored again
+before anything is compared. Anyone can score the published texts again and get the same scores
+(`scripts/verify_period.py --recheck K` with your own API keys), as long as the vendor still serves that
+model. ZeroGPT was dropped on 2026-11-27: its API neither takes nor reports a model version and its scores
+moved 4 times in 2.5 days; Winston AI, tried on 2026-11-28, was dropped the same day: about one call in ten
+gave another value for the same text. It's AI's own detector
+is used for tests only and never decides a crown.
 
 **Identical conditions.** You and the king are always judged and scored the same way:
 * **Every output is judged and scored completely.** If a judge or a detector fails on even one output, it is

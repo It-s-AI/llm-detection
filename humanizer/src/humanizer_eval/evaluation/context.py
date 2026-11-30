@@ -156,6 +156,8 @@ def load_period(
     texts = [human_texts[h["id"]] for h in human]
     ids = [h["id"] for h in human]
     cached = load_human_scores(human_cache, key) if human_cache else None
+    if cached is None and human_cache:  # the crown set changed: reuse what the sets share
+        cached = _subset_of_larger(Path(human_cache), key, set(detectors))
     scores: dict[str, list[float]] = {}
     same = bool(cached) and cached["ids"] == ids
     base_cached: dict[str, Any] = dict((cached or {}).get("baseline") or {}) if same else {}
@@ -220,6 +222,25 @@ def save_human_scores(
     body = {"ids": ids, "scores": dict(scores), "baseline": dict(baseline or {})}
     tmp.write_bytes(encrypt_at_rest(key, json.dumps(body).encode()))
     tmp.replace(p)
+
+
+def _subset_of_larger(path: Path, key: bytes, want: set[str]) -> dict[str, Any] | None:
+    """H's scores from another file of the same period (``human_scores.<tag>.enc`` of another detector set):
+    the detectors both sets share, with their baseline (versions, canaries; checked again at the load like
+    any cached one). The same texts scored by the same models, so a change of the crown set pays only for
+    the detectors that are new; the file sharing the most detectors is used."""
+    best: dict[str, Any] | None = None
+    for other in sorted(path.parent.glob("human_scores.*.enc")):
+        if other == path:
+            continue
+        got = load_human_scores(other, key)
+        common = want & set((got or {}).get("scores") or {})
+        if not common or (best is not None and len(common) <= len(best["scores"])):
+            continue
+        base = got.get("baseline") or {}
+        best = {"ids": got["ids"], "scores": {d: got["scores"][d] for d in common},
+                "baseline": {d: base[d] for d in common if d in base}}  # fmt: skip
+    return best
 
 
 def load_human_scores(path: Path | str, key: bytes) -> dict[str, Any] | None:

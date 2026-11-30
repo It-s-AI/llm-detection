@@ -126,7 +126,7 @@ svg text { fill: var(--ink-2); font-family: var(--font-body); }
     <div class="tile"><b class="num">2</b><span>competitions in one subnet: detection and humanizer</span></div>
     <div class="tile"><b class="num">80 / 20 → 50 / 50</b><span>split of miner weights, detection / humanizer: 20% now, 50% next</span></div>
     <div class="tile"><b class="num">~500</b><span>hidden texts per period, a fresh set every 7 days</span></div>
-    <div class="tile"><b class="num">3</b><span>commercial detectors score every result: GPTZero, Pangram, ZeroGPT</span></div>
+    <div class="tile"><b class="num">3</b><span>commercial detectors score every result, each at a pinned model version: GPTZero, Pangram, Originality.ai</span></div>
   </div>
 
   <section>
@@ -247,8 +247,8 @@ svg text { fill: var(--ink-2); font-family: var(--font-body); }
       </figure>
       <figure>
         <h3>What one evaluation costs (paid by the miner)</h3>
-        <svg id="chart-cost" viewBox="0 0 520 150" role="img" aria-label="Upper bound of one evaluation, 150.12 USDC: Pangram 90.15, GPTZero 23.19, LLM judges 19.36, ZeroGPT 10.67, GPU pod 6.75"></svg>
-        <div class="legend"><span><i style="background:var(--s1)"></i>Pangram</span><span><i style="background:var(--s2)"></i>GPTZero</span><span><i style="background:var(--s3)"></i>LLM judges</span><span><i style="background:var(--s4)"></i>ZeroGPT</span><span><i style="background:var(--s5)"></i>GPU pod</span></div>
+        <svg id="chart-cost" viewBox="0 0 520 150" role="img" aria-label="Upper bound of one evaluation, 118.37 USDC: Pangram 66.75, GPTZero 17.16, LLM judges 14.36, Originality.ai 13.35, GPU pod 6.75"></svg>
+        <div class="legend"><span><i style="background:var(--s1)"></i>Pangram</span><span><i style="background:var(--s2)"></i>GPTZero</span><span><i style="background:var(--s3)"></i>LLM judges</span><span><i style="background:var(--s4)"></i>Originality.ai</span><span><i style="background:var(--s5)"></i>GPU pod</span></div>
         <figcaption>Quote for the current period, at list prices. Miners pay in TAO; it is converted to USDC, the unused part of the hold stays on their balance. There are no free evaluations, so spam costs the spammer.</figcaption>
       </figure>
     </div>
@@ -304,7 +304,7 @@ svg text { fill: var(--ink-2); font-family: var(--font-body); }
   el("text", { x: 510, y: 96, "text-anchor": "end", "font-size": 11.5, "font-family": "var(--font-data)" }, sp).textContent = "humanizer 20% = 17 + 2 + 1";
   const sn = bar("chart-split-next", [["Detection miners", 50, "var(--s1)"], ["Current king", 42.5, "var(--s2)"], ["Previous king", 5, "var(--s4)"], ["King before that", 2.5, "var(--s5)"]], (v) => v + "%", 100, "Next");
   el("text", { x: 510, y: 96, "text-anchor": "end", "font-size": 11.5, "font-family": "var(--font-data)" }, sn).textContent = "humanizer 50% = 42.5 + 5 + 2.5";
-  const cp = bar("chart-cost", [["Pangram", 90.15, "var(--s1)"], ["GPTZero", 23.19, "var(--s2)"], ["LLM judges", 19.36, "var(--s3)"], ["ZeroGPT", 10.67, "var(--s4)"], ["GPU pod (1.5 h)", 6.75, "var(--s5)"]], (v) => "$" + v.toFixed(2), 150.12, "Upper bound for one evaluation: $150.12");
+  const cp = bar("chart-cost", [["Pangram", 66.75, "var(--s1)"], ["GPTZero", 17.16, "var(--s2)"], ["LLM judges", 14.36, "var(--s3)"], ["Originality.ai", 13.35, "var(--s4)"], ["GPU pod (1.5 h)", 6.75, "var(--s5)"]], (v) => "$" + v.toFixed(2), 118.37, "Upper bound for one evaluation: $118.37");
   el("text", { x: 510, y: 96, "text-anchor": "end", "font-size": 11.5, "font-family": "var(--font-data)" }, cp).textContent = "charged by use, the rest is returned";
 })();
 </script>
