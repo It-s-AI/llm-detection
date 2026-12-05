@@ -74,7 +74,7 @@ def vec(**by_uid):
 
 
 def test_shares_are_constants_of_the_code():
-    assert hm.HUMANIZER_SHARE == 0.2 and hm.KING_SHARES == (0.85, 0.10, 0.05)
+    assert hm.HUMANIZER_SHARE == 0.35 and hm.KING_SHARES == (0.85, 0.10, 0.05)
     assert not hasattr(hm, "BURN_KEY")
 
 
@@ -167,20 +167,20 @@ def test_an_old_schema_with_weights_is_refused():
         hm.verify_envelope(env, PUB, netuid=32, now=T0)
 
 
-def test_blend_is_80_20():
+def test_blend_is_65_35():
     det = [0.0, 2.0, 1.0, 1.0]  # validator scores, not normalized
     hum = [0.0, 0.10, 0.85, 0.05]
     out = hm.blend(det, hum)
     assert sum(out) == pytest.approx(1.0)
-    assert out == pytest.approx([0.0, 0.4 + 0.02, 0.2 + 0.17, 0.2 + 0.01])
-    assert sum(o - 0.8 * d / 4 for o, d in zip(out, det)) == pytest.approx(hm.HUMANIZER_SHARE)
+    assert out == pytest.approx([0.0, 0.325 + 0.035, 0.1625 + 0.2975, 0.1625 + 0.0175])
+    assert sum(o - 0.65 * d / 4 for o, d in zip(out, det)) == pytest.approx(hm.HUMANIZER_SHARE)
 
 
 def test_blend_with_no_detection_scores_and_misaligned_lengths():
-    # no detection weight at all: its 80% is spread evenly, the king still gets only his 20%
-    a = 0.8 / 3
-    assert hm.blend([0.0, 0.0, 0.0], [0.0, 1.0]) == pytest.approx([a, a + 0.2, a])
-    assert hm.blend([1.0, 1.0], [0.0, 0.5, 0.5]) == pytest.approx([0.4, 0.5])  # UID 2 not known yet
+    # no detection weight at all: its 65% is spread evenly, the king still gets only his 35%
+    a = 0.65 / 3
+    assert hm.blend([0.0, 0.0, 0.0], [0.0, 1.0]) == pytest.approx([a, a + 0.35, a])
+    assert hm.blend([1.0, 1.0], [0.0, 0.5, 0.5]) == pytest.approx([0.325, 0.5])  # UID 2 not known yet
 
 
 def test_a_king_that_registered_again_is_not_paid_even_from_a_stale_leaderboard():
@@ -202,6 +202,6 @@ def test_malformed_registrations_refused():
 def test_blend_never_gives_the_kings_more_than_their_share():
     nan = float("nan")
     out = hm.blend([nan, nan, nan, nan], [0.0, 0.0, 0.0, 1.0])
-    assert out[3] == pytest.approx(0.8 / 4 + 0.2) and sum(out) == pytest.approx(1.0)
+    assert out[3] == pytest.approx(0.65 / 4 + 0.35) and sum(out) == pytest.approx(1.0)
     out = hm.blend([0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0])
-    assert out == pytest.approx([0.2, 0.2, 0.2, 0.4])
+    assert out == pytest.approx([0.1625, 0.1625, 0.1625, 0.5125])

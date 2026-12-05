@@ -126,7 +126,7 @@ never refunds twice; refunds are refused while one of your submissions is held. 
 
 ## 6. Payouts
 
-The competition gets 20% of every validator's weights (detection keeps 80%; SN32 v4, one weight vector)
+The competition gets 35% of every validator's weights (detection keeps 65%; SN32 v4, one weight vector)
 and pays 85% of it to the current king and 10% / 5% to the two previous kings with different hotkeys; the
 share of a missing previous king goes to the current king. Nothing is burned. The split and the shares are
 fixed in the validator code; the leaderboard signed by the subnet owner tells validators only who the kings are.

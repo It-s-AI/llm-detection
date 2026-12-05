@@ -3,12 +3,12 @@
 From v4, SN32 runs two competitions on **one set of weights**; there is no second mechanism.
 
 * **Detection** (unchanged): your validator scores the detection miners exactly as before. They get
-  **80%** of your weights, in the same proportions as in v3.
-* **Humanizer competition** ([`rules.md`](rules.md)): the other **20%**, split 85% / 10% / 5%
+  **65%** of your weights, in the same proportions as in v3.
+* **Humanizer competition** ([`rules.md`](rules.md)): the other **35%**, split 85% / 10% / 5%
   between the current king and the two previous kings.
 
 The split and the 85/10/5 shares are constants of the validator code
-(`HUMANIZER_SHARE = 0.2`, `KING_SHARES = (0.85, 0.10, 0.05)`), so every validator on the same release
+(`HUMANIZER_SHARE = 0.35`, `KING_SHARES = (0.85, 0.10, 0.05)`), so every validator on the same release
 sets the same split; they change only with another release.
 
 **Validators run no evaluation for the humanizer competition.** The subnet owner's evaluator runs the
@@ -42,7 +42,7 @@ validator:
 
 When there is no king to pay (the owner's baseline is king, none of the kings is registered, or the
 validator has never received a valid leaderboard), the validator sets the detection weights alone: the
-humanizer 20% goes to detection. Nothing is burned. A failure while computing the humanizer part (for
+humanizer 35% goes to detection. Nothing is burned. A failure while computing the humanizer part (for
 example an RPC error) reuses the previous round's humanizer weights.
 
 ## Flags

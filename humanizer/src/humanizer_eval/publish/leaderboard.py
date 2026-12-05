@@ -1,7 +1,7 @@
 """Signed leaderboard of the humanizer competition (D-12, D-92): who its kings are.
 
-The weights themselves are constants of the validator code (owner's decision 2026-11-25): detection 80%,
-humanizer 20%, and inside the humanizer part 85/10/5 to the current king and the two previous distinct
+The weights themselves are constants of the validator code (owner's decision 2026-12-05): detection 65%,
+humanizer 35%, and inside the humanizer part 85/10/5 to the current king and the two previous distinct
 kings, the shares of missing slots to the current king. Nothing is burned. The evaluator only tells the
 validators who the kings are: their hotkeys, newest first, signed with a dedicated ed25519 key. Validators
 pin its public key, check the signature, the subnet, the competition id ("mechid": 1, a label), the expiry

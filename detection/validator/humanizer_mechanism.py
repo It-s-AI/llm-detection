@@ -3,7 +3,7 @@
 """The humanizer competition's share of the validator's weights (one weight vector for both competitions).
 
 SN32 runs two competitions on one set of weights. The split is a constant of this code, the same for every
-validator running it: detection ``1 - HUMANIZER_SHARE`` (80%), humanizer ``HUMANIZER_SHARE`` (20%). Inside the
+validator running it: detection ``1 - HUMANIZER_SHARE`` (65%), humanizer ``HUMANIZER_SHARE`` (35%). Inside the
 humanizer part the current king gets 85%, the two previous kings with distinct hotkeys 10% and 5%
 (``KING_SHARES``); the share of a missing slot goes to the current king. Nothing is burned.
 
@@ -35,7 +35,7 @@ SCHEMA = "sn32-humanizer-leaderboard/2"
 #: competition id in the signed payload ("mechid": 1 = the humanizer competition); not a chain mechanism
 MECHID = 1
 #: share of the weights that goes to the humanizer competition; the rest stays with detection
-HUMANIZER_SHARE = 0.2
+HUMANIZER_SHARE = 0.35
 #: the current king, the previous distinct king, the one before; a missing slot goes to the current king
 KING_SHARES: Tuple[float, ...] = (0.85, 0.10, 0.05)
 # the public key of the subnet owner's leaderboard signing key and where the leaderboard is served

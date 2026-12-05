@@ -8,7 +8,7 @@ evaluator runs it offline on a fresh GPU pod over the period's hidden texts. It 
 LLM judges (meaning, style, naturalness), sends the outputs to GPTZero, Pangram and Originality.ai (each at the model asked for in every request), and decides
 with a paired statistical test against the current king whether the submission takes the crown. The king
 and the two previous kings share the competition's emission 85/10/5. Validators set one weight vector,
-detection 80% and humanizer 20%; the split and the 85/10/5 shares are fixed in the validator code, and the
+detection 65% and humanizer 35%; the split and the 85/10/5 shares are fixed in the validator code, and the
 only thing they take from a leaderboard signed by the subnet owner is who the kings are.
 
 This folder is part of the subnet repository [It-s-AI/llm-detection](https://github.com/It-s-AI/llm-detection)

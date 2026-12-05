@@ -1,5 +1,5 @@
 """Fill the built-in leaderboard URL(s) and public key into the validator code (the prod switch, D-92):
-the `v4` branch of It-s-AI/llm-detection, where they switch on the humanizer's 10% of the weights.
+the `v4` branch of It-s-AI/llm-detection, where they switch on the humanizer's 35% of the weights.
 
     python scripts/release_validator.py --repo ../llm-detection \
         --url https://<evaluator>/v1/leaderboard [--url https://<mirror>/...] [--netuid 32] [--commit]
