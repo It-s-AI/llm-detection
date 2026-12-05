@@ -36,8 +36,8 @@ Statuses: **✅ accepted**, **🟡 default (can be changed)**, **⏳ decided by 
   lists no kings and validators give the humanizer share to detection. No burn and no launch window (owner's
   decision 2026-11-25; previously: the baseline's share burned, and for 3 days after the first miner coronation
   the kings got 25% of the share with 75% burned).
-- **D-14 ✅** The humanizer share is **20%** of the validator's weights, detection keeps 80% (owner's decision 2026-11-25;
-  previously: 50%, and before that 10% → 25% → 50%). The share is a constant in the validator code (`HUMANIZER_SHARE`):
+- **D-14 ✅** The humanizer share is **35%** of the validator's weights, detection keeps 65% (owner's decision 2026-12-05;
+  previously: 20% (2026-11-25), 50%, and before that 10% → 25% → 50%). The share is a constant in the validator code (`HUMANIZER_SHARE`):
   all validators on the same release set the same split; it can be changed only by different code. The
   `HUMANIZER_START` date gate is removed (the start date has passed).
 

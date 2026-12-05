@@ -1,4 +1,4 @@
-"""SN32 humanizer competition (20% of the weights): a separate section of the SN32 leaderboard Space.
+"""SN32 humanizer competition (35% of the weights): a separate section of the SN32 leaderboard Space.
 
 It reads only the evaluator's public API (Space variable HUMANIZER_API, e.g. https://eval.example):
 /v1/info, /v1/leaderboard, /v1/results and /v1/kings, cached for a minute. It shares nothing with the
@@ -25,11 +25,11 @@ TIMEOUT_S = 10
 SHARES = (0.85, 0.10, 0.05)
 _cache: dict = {"t": 0.0, "v": None}
 
-INTRO = """<p>The humanizer competition gets 20% of SN32's miner emission: miners submit a model that
+INTRO = """<p>The humanizer competition gets 35% of SN32's miner emission: miners submit a model that
 rewrites AI text so the crown detectors take it for human writing while the meaning and quality are kept. Each
 submission is scored on the period's hidden texts; a challenger is crowned when its score <b>S</b>
 beats the king's on the same texts with confidence. The king gets 85%, the two previous kings 10% and
-5% (a missing previous king's share goes to the king). While the owner's baseline is king, the 20%
+5% (a missing previous king's share goes to the king). While the owner's baseline is king, the 35%
 goes to detection. Bundles become public 12 hours after the coronation.</p>"""
 
 
@@ -116,7 +116,7 @@ def _payouts(lb: dict) -> pd.DataFrame:
         w = SHARES[i] + (sum(SHARES[len(kings) :]) if i == 0 else 0.0)
         role = "king" if h == king or i == 0 else "previous king"
         rows.append([_hk(h), role, f"{100 * w:.1f}%"])
-    return pd.DataFrame(rows, columns=["Hotkey", "Role", "Share of the humanizer 20%"])
+    return pd.DataFrame(rows, columns=["Hotkey", "Role", "Share of the humanizer 35%"])
 
 
 def _results(res: dict, dets: list[str]) -> pd.DataFrame:

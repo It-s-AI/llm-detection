@@ -13,11 +13,11 @@ decisions behind them are in [`spec.md`](spec.md) (`D-xx`). How to build and sub
 * The competition pays **85%** to the current king and **10% / 5%** to the two previous kings with
   **different hotkeys**. If there is no previous king (or it is the owner's baseline), its share goes to
   the current king. Nothing is burned.
-* The competition gets **20%** of every validator's weights (detection keeps the other **80%**). The
+* The competition gets **35%** of every validator's weights (detection keeps the other **65%**). The
   split and the 85/10/5 shares are constants of the validator code (SN32 v4, one weight vector); the
   leaderboard signed by the subnet owner says only who the kings are. If the owner's server is down,
   validators keep paying the kings of the last valid leaderboard.
-* While the owner's baseline is king (no miner crowned yet), the competition's 20% goes to detection.
+* While the owner's baseline is king (no miner crowned yet), the competition's 35% goes to detection.
 * A king whose hotkey loses its registration drops out: the kings after it move up one place, and if it
   was the current king, the crown goes back to the previous one.
 
