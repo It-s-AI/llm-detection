@@ -1095,6 +1095,10 @@ class Source:
     subtype: str = ""
     enabled: bool = True
     notes: str = ""
+    lang: str = "en"  # language of the texts (design 08); a build uses the sources of one language
+    # name of a local prescan bucket (``<prescan_dir>/<prescan>.jsonl``): rows selected once from a crawl
+    # too large to stream per source (FineWeb-2), see ``pool/sources_ar.py``
+    prescan: str = ""
 
     def parse_row(self, row: dict) -> dict | None:
         return self.row_parser(row) if self.row_parser is not None else row
@@ -2336,7 +2340,16 @@ def get_source(source_id: str) -> Source:
     raise KeyError(source_id)
 
 
-def enabled_sources(ids: list[str] | None = None) -> list[Source]:
+def enabled_sources(ids: list[str] | None = None, lang: str | None = "en") -> list[Source]:
+    """The given source ids (any language), or every enabled source of ``lang`` (``None``: all)."""
     if ids:
         return [get_source(i) for i in ids]
-    return [s for s in SOURCES if s.enabled]
+    return [s for s in SOURCES if s.enabled and (lang is None or s.lang == lang)]
+
+
+# Arabic sources (design 08) live in their own module and join the registry when it is imported (here, or
+# -- when ``sources_ar`` is imported first -- at the end of ``sources_ar`` itself: ``register_arabic``)
+import sys as _sys  # noqa: E402
+
+if "humanizer_eval.pool.sources_ar" not in _sys.modules:
+    import humanizer_eval.pool.sources_ar  # noqa: F401

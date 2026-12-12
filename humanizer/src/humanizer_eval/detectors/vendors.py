@@ -165,6 +165,10 @@ def _check(resp: httpx.Response, vendor: str) -> dict[str, Any]:
         raise DetectorError(f"{vendor}: non-JSON response") from e
 
 
+#: the error of a text in a language the vendor does not score (no call is made, nothing is billed)
+UNSUPPORTED_LANGUAGE = "{vendor}: language {lang!r} is not supported by this detector"
+
+
 def _clip01(x: float) -> float:
     v = float(x)
     if v != v:  # NaN: never a "human" 0.0
@@ -308,7 +312,10 @@ class Winston(VendorDetector):
     never a score. Answers are mostly the same for the same text; about one call in ten is another value
     (spec D-30). ``score`` is the HUMAN share (0-100): our AI probability is 1 - score / 100. Texts under
     300 characters (the API's minimum) are not sent: they count as caught (such an output fails the meaning
-    gate anyway)."""
+    gate anyway). The request names the text's language (``language``); Winston has no Arabic (``ar`` is
+    not one of its codes, report 15b), so an Arabic text is not sent: its result is an error
+    (``UNSUPPORTED_LANGUAGE``), never a score and never billed. Winston is not a crown detector; the other
+    vendors take no language parameter (they detect it themselves)."""
 
     name = service = "winston"
     VERSION = "5.2"
@@ -330,10 +337,25 @@ class Winston(VendorDetector):
             # no call is made: marked cached so that the miner's statement meters no words sent to Winston
             return DetectorScore(self.name, text_hash(text), 1.0, {"p_ai": 1.0}, self.VERSION,
                                  {"too_short": True}, cached=True, cost_usd=0.0)  # fmt: skip
+        lang = self.language(text)
+        if lang not in self.LANGUAGES:
+            # Winston has no Arabic (design 08; not a crown detector): an error, never a score, never paid
+            err = UNSUPPORTED_LANGUAGE.format(vendor="winston", lang=lang)
+            return DetectorScore(self.name, text_hash(text), float("nan"), version=self.VERSION, error=err)
         return super()._one(text)
 
+    #: languages Winston scores (its ``language`` field); Arabic is not one of them
+    LANGUAGES = ("en",)
+
+    @staticmethod
+    def language(text: str) -> str:
+        """The text's language for the request: Arabic when most of its letters are Arabic, else English."""
+        from humanizer_eval.lang import arabic_share
+
+        return "ar" if arabic_share(text) >= 0.5 else "en"
+
     def _call(self, text: str) -> dict[str, Any]:
-        body = {"text": text, "version": self.VERSION, "sentences": False, "language": "en"}
+        body = {"text": text, "version": self.VERSION, "sentences": False, "language": self.language(text)}
         return _check(self.http.request("POST", self.URL, json=body), "winston")
 
     def _extract(self, p: dict[str, Any]) -> Extracted:

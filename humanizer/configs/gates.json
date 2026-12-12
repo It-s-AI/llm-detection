@@ -39,5 +39,13 @@
     "comment": "G3 v3 (owner decision 2026-11-20): judges list defects with a quote, kind and severity; a few minor slips -> 0.75, at most max(minor_base, ceil(words / words_per_minor)); any major -> 0.5; broken / incoherent / artifact -> 0",
     "minor_base": 3,
     "words_per_minor": 75
+  },
+  "lang_overrides": {
+    "comment": "per-language values merged over the sections above (g1, g2_ignore, g3); English uses the top-level ones. ar: the same content takes ~20-30% fewer whitespace words in Arabic than in English, so G3 allows a minor slip per 60 words instead of 75 (an estimate, NOT calibrated: re-check with scripts/arabic/calibrate_gates_ar.py, design 08)",
+    "ar": {
+      "g3": {
+        "words_per_minor": 60
+      }
+    }
   }
 }

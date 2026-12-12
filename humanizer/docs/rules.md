@@ -125,13 +125,18 @@ The score is a soft minimum over detectors, so you must beat **all** of them:
 
 **Crown test:** a paired bootstrap over the period's texts (your outputs and the king's resampled
 together, H resampled too). You are crowned if the one-sided 5% lower bound of `ΔS = S_you − S_king`
-is above `δ_min` (0 at launch; it may be raised after the first periods, with notice).
+is above `δ_min` = **0.02** (since 2026-12-02; 0 before): an absolute margin in S, so that a copy of the king,
+or the king with a tweak, does not take the crown by the luck of one run. With the bootstrap's spread this
+means a point `ΔS` of about 0.03–0.05 (less when your outputs move together with the king's).
 
 **Crown detectors: GPTZero, Pangram and Originality.ai**, each at the model asked for in every request
 (GPTZero `2026-11-04-base`, Pangram `pangram-4.1`, Originality.ai `model-5.0`); a new model is taken only at
 the start of a period. An answer from another model than the requested one is an error, never a score.
-All three answer the same text with the same score (measured 2026-11-28: GPTZero 64 of 64 within 0.0003,
-Pangram 64 of 64, Originality.ai 184 of 184). Originality.ai is not fully deterministic: on a fixed panel
+Pangram answers the same text with the same score (64 of 64, 2026-11-28). GPTZero does not quite: it has
+two backends that answer a text with one of two values, about half the calls each (30 calls 2026-12-03:
+0.5992 / 0.6062 on one human text, 0.3178 / 0.2496 on another; 64 of 64 alike on 2026-11-28 was luck);
+its scores carry that variance, the king's and yours alike, and its canaries pass when any of 5 calls gives
+the stored value (a model change moves every answer). Originality.ai is not fully deterministic: on a fixed panel
 of 40 texts scored every 6 h, 17 of 520 answers were off (2026-11-28..30), mostly by 0.01, once 8 of 40 in
 one run by up to 0.07, all back 30 s later; its scores carry that small variance, and its canaries take the
 median of 3 calls and confirm a difference a minute later. Originality.ai names only its model line (`model-5.0`), not a
@@ -149,7 +154,9 @@ is used for tests only and never decides a crown.
   asked again (the judges without their cache); if it keeps failing, your evaluation pauses and resumes
   later. An output never gets level 0 or a "caught" score because our judge or detector failed. The one
   exception: a detector that refuses one of your texts as such (HTTP 400/404/413/415/422, for example a
-  text it does not accept) while it scores the others counts that text as caught.
+  text it does not accept, or the vendor's Cloudflare blocking that text with its 403 page) while it scores
+  the others counts that text as caught. If Cloudflare blocks more than 5% of your texts (at least 6), we
+  take it as a block of our own access: your evaluation pauses and nothing is counted.
 * **The same judges on the same infrastructure.** Each judge model is pinned to one provider, with no
   fallback to another; if it is down, evaluations wait.
 * **The same scoring code and settings.** The king's run carries a fingerprint of the scoring code, the

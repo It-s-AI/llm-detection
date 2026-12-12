@@ -4,6 +4,7 @@
 
     manifest.json        as built (commitment, seed block and its hash, Merkle root)
     secret.hex           the committed secret: H(secret) = commitment, seed = H(secret || blockhash(B))
+    inherited.<lang>.secret.hex  a rebuilt period only: the secret of the abandoned build it took <lang> from
     dataset.json         the hidden inputs with their facts and slots; the human reference ids and strata
     human_scores.json    crown detectors' scores of the human reference texts
     human_texts.json     the human reference texts themselves (anyone can score them with the detectors)
@@ -42,7 +43,10 @@ BASELINE_ID = "baseline-identity"  # intake/worker.py: the owner's baseline king
 
 
 def _stratum(slot: Mapping[str, Any]) -> str:
-    return f"{slot['genre']}|{slot['length_bin']}"
+    """As ``evaluation.context.stratum``: ``genre|length_bin``, prefixed by the language unless English."""
+    lang = slot.get("lang") or "en"
+    base = f"{slot['genre']}|{slot['length_bin']}"
+    return base if lang == "en" else f"{lang}|{base}"
 
 
 def _dump(path: Path, obj: Any) -> None:
@@ -81,6 +85,8 @@ def write_reveal(
     data = json.loads(decrypt_at_rest(key, (period_dir / "dataset.enc").read_bytes()))
     _dump(tmp / "manifest.json", manifest)
     (tmp / "secret.hex").write_text((period_dir / "secret.hex").read_text().strip() + "\n")
+    for old in sorted(period_dir.glob("inherited.*.secret.hex")):  # a rebuilt period: the abandoned build's
+        (tmp / old.name).write_text(old.read_text().strip() + "\n")
     _dump(tmp / "dataset.json", {"period_id": pid, "items": data["items"], "human_ref": data["human_ref"]})
     _dump(tmp / "human_scores.json", dict(human_scores))
     from humanizer_eval.evaluation.context import human_id
@@ -164,6 +170,12 @@ def verify_reveal(root: Path, chain: Any = None, notary_address: str | None = No
         [leaf_hash(it) for it in items] + [leaf_hash({"human_id": h["id"]}) for h in human_ref]
     )
     check(root_hex.hex() == m["merkle_root"], "Merkle root of the inputs and human ids equals the manifest")
+    if m.get("inherited"):  # a part taken from an abandoned build: exactly what that build committed to
+        from humanizer_eval.period.inherit import check_inherited
+
+        ok_i, bad_i = check_inherited(m, items, human_ref, root)
+        checks.extend(ok_i)
+        fails.extend(bad_i)
 
     hs = json.loads((root / "human_scores.json").read_text())
     by_id = {h["id"]: h for h in human_ref}
@@ -200,8 +212,34 @@ def verify_reveal(root: Path, chain: Any = None, notary_address: str | None = No
         }
         runs[e["submission_id"]] = SubmissionRun(sc, np.asarray(rec["levels"], float), strata, ids)
         subs[e["submission_id"]] = rec
+    published = [hs] + [json.loads(p.read_text()) for p in sorted(root.glob("human_scores.*.json"))]
+
+    def h_of(rec: Mapping[str, Any]) -> Any:
+        """The H a record was scored against (its h_id): a published one, or the scores of the record's own
+        detectors taken from a published one (a crown set narrower than a later one: p2's 2026-11-27
+        record on gptzero+pangram, H the same texts and scores as in the gptzero+pangram+zerogpt file)."""
+        hid = rec.get("h_id")
+        if not hid:
+            return human
+        if hid in humans:
+            return humans[hid]
+        want = sorted(rec["scores"])
+        for h2 in published:
+            if set(want) <= set(h2["scores"]):
+                sub = {d: h2["scores"][d] for d in want}
+                if human_id(sub) == hid:
+                    humans[hid] = HumanReference({d: np.asarray(v, float) for d, v in sub.items()},
+                                                 [_stratum(by_id[i]) for i in h2["ids"]])  # fmt: skip
+                    return humans[hid]
+        return None
+
     for sid, rec in subs.items():
-        h_rec = humans.get(rec.get("h_id") or "", human)  # the H this record was scored against
+        h_rec = h_of(rec)  # the H this record was scored against
+        if h_rec is None:
+            fails.append(
+                f"{sid}: the human scores it was scored against ({rec.get('h_id')}) are not published"
+            )
+            continue
         got = submission_score(runs[sid], h_rec).s
         check(_close(got, rec["score"]["S"]), f"{sid}: S = {rec['score']['S']:.6f} recomputed")
         cr = rec.get("crown")

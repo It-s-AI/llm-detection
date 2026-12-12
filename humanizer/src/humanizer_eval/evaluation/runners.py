@@ -34,6 +34,7 @@ class Submission:
     bundle: Path | None = None  # local .tar (inspected here, uploaded to the pod)
     bundle_url: str | None = None  # https URL the pod downloads ...
     bundle_sha256: str | None = None  # ... and checks against this hash
+    bundle_bytes: int | None = None  # the archive's size (Hub metadata): a pod without room for it is dropped
     name: str = ""
     reg_block: int | None = None  # registration block of the hotkey (kept on the king entry, D-66)
 
@@ -73,6 +74,24 @@ class ReplayRunner:
                 raise ValueError("replayed outputs are not aligned with the period items")
             outs = {it["id"]: o for it, o in zip(items, self.outputs, strict=True) if isinstance(o, str)}
         return RunOutput("ok", outs, self.pod_seconds, meta={"replay": True})
+
+
+class PrefilledRunner:
+    """Outputs already known for some items (``prefill``: id -> text, e.g. the king's outputs on the items a
+    rebuilt period inherited, period/inherit.py); ``inner`` runs the bundle on the other items only."""
+
+    def __init__(self, prefill: Mapping[str, str], inner: Runner):
+        self.prefill = dict(prefill)
+        self.inner = inner
+
+    def run(self, sub: Submission, items: list[dict[str, Any]], seed: int, workdir: Path) -> RunOutput:
+        known = {it["id"]: self.prefill[it["id"]] for it in items if it["id"] in self.prefill}
+        rest = [it for it in items if it["id"] not in known]
+        if not rest:
+            return RunOutput("ok", known, 0.0, meta={"replay": True, "prefilled": len(known)})
+        r = self.inner.run(sub, rest, seed, workdir)
+        return RunOutput(r.status, {**known, **r.outputs}, r.pod_seconds, r.reason,
+                         {**r.meta, "prefilled": len(known)}, r.cost_usd)  # fmt: skip
 
 
 class LocalHarnessRunner:
@@ -192,7 +211,7 @@ class LiumRunner:
         self.gpus = gpus
 
     def run(self, sub: Submission, items: list[dict[str, Any]], seed: int, workdir: Path) -> RunOutput:
-        from humanizer_eval.runner.evaluate import run_pod_job
+        from humanizer_eval.runner.evaluate import DISK_SMALL, disk_needed, run_pod_job
 
         if sub.bundle is not None:
             try:
@@ -206,6 +225,7 @@ class LiumRunner:
         if not ranked:
             return RunOutput("infra_error", {}, 0.0, "no suitable executor")
         tried: list[dict[str, Any]] = []
+        size = sub.bundle.stat().st_size if sub.bundle is not None else sub.bundle_bytes
         for ex in ranked[: self.rent_attempts]:
             r = run_pod_job(
                 items,
@@ -217,13 +237,16 @@ class LiumRunner:
                 bundle=sub.bundle,
                 bundle_url=sub.bundle_url,
                 bundle_sha256=sub.bundle_sha256,
+                need_bytes=disk_needed(size),
                 seed=seed,
                 time_limit_s=self.time_limit_s,
                 max_hours=self.max_hours,
                 gpus=self.gpus,
             )
             tried.append({"executor": ex.get("id"), "status": r.status, "reason": r.reason[:300]})
-            if not (r.status == "infra_error" and r.reason.startswith(("rent failed", "rent refused"))):
+            # a refused rent, or a pod whose disk cannot hold the bundle (deleted at once): the next executor
+            moved_on = ("rent failed", "rent refused", DISK_SMALL)
+            if not (r.status == "infra_error" and r.reason.startswith(moved_on)):
                 break
         reason = r.reason
         if reason.startswith("rent refused") and any(t["reason"].startswith("rent failed") for t in tried):

@@ -14,12 +14,14 @@ SECRET = bytes(range(1, 33))
 BH = "56" * 32
 
 
-def _period_world(tmp_path):
-    """A crowned challenger, a loser and the baseline king's run in one period, as the server leaves them."""
+def _period_world(tmp_path, dropped=()):
+    """A crowned challenger, a loser and the baseline king's run in one period, as the server leaves them.
+    ``dropped``: human ids of the period that a vendor refused, so H was scored without them."""
     w = World(tmp_path)
     w.ctx = replace(w.ctx, seed=derive_seed(SECRET, BH))
     human_ref = [{"id": hid, "genre": s.split("|")[0], "length_bin": s.split("|")[1]}
                  for hid, s in zip(w.ctx.human_ids, w.ctx.human_strata, strict=True)]  # fmt: skip
+    human_ref += [{**human_ref[0], "id": hid} for hid in dropped]
     pdir = tmp_path / "pdir"
     pdir.mkdir()
     root = merkle_root(
@@ -44,7 +46,11 @@ def _period_world(tmp_path):
     store = w.store_for(w.ctx.period_id)
     kr = tmp_path / "king_run.t.enc"
     shutil.copy(tmp_path / f"king_run.{w.ctx.period_id}.enc", kr)
-    hs = {"ids": w.ctx.human_ids, "scores": w.ctx.human_scores}
+    hs = {
+        "ids": w.ctx.human_ids,
+        "scores": w.ctx.human_scores,
+        **({"dropped": list(dropped)} if dropped else {}),
+    }
     return w, pdir, {"submissions_dir": store.root, "king_runs": [kr]}, hs, (sa, sb)
 
 
@@ -103,7 +109,9 @@ def test_reveal_round_trip_recomputes_every_decision(tmp_path):
     assert "H(secret) equals" in text and "Merkle root" in text
     assert "every scored human text is published" in text
     ev = json.loads((out / "evaluator.json").read_text())
-    assert ev["code_commit"] == "abc123" and "scoring_fingerprints" in ev  # (no fingerprint in this test world)
+    assert (
+        ev["code_commit"] == "abc123" and "scoring_fingerprints" in ev
+    )  # (no fingerprint in this test world)
     assert f"{sa}: crown test against baseline-identity recomputed" in text
     assert f"{sb}: crown test against {sa} recomputed" in text
 
@@ -214,3 +222,46 @@ def test_a_reveal_after_a_mid_period_detector_rescore_verifies_every_record_agai
                  key=KEY, out_dir=out, older_human_scores=[hs_old])  # fmt: skip
     rep = verify_reveal(out)
     assert rep["ok"], rep["failures"]
+
+
+def test_a_reveal_with_a_human_text_a_vendor_refused_verifies(tmp_path):
+    """p3 (2026-12-04): GPTZero's Cloudflare refused one human text, H was scored on the rest. The Merkle
+    root covers every human id of the period; the scores, their h_id and the texts cover the scored ones."""
+    w, pdir, sdir, hs, (sa, sb) = _period_world(tmp_path, dropped=["h-refused"])
+    out = tmp_path / "reveal" / w.ctx.period_id
+    rec, chain = _schedule(json.loads((pdir / "manifest.json").read_text()))
+    texts = {i: f"human text {i}" for i in [*w.ctx.human_ids, "h-refused"]}
+    write_reveal(w.ctx.period_id, period_dir=pdir, **sdir, human_scores=hs, key=KEY, out_dir=out,
+                 schedule_record=rec, human_texts=texts)  # fmt: skip
+    pub = json.loads((out / "human_scores.json").read_text())
+    assert pub["dropped"] == ["h-refused"] and "h-refused" not in pub["ids"]
+    assert "h-refused" in json.loads((out / "human_texts.json").read_text())  # anyone can try it themselves
+    rep = verify_reveal(out, chain=chain, notary_address=SIGNER_SS58)
+    assert rep["ok"], rep["failures"]
+    text = "\n".join(rep["checks"])
+    assert (
+        "Merkle root" in text
+        and f"{sa}: S = " in text
+        and f"{sb}: crown test against {sa} recomputed" in text
+    )
+
+
+def test_a_record_scored_on_a_narrower_crown_set_verifies_against_part_of_a_later_h(tmp_path):
+    """p2's reveal (2026-12-04): a record of 2026-11-27 was scored on gptzero+pangram, its H the same
+    texts and scores as in the later files that add a third detector; no file holds exactly its H."""
+    import numpy as np
+
+    w, pdir, sdir, hs, (sa, _sb) = _period_world(tmp_path)
+    wider = {**hs, "scores": {**hs["scores"], "later": list(np.linspace(0, 1, len(hs["ids"])))}}
+    out = tmp_path / "reveal" / w.ctx.period_id
+    write_reveal(w.ctx.period_id, period_dir=pdir, **sdir, human_scores=wider, key=KEY, out_dir=out)
+    rep = verify_reveal(out)
+    assert rep["ok"], rep["failures"]
+    assert f"{sa}: S = " in "\n".join(rep["checks"])
+    # an H nobody published is a failure, never a crash
+    p = out / "submissions" / f"{sa}.json"
+    e = json.loads(p.read_text())
+    e["record"]["h_id"] = "000000000000"
+    p.write_text(json.dumps(e))
+    rep = verify_reveal(out)
+    assert not rep["ok"] and any("are not published" in f for f in rep["failures"])

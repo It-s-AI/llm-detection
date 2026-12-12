@@ -1,0 +1,120 @@
+{"id": "713f70b1", "ok": true, "issues": [], "note": "Medical consultation answer, coherent and native"}
+{"id": "c8ff40dd", "ok": true, "issues": [], "note": "Inheritance fatwa question, own words"}
+{"id": "d646be46", "ok": true, "issues": [], "note": "Infertility question, own words"}
+{"id": "ba43c14d", "ok": true, "issues": [], "note": "Herpes question; sexual-health but not adult content"}
+{"id": "be6cf42f", "ok": true, "issues": [], "note": "Fatwa answer with Ibn al-Qayyim quote; minor reference to prior fatwa"}
+{"id": "d491e945", "ok": false, "issues": ["fragment_start"], "note": "Opens mid-sentence with \"وعاقلة،\""}
+{"id": "48fcab84", "ok": false, "issues": ["quotations"], "note": "Mostly a quoted fatwa by another sheikh"}
+{"id": "3be27ca6", "ok": false, "issues": ["other"], "note": "Truncated phrase \"ولمعرفة ا\" before closing"}
+{"id": "29523ef7", "ok": true, "issues": [], "note": "Family dispute question, own words"}
+{"id": "a646d945", "ok": true, "issues": [], "note": "Zakat nisab question, own words"}
+{"id": "2ae588eb", "ok": false, "issues": ["glued_words"], "note": "Basmala glued to first word \"الرحيملي\"; otherwise fine"}
+{"id": "25d1f554", "ok": false, "issues": ["fragment_end"], "note": "Ends inside an unclosed quotation; heavy citations"}
+{"id": "e391e85d", "ok": true, "issues": [], "note": "Guardian question about niece, own words"}
+{"id": "86a4dfdb", "ok": true, "issues": [], "note": "Fatwa on salary without work; coherent"}
+{"id": "7fae85b3", "ok": false, "issues": ["fragment_start"], "note": "Opens with \"وجعل صبرك\" continuing removed greeting"}
+{"id": "440fb174", "ok": true, "issues": [], "note": "Sperm-donation fatwa question, own words"}
+{"id": "7b3501a5", "ok": true, "issues": [], "note": "Pregnancy anxiety question, own words"}
+{"id": "24eb4a70", "ok": true, "issues": [], "note": "Sibling conflict question, own words"}
+{"id": "1823788d", "ok": false, "issues": ["fragment_end"], "note": "Ends pointing to removed linked consultations"}
+{"id": "5e9da9e3", "ok": true, "issues": [], "note": "Smoking fiancé question, own words"}
+{"id": "4a30957e", "ok": false, "issues": ["chrome"], "note": "Removed consultation numbers leave broken \"رقم سردت\""}
+{"id": "939e85ec", "ok": true, "issues": [], "note": "Blood pressure question, own words"}
+{"id": "bb9cd0e0", "ok": false, "issues": ["fragment_end"], "note": "Ends referring to removed linked prior answer"}
+{"id": "53d99efa", "ok": true, "issues": [], "note": "Teen confession question; ends without explicit question"}
+{"id": "a889d754", "ok": true, "issues": [], "note": "Medication taper question; minor typos"}
+{"id": "9c96303e", "ok": true, "issues": [], "note": "Psychiatrist answer, coherent"}
+{"id": "fb94c912", "ok": true, "issues": [], "note": "Advice on fiancé not praying, coherent"}
+{"id": "7a446ed8", "ok": true, "issues": [], "note": "Intuition question, own words"}
+{"id": "ba42edf4", "ok": true, "issues": [], "note": "Clonazepam answer; may be excerpt but ends cleanly"}
+{"id": "b1831271", "ok": true, "issues": [], "note": "Daydreaming question, own words"}
+{"id": "520341e6", "ok": true, "issues": [], "note": "Diabetes answer, coherent"}
+{"id": "786f4e5f", "ok": true, "issues": [], "note": "Weight/appetite question, own words"}
+{"id": "8cda5d6c", "ok": false, "issues": ["chrome"], "note": "Broken removed-link remnant \"و وما أحيل عليه فيها\""}
+{"id": "8913fa40", "ok": true, "issues": [], "note": "Depression medication question, own words"}
+{"id": "b1f1db7c", "ok": true, "issues": [], "note": "Marriage/istikhara question, own words"}
+{"id": "96405ad7", "ok": true, "issues": [], "note": "Fatwa on taking due right, coherent"}
+{"id": "c6151709", "ok": true, "issues": [], "note": "Fiancée divorce threats question, own words"}
+{"id": "cc16783c", "ok": true, "issues": [], "note": "Several religious questions, own words"}
+{"id": "6eaa6bd6", "ok": true, "issues": [], "note": "Vow question, own words"}
+{"id": "cc7b1903", "ok": true, "issues": [], "note": "Divorce by allusion question; mild marital mention only"}
+{"id": "393e48c7", "ok": false, "issues": ["fragment_end"], "note": "Announces two questions, cut after first"}
+{"id": "efba7e48", "ok": true, "issues": [], "note": "Sorcery/illness question, own words"}
+{"id": "2758b8df", "ok": false, "issues": ["fragment_end"], "note": "Ends on rhetorical \"لماذا؟\" with answer cut"}
+{"id": "71780bb2", "ok": true, "issues": [], "note": "Fluency/shyness question, own words"}
+{"id": "de0dd456", "ok": true, "issues": [], "note": "Fatwa on gifts between wives, coherent"}
+{"id": "81ca5c1f", "ok": true, "issues": [], "note": "Child asking about companions and fear, own words"}
+{"id": "7262838b", "ok": true, "issues": [], "note": "Answer on judges and sharia, coherent"}
+{"id": "84e28335", "ok": true, "issues": [], "note": "Eating disorder follow-up question, own words"}
+{"id": "4a179448", "ok": true, "issues": [], "note": "Health anxiety answer, coherent"}
+{"id": "755f3ef1", "ok": true, "issues": [], "note": "Fatwa on loan with mortgage use, coherent"}
+{"id": "59ac47a7", "ok": true, "issues": [], "note": "Fajr/hypocrisy question, own words"}
+{"id": "87b75055", "ok": true, "issues": [], "note": "Answer on spending and debt, coherent"}
+{"id": "4a51b03b", "ok": true, "issues": [], "note": "Parents demands question; ends without explicit question"}
+{"id": "60baf58d", "ok": true, "issues": [], "note": "Self-punishment vow question, own words"}
+{"id": "d526c7f6", "ok": true, "issues": [], "note": "Fibroid in pregnancy answer, coherent"}
+{"id": "213ebfc0", "ok": false, "issues": ["adult"], "note": "Explicit genital/abuse detail from a minor; sensitive sexual content"}
+{"id": "ce194923", "ok": true, "issues": [], "note": "Fatwa on working in riba bank, coherent"}
+{"id": "d3788d69", "ok": true, "issues": [], "note": "Child crying answer, coherent"}
+{"id": "061a5778", "ok": true, "issues": [], "note": "Answer on marriage and sex; educational, not adult"}
+{"id": "033ba469", "ok": true, "issues": [], "note": "Self-confidence question, own words"}
+{"id": "28a6778b", "ok": true, "issues": [], "note": "Obsessive thoughts question, own words"}
+{"id": "0db7a41a", "ok": true, "issues": [], "note": "Bipolar diagnosis question, own words"}
+{"id": "de3c6bb7", "ok": true, "issues": [], "note": "Tobacco addiction answer, coherent"}
+{"id": "838ca07c", "ok": true, "issues": [], "note": "Brother hashish addiction question, own words"}
+{"id": "855f9149", "ok": true, "issues": [], "note": "Religious OCD/death anxiety question, own words"}
+{"id": "58cae6a9", "ok": true, "issues": [], "note": "Teen anxiety/masturbation answer; educational, not adult"}
+{"id": "a0d7d82b", "ok": false, "issues": ["fragment_end", "quotations"], "note": "Ends at start of a quoted external fatwa answer"}
+{"id": "2998d8b3", "ok": true, "issues": [], "note": "Wife wanting divorce question, own words"}
+{"id": "acf2b96e", "ok": false, "issues": ["chrome"], "note": "Ends with site label \"الجو اب\"; Pakistani asker, possibly translated"}
+{"id": "29aca2a1", "ok": false, "issues": ["translated_foreign"], "note": "European asker states she does not understand Arabic; translated question"}
+{"id": "aef8760b", "ok": true, "issues": [], "note": "Abusive husband question; mentions porn but not adult content"}
+{"id": "71486688", "ok": true, "issues": [], "note": "ADHD answer, coherent"}
+{"id": "a82a8ffd", "ok": true, "issues": [], "note": "Sleep paralysis question, own words"}
+{"id": "b8f5a3f7", "ok": false, "issues": ["chrome"], "note": "Removed fatwa-link remnants \"مطالعة الفتوى\" / \"الفتوى.\""}
+{"id": "9c3253b1", "ok": true, "issues": [], "note": "OCD answer, coherent"}
+{"id": "6340d787", "ok": true, "issues": [], "note": "Marriage/desire question, own words"}
+{"id": "45f541f7", "ok": true, "issues": [], "note": "Captagon answer, coherent"}
+{"id": "059ce312", "ok": false, "issues": ["fragment_end", "quotations"], "note": "Chain of quotations, ends without conclusion mid-discussion"}
+{"id": "32939ed7", "ok": true, "issues": [], "note": "Clinical sexual-health answer; not adult"}
+{"id": "efde7115", "ok": true, "issues": [], "note": "Ear/dizziness pregnancy question, own words"}
+{"id": "e050bdf3", "ok": false, "issues": ["fragment_end"], "note": "Ends mid-quotation with ellipsis; mostly quoted sources"}
+{"id": "9f019acb", "ok": true, "issues": [], "note": "Migraine question, own words"}
+{"id": "5d69dfc5", "ok": false, "issues": ["translated_foreign"], "note": "Norwegian convert asker; likely translated from foreign language"}
+{"id": "fdb7b63b", "ok": true, "issues": [], "note": "Grief over mother question, own words"}
+{"id": "6280ddc9", "ok": false, "issues": ["fragment_start"], "note": "Opens with \"ونؤكد لك\" continuing removed text"}
+{"id": "4c5b9492", "ok": true, "issues": [], "note": "Hiatal hernia question; includes pasted exercise tip"}
+{"id": "ac326514", "ok": true, "issues": [], "note": "Answer on avoiding cheating, coherent"}
+{"id": "afb8facd", "ok": true, "issues": [], "note": "Fatwa on aqiqa/udhiya sharing, coherent"}
+{"id": "299fa9c5", "ok": true, "issues": [], "note": "Psychiatric rehab answer, coherent"}
+{"id": "b4b97987", "ok": true, "issues": [], "note": "Dermatology answer, coherent"}
+{"id": "4d8cbcae", "ok": false, "issues": ["chrome"], "note": "Ends with \"++++\" separator line; clinical sexual topic"}
+{"id": "2611e8fd", "ok": false, "issues": ["encoding"], "note": "Hadith text missing: empty quotes « » before الحديث"}
+{"id": "1eec4294", "ok": true, "issues": [], "note": "Husband distressed by wife confession; not explicit"}
+{"id": "04ed5688", "ok": true, "issues": [], "note": "Lymph node anxiety answer, coherent"}
+{"id": "c5d5ce22", "ok": false, "issues": ["chrome"], "note": "Reader comments appended after answer"}
+{"id": "5fcc5012", "ok": true, "issues": [], "note": "Military pension/zakat question; French term inline"}
+{"id": "0a56d417", "ok": true, "issues": [], "note": "Inheritance/property question, own words"}
+{"id": "6a0d3a08", "ok": true, "issues": [], "note": "Numbness/anxiety question, own words"}
+{"id": "640c3684", "ok": false, "issues": ["chrome"], "note": "Fatwa title glued to start of question"}
+{"id": "25156532", "ok": false, "issues": ["chrome"], "note": "Starts with label \"السؤال\" glued in"}
+{"id": "891b2f16", "ok": true, "issues": [], "note": "Mother oath/friend contact question, own words"}
+{"id": "5e8345b1", "ok": true, "issues": [], "note": "Niqab difficulty question, own words"}
+{"id": "1a3ebb51", "ok": false, "issues": ["chrome", "fragment_end"], "note": "Stray \"أرقامها.\" remnant; ends mid-quotation with ellipsis"}
+{"id": "02787f6d", "ok": true, "issues": [], "note": "Fatwa on giving to beggars; quote-heavy but coherent"}
+{"id": "a0c7d07f", "ok": false, "issues": ["fragment_start"], "note": "Opens \"وبما أن\" continuing removed preamble; clinical intersex topic"}
+{"id": "5c615f93", "ok": true, "issues": [], "note": "SSRI/OCD question, own words"}
+{"id": "eff0b0fb", "ok": true, "issues": [], "note": "Fatwa on bid'i divorce, coherent"}
+{"id": "fb26eea3", "ok": true, "issues": [], "note": "New bride lacking feelings question, own words"}
+{"id": "df41288e", "ok": true, "issues": [], "note": "Cognitive change answer, coherent"}
+{"id": "cba4c6e4", "ok": false, "issues": ["chrome"], "note": "Removed link remnants \"في الفتوى.\" twice"}
+{"id": "d2d815e5", "ok": false, "issues": ["fragment_end"], "note": "Ends on dangling \"وقال ابن قتيبة\" intro"}
+{"id": "b5d7bd26", "ok": true, "issues": [], "note": "Fatwa on conditional divorce, coherent"}
+{"id": "4cdc5169", "ok": false, "issues": ["quotations"], "note": "Almost entirely a quoted fiqh passage"}
+{"id": "d8c59a81", "ok": true, "issues": [], "note": "Divorce/mahr money question, own words"}
+{"id": "6ad1e56c", "ok": true, "issues": [], "note": "Fiqh answer on punishment; quote-heavy but argued"}
+{"id": "5faadc92", "ok": true, "issues": [], "note": "Marriage-seeking question, own words"}
+{"id": "3ea6d589", "ok": true, "issues": [], "note": "Psychiatric reassurance answer, coherent"}
+{"id": "62789c4e", "ok": false, "issues": ["chrome", "other"], "note": "Point two missing; removed fatwa-link remnants \"بالفتوى.\""}
+{"id": "75e86c05", "ok": true, "issues": [], "note": "Fiqh answer on prophetic duties; ends on a quote"}
+{"id": "9e27f404", "ok": true, "issues": [], "note": "Answer on Prophet leading prophets, coherent"}

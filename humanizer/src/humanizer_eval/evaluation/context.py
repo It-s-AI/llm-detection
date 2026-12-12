@@ -13,6 +13,7 @@ import json
 import logging
 import math
 import time
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
@@ -28,7 +29,17 @@ log = logging.getLogger(__name__)
 
 
 def stratum(slot: Mapping[str, Any]) -> str:
-    return f"{slot['genre']}|{slot['length_bin']}"
+    """The scoring group of an input or a human text (D-20): ``genre|length_bin`` for English, exactly as
+    before the Arabic track (old periods, caches and records keep their keys), ``lang|genre|length_bin`` for
+    any other language. AUROC, the bootstrap and H's matching are per stratum, so per language too."""
+    lang = slot.get("lang") or "en"
+    base = f"{slot['genre']}|{slot['length_bin']}"
+    return base if lang == "en" else f"{lang}|{base}"
+
+
+def item_lang(item: Mapping[str, Any]) -> str:
+    """An item's language: its own ``lang``, else its slot's, else English (periods before Arabic)."""
+    return item.get("lang") or (item.get("slot") or {}).get("lang") or "en"
 
 
 def human_id(scores: Any) -> str:
@@ -67,15 +78,24 @@ class PeriodContext:
 
     @property
     def strata(self) -> list[str]:
-        return [stratum(it["slot"]) for it in self.items]
+        return [stratum({**it["slot"], "lang": item_lang(it)}) for it in self.items]
+
+    @property
+    def langs(self) -> list[str]:
+        return [item_lang(it) for it in self.items]
+
+    def lang_counts(self) -> dict[str, int]:
+        """Inputs per language (their shares are the languages' weights in S: scoring/metric.py)."""
+        return dict(Counter(self.langs))
 
     def input_words(self) -> list[int]:
         return [len(it["text"].split()) for it in self.items]
 
     def harness_items(self) -> list[dict[str, Any]]:
-        """What the miner's code receives (D-60): no facts, no slot metadata beyond the genre."""
+        """What the miner's code receives (D-60): no facts, no slot metadata beyond the genre and the
+        language ("en" or "ar")."""
         return [
-            {"id": it["id"], "text": it["text"], "lang": "en", "genre": it["slot"]["genre"]}
+            {"id": it["id"], "text": it["text"], "lang": item_lang(it), "genre": it["slot"]["genre"]}
             for it in self.items
         ]
 
@@ -94,6 +114,26 @@ class PeriodContext:
 
     def crown_seed(self, submission_id: str) -> int:
         return subseed(self.seed, f"crown:{submission_id}")
+
+
+def _refused(error: Any) -> bool:
+    """A vendor's refusal of one text for good: an HTML 403 page (Cloudflare's block page in front of the
+    API, not the vendor's JSON error); an expired key or an exhausted account answers 401/402/403 in JSON."""
+    e = str(error or "")
+    return " HTTP 403: " in e and "<html" in e.lower()
+
+
+def _max_dropped(n: int) -> int:
+    """Human texts that may leave H at most (1%, at least 1): more is an outage, the load fails."""
+    return max(1, n // 100)
+
+
+def _too_many_dropped(dropped: Sequence[str], lang_of: Mapping[str, str]) -> bool:
+    """The 1% budget holds per language: a vendor refusing the Arabic texts must not hide behind the
+    English ones (``lang_of``: every human id of the period's H -> its language)."""
+    n = Counter(lang_of.values())
+    gone = Counter(lang_of.get(i, "en") for i in dropped)
+    return any(k > _max_dropped(n[lang]) for lang, k in gone.items())
 
 
 def _facts_are_v2(facts: Any) -> bool:
@@ -126,7 +166,14 @@ def load_period(
     same period read them instead of asking the detectors again. The detector models H was scored by
     (versions; canary scores through ``watch``, the same detectors uncached, for vendors without a
     version) are kept with them: every later run of the period must be scored by the same models
-    (evaluation/conditions.py)."""
+    (evaluation/conditions.py).
+
+    A human text a vendor refuses for good (``_refused``: Cloudflare's 403 block page in front of GPTZero,
+    2026-12-04, on one text of p3) leaves H, for every detector: H is scored on the rest, the cache keeps
+    the ids left out (``dropped``) and the reveal publishes exactly the texts H was scored on (the Merkle
+    root still covers every human id; the check accepts a scored subset). At most ``_max_dropped(n)``
+    texts per language (``n``: that language's human texts): a vendor refusing many is an outage or a block
+    of our account, and the load fails as before. Canaries are picked per (detector, language)."""
     from humanizer_eval.evaluation import conditions
     from humanizer_eval.gates.judges import Judge
     from humanizer_eval.gates.meaning import prepare_facts
@@ -142,7 +189,9 @@ def load_period(
         ext, vals = Judge(facts_extractor), (Judge(facts_validators[0]), Judge(facts_validators[1]))
 
         def v2(i: int) -> list[dict[str, Any]] | None:
-            facts, _ = prepare_facts(facts_llm, ext, vals, items[i]["text"])
+            lang = items[i].get("lang")
+            kw = {"lang": lang} if lang and lang != "en" else {}
+            facts, _ = prepare_facts(facts_llm, ext, vals, items[i]["text"], **kw)
             return [f.to_dict() for f in facts] if facts else None
 
         with ThreadPoolExecutor(max_workers=workers) as ex:
@@ -150,14 +199,17 @@ def load_period(
                 if f is not None:
                     items[i]["facts"] = f
     human = [h for h in data["human_ref"] if h["id"] in human_texts]
+    lang_of = {h["id"]: h.get("lang") or "en" for h in human}
     missing = len(data["human_ref"]) - len(human)
     if missing and not allow_missing_human:  # pilots built from an older pool may miss a few
         raise ValueError(f"{missing} human reference texts are missing from the pool")
-    texts = [human_texts[h["id"]] for h in human]
-    ids = [h["id"] for h in human]
     cached = load_human_scores(human_cache, key) if human_cache else None
     if cached is None and human_cache:  # the crown set changed: reuse what the sets share
         cached = _subset_of_larger(Path(human_cache), key, set(detectors))
+    dropped = list((cached or {}).get("dropped") or [])  # refused by a vendor at an earlier load
+    human = [h for h in human if h["id"] not in set(dropped)]
+    texts = [human_texts[h["id"]] for h in human]
+    ids = [h["id"] for h in human]
     scores: dict[str, list[float]] = {}
     same = bool(cached) and cached["ids"] == ids
     base_cached: dict[str, Any] = dict((cached or {}).get("baseline") or {}) if same else {}
@@ -176,15 +228,27 @@ def load_period(
             for i, r in zip(bad_i, det.score([texts[i] for i in bad_i]), strict=True):
                 res[i] = r
         bad = [r for r in res if not r.ok]
-        if bad:
+        out = [i for i, r in enumerate(res) if not r.ok and _refused(r.error)]
+        if bad and (len(out) < len(bad) or _too_many_dropped([*dropped, *(ids[i] for i in out)], lang_of)):
             raise RuntimeError(f"{name}: {len(bad)} human texts could not be scored ({bad[0].error})")
+        if out:  # refused for good: the text leaves H for every detector (those scored already too)
+            log.warning("period %s: %s refused %d human texts (%s); H is scored without them",
+                        manifest["period_id"], name, len(out), str(bad[0].error)[:60])  # fmt: skip
+            keep = [i for i in range(len(ids)) if i not in set(out)]
+            dropped += [ids[i] for i in out]
+            human, texts, ids = [human[i] for i in keep], [texts[i] for i in keep], [ids[i] for i in keep]
+            res = [res[i] for i in keep]
+            scores = {d: [v[i] for i in keep] for d, v in scores.items()}
+            same = False  # the file is written again with the shorter H
         scores[name] = [r.score for r in res]
-        hvers[name] = conditions.versions(res)
+        hvers[name] = conditions.versions_by_lang(res, [lang_of[i] for i in ids])
     for name, det in detectors.items():  # scores from the file of an older load without a baseline
         if name not in hvers and name not in base_cached:
-            hvers[name] = conditions.versions(det.score(texts))  # the detector cache answers: free
+            # the detector cache answers: free
+            hvers[name] = conditions.versions_by_lang(det.score(texts), [lang_of[i] for i in ids])
     try:
-        new = conditions.take_baseline(hvers, watch, texts, {d: scores[d] for d in hvers if d in scores})
+        new = conditions.take_baseline(hvers, watch, texts, {d: scores[d] for d in hvers if d in scores},
+                                       human_langs=[lang_of[i] for i in ids])  # fmt: skip
     except conditions.CanaryUnavailable:  # an outage: the load fails and is tried again (never a hold)
         raise
     except RuntimeError as e:  # H's detector models are not the vendors' current ones: hold every evaluation
@@ -195,7 +259,8 @@ def load_period(
     if (
         human_cache and changed and "_problem" not in baseline
     ):  # a problem is never stored: rescore looks again
-        save_human_scores(human_cache, key, ids, {**(cached["scores"] if same else {}), **scores}, baseline)
+        save_human_scores(human_cache, key, ids, {**(cached["scores"] if same else {}), **scores}, baseline,
+                          dropped=dropped)  # fmt: skip
     return PeriodContext(
         period_id=manifest["period_id"],
         seed=seed,
@@ -208,6 +273,7 @@ def load_period(
             "merkle_root": manifest.get("merkle_root"),
             "n_human": len(human),
             "missing_human": missing,
+            "dropped_human": list(dropped),
             "detector_baseline": baseline,
         },
     )
@@ -215,11 +281,13 @@ def load_period(
 
 def save_human_scores(
     path: Path | str, key: bytes, ids: list[str], scores: Mapping[str, list[float]],
-    baseline: Mapping[str, Any] | None = None,
+    baseline: Mapping[str, Any] | None = None, dropped: Sequence[str] = (),
 ) -> None:  # fmt: skip
     p = Path(path)
     tmp = p.with_name(p.name + ".tmp")
     body = {"ids": ids, "scores": dict(scores), "baseline": dict(baseline or {})}
+    if dropped:  # human ids a vendor refused (load_period): published with the reveal
+        body["dropped"] = list(dropped)
     tmp.write_bytes(encrypt_at_rest(key, json.dumps(body).encode()))
     tmp.replace(p)
 
@@ -239,7 +307,8 @@ def _subset_of_larger(path: Path, key: bytes, want: set[str]) -> dict[str, Any] 
             continue
         base = got.get("baseline") or {}
         best = {"ids": got["ids"], "scores": {d: got["scores"][d] for d in common},
-                "baseline": {d: base[d] for d in common if d in base}}  # fmt: skip
+                "baseline": {d: base[d] for d in common if d in base},
+                "dropped": got.get("dropped") or []}  # fmt: skip
     return best
 
 

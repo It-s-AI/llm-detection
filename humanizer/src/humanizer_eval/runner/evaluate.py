@@ -52,8 +52,7 @@ def inner_docker_cmd(seed: int, time_limit_s: int, *, gpus: bool = True, memory:
     cmd = [
         "docker",
         "run",
-        "--rm",
-        "--name",
+        "--name",  # no --rm: the pod script inspects whether it started, then removes it
         JOB_CONTAINER,
         "--log-driver",
         "none",  # stdout is capped by the pod script; docker's own log files would fill the disk
@@ -114,7 +113,10 @@ docker run --rm --network none {gpu}--entrypoint {"nvidia-smi" if gpus else "tru
   >/work/probe.log 2>&1 || infra gpu
 rm -rf /work/sub /work/out && mkdir -p /work/sub /work/out /work/result
 size=$(stat -c %s /work/bundle.tar)
-if [ "$(df --output=avail -B1 /work | tail -1)" -lt $(( size * 3 + 1073741824 )) ]; then infra disk; fi
+# room to unpack: the size the inspection summed from the headers (3x the archive if it did not run here)
+need=$(python3 -c 'import json; print(int(json.load(open("/work/bundle_info.json"))["unpacked"]))' 2>/dev/null \
+  || echo $(( size * 3 )))
+if [ "$(df --output=avail -B1 /work | tail -1)" -lt $(( need + 1073741824 )) ]; then infra disk; fi
 # the miner's archive: bounded in time, a stall in it is the miner's (never a missing DONE, never ours)
 echo miner_extract > /work/STAGE
 timeout {EXTRACT_S} tar -xf /work/bundle.tar -C /work/sub --no-same-owner --no-same-permissions || {{
@@ -141,13 +143,17 @@ code=${{PIPESTATUS[0]}}
 secs=$(( $(date +%s) - t0 ))
 killed=false
 if [ $secs -ge {kill_at} ]; then killed=true; docker kill {JOB_CONTAINER} >/dev/null 2>&1; fi
+# a container that never started (docker could not create it: mounts, runtime) is our failure, whatever
+# the exit code says; a started one records its start time, which the miner's code cannot change
+started=true
+case "$(docker inspect -f '{{{{.State.StartedAt}}}}' {JOB_CONTAINER} 2>/dev/null)" in ""|0001-*) started=false ;; esac
 docker rm -f {JOB_CONTAINER} >/dev/null 2>&1 || true
 rm -f /work/.reserve
 over=false
 if [ $secs -gt {int(time_limit_s) + OVER_LIMIT_SLACK_S} ]; then over=true; else kill $snap 2>/dev/null; fi
 docker_failed=false
 case "$code" in 125|126|127) docker_failed=true ;; esac
-info="{{\\"exit\\": $code, \\"seconds\\": $secs, \\"killed_at_limit\\": $killed, \\"over_limit\\": $over, \\"docker_failed\\": $docker_failed, \\"kernel\\": \\"$(uname -r)\\"}}"
+info="{{\\"exit\\": $code, \\"seconds\\": $secs, \\"killed_at_limit\\": $killed, \\"over_limit\\": $over, \\"docker_failed\\": $docker_failed, \\"started\\": $started, \\"kernel\\": \\"$(uname -r)\\"}}"
 echo "$info" > /work/pod.json
 # /work/out is writable by the miner's code: copy only regular files, size-capped, for the orchestrator
 for f in outputs.jsonl:{RESULT_CAP_BYTES} meta.json:1048576; do
@@ -238,6 +244,23 @@ BUNDLE_PY = Path(__file__).resolve().parent / "bundle.py"  # stdlib only: runs o
 POLL_SECONDS = 30
 #: the longest the miner's archive may take to check or unpack on the pod (50 GB at ~100 MB/s is ~9 min)
 EXTRACT_S = 1500
+#: /work on the pod's largest filesystem: on Lium the root overlay holds ~26 GB, the pod's volume at /root
+#: ~100-260 GB; a 30 GB bundle filled the root and stalled a miner's run (2026-12-01). The volume is a FUSE
+#: (gocryptfs) mount that docker cannot bind into a container (runc: "change mount propagation through
+#: procfd ... no such file or directory", a miner charged for our failure, 2026-12-01), so /work is an
+#: ext4 image on it, loop-mounted: a real block filesystem. Where that fails /work stays on the root.
+WORKDIR_IMG = "/root/humeval-work.img"
+WORKDIR_SETUP = (
+    "mkdir -p /work; v=$(df --output=avail -B1 /root 2>/dev/null | tail -1); "
+    "w=$(df --output=avail -B1 /work | tail -1); "
+    'if [ "${v:-0}" -gt "$w" ] && ! mountpoint -q /work; then '
+    "s=$(( v - 4294967296 )); if [ $s -gt 429496729600 ]; then s=429496729600; fi; "
+    f"rm -f {WORKDIR_IMG}; "
+    f"{{ truncate -s $s {WORKDIR_IMG} && mkfs.ext4 -q -F -m 0 -i 262144 "
+    f"-E lazy_itable_init=1,lazy_journal_init=1 {WORKDIR_IMG} && mount -o loop {WORKDIR_IMG} /work; }} "
+    f">/dev/null 2>&1 || {{ umount /work 2>/dev/null; rm -f {WORKDIR_IMG}; }}; fi; "
+    "df -B1 --output=avail /work | tail -1"
+)
 SETUP_SECONDS = 3600  # download (up to 50 GB), checks, image build, extraction; within the 3 h pod lifetime
 
 
@@ -253,15 +276,17 @@ def fetch_script(url: str, sha256: str, max_bytes: int = MAX_BUNDLE_BYTES) -> st
         raise ValueError("bundle_url must be https and bundle_sha256 a lowercase hex sha256")
     return f"""set -u
 echo ours_download > /work/STAGE
-fail() {{ printf '{{"error": "%s"}}\\n' "$1" > /work/bundle_error.json; exit 0; }}
+# a failed download is removed first: a part that filled the disk would keep the error report out
+fail() {{ rm -f /work/bundle.tar; printf '{{"error": "%s"}}\\n' "$1" > /work/bundle_error.json; exit 0; }}
 # a 4xx (the file is gone, no access) is the miner's; no answer, DNS or a 5xx is the network's or the host's
-infra() {{ printf '{{"error": "%s", "http": "%s"}}\\n' "$1" "$2" > /work/infra_error.json; exit 0; }}
+infra() {{ rm -f /work/bundle.tar; printf '{{"error": "%s", "http": "%s"}}\\n' "$1" "$2" > /work/infra_error.json; exit 0; }}
 code=$(curl -sSL --proto =https --proto-redir =https --retry 3 --connect-timeout 30 --max-filesize {int(max_bytes)} \\
   -o /work/bundle.tar -w '%{{http_code}}' \\
   {shlex.quote(url)} 2> /work/fetch.log)
 rc=$?
 case "$code" in
   2??) if [ "$rc" -eq 63 ]; then fail too_big; fi  # over --max-filesize: the miner's bundle is too big
+       if [ "$rc" -eq 23 ]; then infra disk "$code/curl$rc"; fi  # our pod's disk is full: ours
        [ "$rc" -eq 0 ] || infra download "$code/curl$rc" ;;  # cut off mid-download: ours, not a bad hash
   408|425|429) infra download "$code" ;;
   4??) fail download ;;
@@ -319,6 +344,24 @@ def _read_json(p: Path) -> dict[str, Any]:
         return {}
 
 
+class _DiskTooSmall(RuntimeError):
+    pass
+
+
+#: the reason of a pod dropped because its disk cannot hold the bundle (the runner rents the next executor)
+DISK_SMALL = "pod disk too small"
+#: room besides the bundle: the base image's download, the harness build, the miner's outputs
+DISK_SLACK_BYTES = 8 << 30
+
+
+def disk_needed(bundle_bytes: int | None) -> int | None:
+    """Free bytes /work needs for a bundle of this size: the archive, its unpacked copy (the pod's own check
+    allows 3x the archive) and slack; None when the size is unknown (no early check)."""
+    if not bundle_bytes or bundle_bytes <= 0:
+        return None
+    return 4 * int(bundle_bytes) + DISK_SLACK_BYTES
+
+
 def run_pod_job(
     items: list[dict[str, Any]],
     *,
@@ -330,6 +373,7 @@ def run_pod_job(
     bundle: Path | None = None,
     bundle_url: str | None = None,
     bundle_sha256: str | None = None,
+    need_bytes: int | None = None,
     seed: int = 0,
     time_limit_s: int = 3600,
     max_hours: int = 2,
@@ -381,7 +425,12 @@ def run_pod_job(
             raise RuntimeError("pod not ready in 15 min")
         sess = PodSession(*_ssh_target(live), ssh_key)
         time.sleep(10)
-        sess.run("mkdir -p /work", timeout=120)
+        setup = sess.run(WORKDIR_SETUP, timeout=120)
+        free = (setup.stdout or "").strip().splitlines()[-1:] if setup.returncode == 0 else []
+        if need_bytes and free and free[0].isdigit() and int(free[0]) < need_bytes:
+            # the bundle cannot fit here: no download, the pod is deleted below after minutes, not hours
+            raise _DiskTooSmall(f"{DISK_SMALL}: {int(free[0]) / 2**30:.0f} GB free, "
+                                f"{need_bytes / 2**30:.0f} GB needed")  # fmt: skip
         sess.put(HARNESS_DIR, "/work/harness")
         sess.put(workdir / "in", "/work/in")
         if bundle is not None:
@@ -454,6 +503,10 @@ def run_pod_job(
             status, reason = "miner_error", f"bundle: {berr.get('error', 'invalid')}"
         elif not out_dir.exists():  # it ran (no bundle error): /work/result not copied back is our transfer
             status, reason = "infra_error", "result copy failed"
+        elif podinfo and podinfo.get("started") is False:  # docker never started the container: ours
+            head = (out_dir / "run.log").read_bytes()[:300] if (out_dir / "run.log").exists() else b""
+            status = "infra_error"
+            reason = f"pod: container did not start (exit {podinfo.get('exit')}): {head.decode('utf-8', 'replace')}"
         elif podinfo and podinfo.get("killed_at_limit"):  # the bundle ran past its limit: scored as it is
             status, reason = "miner_error", f"time limit exceeded: killed after {podinfo.get('seconds')} s"
         elif meta or outputs:  # outputs came back (a malformed meta.json reads as empty): scored as they are
@@ -463,6 +516,8 @@ def run_pod_job(
             status, reason = "miner_error", f"container ended without results (exit {podinfo.get('exit')})"
         else:
             status, reason = "infra_error", f"setup failed (job exit {done})"
+    except _DiskTooSmall as e:
+        status, reason = "infra_error", str(e)
     except Exception as e:
         status, reason = "infra_error", f"{type(e).__name__}: {e}"
     finally:

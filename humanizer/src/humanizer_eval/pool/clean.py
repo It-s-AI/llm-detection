@@ -8,6 +8,11 @@ Design choices (see docs/design/02-pool.md):
 * Excerpts are contiguous and paragraph-aligned (D-55). Paragraphs longer than ``max_words`` are split
   into sentences, so a fragment may start/end mid-paragraph only inside such an over-long paragraph.
 * Every random choice is seeded from a stable key (source id + row index), so a rebuild is reproducible.
+* Language (design 08): ``FilterConfig.lang`` selects the language-dependent rules -- the language filter,
+  the dedupe key and shingles (``lang.words`` over ``lang.fold``: Arabic spelling variation is not a
+  difference), the sentence split of over-long paragraphs (``lang.split_sentences_ar``), the type/token
+  ratio, PII patterns (MENA phone numbers and national ids), boilerplate lines (Arabic news/forum chrome)
+  and list numbering. ``lang="en"`` runs exactly the rules used before the Arabic track.
 """
 
 from __future__ import annotations
@@ -20,6 +25,8 @@ from functools import lru_cache
 from typing import Literal
 
 import numpy as np
+
+from humanizer_eval.lang import arabic_share, split_sentences_ar, words
 
 
 @dataclass(frozen=True)
@@ -38,6 +45,9 @@ class FilterConfig:
     near_dup_threshold: float = 0.80
     minhash_perm: int = 128
     shingle_size: int = 5
+    #: Arabic only: an excerpt must open and close like a text, not like a cut (``ar_edges``); off for genres
+    #: where a reply/dialogue opening or an unpunctuated end is natural (creative, review)
+    ar_edges: bool = True
 
 
 DEFAULT_FILTERS = FilterConfig()
@@ -98,26 +108,63 @@ _PII_MASKS = {
 }
 
 
-def find_pii(text: str) -> list[str]:
+# Arabic texts: MENA phone numbers (with or without the country code, Arabic-Indic digits included: ``\d``
+# is Unicode), Egyptian 14-digit and Gulf 10-digit national ids, Arabic-script @handles, Arab ccTLD hosts
+_PHONE_MENA = re.compile(
+    r"(?<![\d.,])(?:\+|00)9[0-9]{1,2}[\s.-]?\d{1,3}(?:[\s.-]?\d{2,4}){2,4}(?![\d.,])"  # +966 / 00971 ...
+    r"|(?<![\d.,])0(?:5\d|1[0125])[\s.-]?\d{3,4}[\s.-]?\d{4}(?![\d.,])"  # Gulf 05x / Egypt 01x mobiles
+    r"|(?<![\d.,])0\d{1,2}[\s-]\d{6,8}(?![\d.,])"  # landline with an area code
+)
+_NATIONAL_ID = re.compile(r"(?<![\d.,])(?:[23]\d{13}|[12]\d{9})(?![\d.,])")
+_HANDLE_AR = re.compile(r"(?<![\w@])@[^\W\d]\w{1,30}")
+_URL_AR = re.compile(
+    r"\b[\w-]+(?:\.[\w-]+)*\.(?:sa|ae|eg|ma|dz|tn|jo|kw|qa|bh|om|iq|sy|lb|ps|ly|sd|ye|mr)\b(?:/\S*)?",
+    re.IGNORECASE,
+)
+PII_PATTERNS_AR: dict[str, re.Pattern[str]] = {
+    **PII_PATTERNS,
+    "pii_url_ar": _URL_AR,
+    "pii_phone_mena": _PHONE_MENA,
+    "pii_national_id": _NATIONAL_ID,
+    "pii_handle_ar": _HANDLE_AR,
+}
+_PII_MASKS.update(
+    {"pii_url_ar": "[URL]", "pii_phone_mena": "[PHONE]", "pii_national_id": "[ID]", "pii_handle_ar": "[USER]"}
+)
+
+
+_INDIC_DIGITS = str.maketrans(
+    {**{chr(0x0660 + i): str(i) for i in range(10)}, **{chr(0x06F0 + i): str(i) for i in range(10)}}
+)
+
+
+def pii_patterns(lang: str = "en") -> dict[str, re.Pattern[str]]:
+    return PII_PATTERNS_AR if lang == "ar" else PII_PATTERNS
+
+
+def find_pii(text: str, lang: str = "en") -> list[str]:
     """Names of the PII patterns present in ``text`` (email checked before URL: ``a@b.com`` is an email)."""
     found = []
-    rest = text
-    for name, pat in PII_PATTERNS.items():
+    rest = text.translate(_INDIC_DIGITS) if lang == "ar" else text
+    for name, pat in pii_patterns(lang).items():
         if pat.search(rest):
             found.append(name)
             rest = pat.sub(" ", rest)
     return found
 
 
-def scrub_pii(text: str, policy: Literal["reject", "mask"] = "reject") -> tuple[str | None, list[str]]:
+def scrub_pii(
+    text: str, policy: Literal["reject", "mask"] = "reject", lang: str = "en"
+) -> tuple[str | None, list[str]]:
     """``reject``: return (None, kinds) if any PII is present. ``mask``: replace with placeholders."""
-    kinds = find_pii(text)
+    kinds = find_pii(text, lang)
     if not kinds:
         return text, []
     if policy == "reject":
         return None, kinds
+    pats = pii_patterns(lang)
     for name in kinds:
-        text = PII_PATTERNS[name].sub(_PII_MASKS[name], text)
+        text = pats[name].sub(_PII_MASKS[name], text)
     return text, kinds
 
 
@@ -143,16 +190,54 @@ _WIDGET_LINE = re.compile(
 )
 
 
-def strip_boilerplate(text: str) -> str:
+# Arabic news/blog/forum chrome (lines that start with these are never prose of the text)
+_AR_BOILERPLATE_LINE = re.compile(
+    r"^[\s\-–—•*|:»«>]*(?:"
+    r"[اإ]قرأ (?:أيضا|أيضاً|ايضا|ايضاً|المزيد)|شاهد (?:أيضا|أيضاً|ايضا)|طالع (?:أيضا|أيضاً|ايضا)|اقرأ كذلك"
+    r"|[اإ]شترك|جميع الحقوق|كل الحقوق|حقوق (?:النشر|الطبع)|بقلم\b|المصدر\s*:|مصدر\s*:|تابعونا|تابعوا|تابعنا"
+    r"|شارك(?:ها|نا)?\s*(?::|$|على|عبر|في)|[إا]علان(?:ات)?\s*$|[اإ]نقر هنا|[اإ]ضغط هنا|للمزيد|التعليقات"
+    r"|[أا]ضف تعليق|التصنيفات?\s*:|الوسوم|كلمات دلالية|الكلمات المفتاحية|نشر في|نشر بتاريخ|تاريخ النشر"
+    r"|[آا]خر تحديث|عدد المشاهدات|المشاهدات|(?:مواضيع|مقالات|[أا]خبار|مواد) (?:ذات صلة|مشابهة|مماثلة)"
+    r"|ذات صلة|رابط مختصر|طباعة\s*$|[أا]رسل لصديق|صورة\s*(?::|من|ل)|الصورة\s*:|تصوير\s*:|[إا]عداد\s*:"
+    r"|تحرير\s*:"
+    # vBulletin / phpBB / ahlamontada chrome
+    r"|[أا]دوات الموضوع|رد مع اقتباس|اقتباس\s*(?::|$)|(?:عرض|[إا]ظهار) (?:الملف الشخصي|المشاركات|رسائل)"
+    r"|[إا]رسال رسالة|البحث عن (?:المزيد|كل) (?:من )?مشاركات|تاريخ التسجيل|تاريخ الانضمام|الإقامة\s*:"
+    r"|الجنس\s*:|المشاركات\s*:|مشاركات\s*:|العمر\s*:|الدولة\s*:|التوقيع|الرد السريع|المواضيع المتشابه"
+    r"|[أا]نواع عرض الموضوع|تقييم هذا الموضوع|الانتقال السريع|صلاحيات|قوانين المنتدى|[أا]على الصفحة"
+    r"|الموضوع الأصلي|كاتب الموضوع|المشاركة الأصلية|[أا]رسلت بواسطة|كتب بواسطة|مشاهدة (?:المزيد|الملف)"
+    r"|معاينة|رد:|رد\s*$|عضو (?:مميز|جديد|نشيط|فعال|ذهبي|متألق)|مشرف(?:ة)? (?:عام|قسم)|المدير العام"
+    r"|زائر\s*$|غير متواجد|متواجد حاليا|[أا]عجبني|[إا]عجاب\s*$|تسجيل الدخول|[أا]نشئ حساب"
+    r"|المواضيع الأخيرة|[أا]خر المواضيع|[إا]حصائيات"
+    r")",
+)
+# short lines (<= 12 words) mentioning widgets or social networks
+_AR_WIDGET_LINE = re.compile(
+    r"النشرة البريدية|القائمة البريدية|سياسة الخصوصية|شروط الاستخدام|فيس ?بوك|تويتر|واتساب|واتس اب"
+    r"|[اإ]نستغرام|[اإ]نستجرام|يوتيوب|تيليجرام|تلغرام|الرئيسية|اتصل بنا|اتصلوا بنا|من نحن|جميع الحقوق"
+    r"|حمل التطبيق|[اإ]قرأ المزيد|[اإ]قرأ أيضا|رد مع اقتباس|[أا]دوات الموضوع|قراءة المزيد|المزيد من"
+)
+
+
+def _arabic_chrome(line: str) -> bool:
+    return bool(
+        _AR_BOILERPLATE_LINE.search(line) or (word_count(line) <= 12 and _AR_WIDGET_LINE.search(line))
+    )
+
+
+def strip_boilerplate(text: str, lang: str = "en") -> str:
     """Drop boilerplate lines and short contact/signature lines carrying URLs, emails or phone numbers."""
     kept = []
+    arabic = lang == "ar"
     for line in text.split("\n"):
         s = line.strip()
         if s and (_BOILERPLATE_LINE.search(s) or _BYLINE.match(s)):
             continue
         if s and word_count(s) <= 25 and _WIDGET_LINE.search(s):
             continue
-        if s and word_count(s) <= 12 and find_pii(s):
+        if s and word_count(s) <= 12 and find_pii(s, lang):
+            continue
+        if arabic and s and _arabic_chrome(s):
             continue
         kept.append(line)
     return re.sub(r"\n{3,}", "\n\n", "\n".join(kept)).strip()
@@ -183,13 +268,49 @@ _IDENTIFIER = re.compile(
     r"|\b\w+\(\)|\b\w+\.\w+\("
 )
 _LIST_LINE = re.compile(r"^\s*(?:[-*•▪◦]|\d{1,2}[.)]|[a-z][.)])\s+")
+# Arabic numbering: "١." / "1-" / "أ)" / "ب-" / "(2)" / "أولا:" (``\d`` already covers Arabic-Indic digits)
+_LIST_LINE_AR = re.compile(
+    r"^\s*(?:[-*•▪◦·]|\d{1,2}\s?[.)\-–:]|[أابجدهوزحطي]\s?[.)\-–]|\(\d{1,2}\)|(?:[أا]ولا|ثانيا|ثالثا"
+    r"|رابعا)\s?[:\-–])"
+)
+# Latin-script words outside parentheses inside an Arabic text: untranslated leftovers of machine
+# translation ("especillay") or English-first pages; a term glossed in parentheses is normal Arabic style
+_LATIN_WORD = re.compile(r"[A-Za-z][A-Za-z'’-]+")
+_PARENS = re.compile(r"\([^()]{0,120}\)|\[[^\[\]]{0,120}\]")
+MAX_LATIN_WORDS_AR = 4
+MAX_LATIN_SHARE_AR = 0.02
+
+
+# adult content and spam (Arabic texts): sexual vocabulary of spam/porn pages, gambling, pharma, SEO bait
+# whole words only (with optional و/ف + ال): ``ساسكس``, ``كسكسي``, ``ابن إسحاق``, ``البروليتاريا`` and
+# ``واطات`` must not match; words a book review or a news story discusses (الإباحية، القمار، كازينو) are
+# not spam markers by themselves
+_ADULT_SPAM_AR = re.compile(
+    r"(?<![ء-ي])[وف]?(?:ال)?(?:سكس|نيك|زب|طيز|شرموط[ةه]?|قحب[ةه]?|سكسي)(?![ء-ي])"
+    r"|(?:[أا]فلام|مواقع|صور|فيديو) (?:سكس|[إا]باحي[ةه]?)|جنس محارم|فياجرا|فياغرا|سيالس|تكبير القضيب"
+    r"|تكبير الذكر|علاج سرعة القذف|ربح المال من الانترنت|اربح المال|الربح من الانترنت|خيارات ثنائية"
+    r"|شركة نقل عفش|شركة تنظيف (?:منازل|بالرياض|بجدة|بالدمام)|كشف تسربات|عزل اسطح|مكافحة حشرات ب"
+    r"|\bxxx\b|\bporn|\bsex\b|\bcasino\b",
+    re.IGNORECASE,
+)
+
+
+def adult_or_spam(text: str) -> bool:
+    return bool(_ADULT_SPAM_AR.search(text))
+
+
+def latin_words(text: str) -> int:
+    """Latin-script words of an Arabic text outside (parentheses) / [brackets]."""
+    return len(_LATIN_WORD.findall(_PARENS.sub(" ", text)))
 
 
 def check_quality(text: str, cfg: FilterConfig = DEFAULT_FILTERS) -> str | None:
     """Return the first failing reason code for a candidate excerpt, or None if it passes.
 
-    Language is checked separately (``is_english``) because it is the slowest check.
+    Language is checked separately (``is_lang``) because it is the slowest check.
     """
+    if cfg.lang != "en":
+        return _check_quality_lang(text, cfg)
     n = word_count(text)
     if n < cfg.min_words:
         return "too_short"
@@ -227,6 +348,56 @@ def check_quality(text: str, cfg: FilterConfig = DEFAULT_FILTERS) -> str | None:
     return None
 
 
+def _check_quality_lang(text: str, cfg: FilterConfig) -> str | None:
+    """``check_quality`` for a non-English text: the same checks with Unicode tokens, combining marks
+    (Arabic harakat) not counted against the letter ratio, the language's list numbering, and (Arabic) a
+    cap on Latin-script words."""
+    n = word_count(text)
+    if n < cfg.min_words:
+        return "too_short"
+    if n > cfg.max_words:
+        return "too_long"
+    if _PLACEHOLDER.search(text):
+        return "placeholder"
+    if "�" in text:
+        return "encoding"
+    if _MARKUP.search(text):
+        return "markup"
+    lines = [ln for ln in text.split("\n") if ln.strip()]
+    if sum(1 for ln in lines if _CODE_LINE.search(ln)) >= 2:
+        return "code"
+    if text.count("|") >= 4 or text.count("`") >= 2:
+        return "markup"
+    if len(_IDENTIFIER.findall(text)) >= 4:
+        return "code"
+    non_space = [c for c in text if not c.isspace() and unicodedata.category(c) != "Mn"]
+    letters = [c for c in non_space if c.isalpha()]
+    if not non_space or len(letters) / len(non_space) < cfg.min_alpha_ratio:
+        return "symbols"
+    if letters and sum(c.isupper() for c in letters) / len(letters) > cfg.max_caps_ratio:
+        return "caps"
+    list_line = _LIST_LINE_AR if cfg.lang == "ar" else _LIST_LINE
+    if sum(1 for ln in lines if list_line.match(ln)) >= 3:
+        return "list_like"
+    if len(lines) >= 6 and sum(1 for ln in lines if word_count(ln) < 6) / len(lines) > 0.5:
+        return "list_like"
+    paras = [" ".join(words(p, cfg.lang)) for p in text.split("\n\n") if p.strip()]
+    if len(paras) != len(set(paras)):
+        return "repetitive"
+    toks = words(text, cfg.lang)
+    if toks and len(set(toks)) / len(toks) < cfg.min_type_token_ratio:
+        return "repetitive"
+    if cfg.lang == "ar":
+        if text.count("•") >= 3 or text.count("●") >= 3:
+            return "list_like"
+        if adult_or_spam(text):
+            return "adult_spam"
+        lat = latin_words(text)
+        if lat > MAX_LATIN_WORDS_AR and lat > MAX_LATIN_SHARE_AR * n:
+            return "latin_words"
+    return None
+
+
 # --------------------------------------------------------------------------- language id
 @lru_cache(maxsize=1)
 def _lang_identifier():
@@ -240,9 +411,21 @@ def detect_language(text: str) -> tuple[str, float]:
     return str(lang), float(prob)
 
 
-def is_english(text: str, cfg: FilterConfig = DEFAULT_FILTERS) -> bool:
+def is_lang(text: str, cfg: FilterConfig = DEFAULT_FILTERS) -> bool:
+    """langid says ``cfg.lang`` with probability >= ``cfg.min_lang_prob``; an Arabic text must also be
+    written in Arabic script (>= 90% of its letters)."""
     lang, prob = detect_language(text)
-    return lang == cfg.lang and prob >= cfg.min_lang_prob
+    if lang != cfg.lang or prob < cfg.min_lang_prob:
+        return False
+    return cfg.lang != "ar" or arabic_share(text) >= 0.9
+
+
+is_english = is_lang  # the pre-Arabic name (D-59)
+
+
+def lang_reason(cfg: FilterConfig) -> str:
+    """Rejection reason of the language filter (``not_english`` kept for English builds and their stats)."""
+    return "not_english" if cfg.lang == "en" else "wrong_lang"
 
 
 # --------------------------------------------------------------------------- paragraphs & excerpts
@@ -263,7 +446,9 @@ def paragraphs(text: str) -> list[str]:
     return [p.strip() for p in parts if p.strip()]
 
 
-def split_sentences(paragraph: str) -> list[str]:
+def split_sentences(paragraph: str, lang: str = "en") -> list[str]:
+    if lang == "ar":
+        return split_sentences_ar(paragraph)
     return [s.strip() for s in _SENT_SPLIT.split(paragraph) if s.strip()]
 
 
@@ -278,14 +463,14 @@ class _Unit:
     para: int  # paragraph index: units of one over-long paragraph share it
 
 
-def _units(paras: list[str], max_words: int) -> list[_Unit]:
+def _units(paras: list[str], max_words: int, lang: str = "en") -> list[_Unit]:
     units: list[_Unit] = []
     for i, p in enumerate(paras):
         w = word_count(p)
         if w <= max_words:
             units.append(_Unit(p, w, i))
             continue
-        for s in split_sentences(p):
+        for s in split_sentences(p, lang):
             units.append(_Unit(s, word_count(s), i))
     return units
 
@@ -320,7 +505,7 @@ def excerpt(text: str, key: str, cfg: FilterConfig = DEFAULT_FILTERS, limit: int
         return []
     if total <= cfg.max_words:
         return ["\n\n".join(paras)]
-    units = _units(paras, cfg.max_words)
+    units = _units(paras, cfg.max_words, cfg.lang)
     rng = np.random.default_rng(stable_int(key))
     out: list[str] = []
     i = 0
@@ -361,11 +546,13 @@ def fit_window(text: str, key: str, cfg: FilterConfig = DEFAULT_FILTERS) -> tupl
     n = word_count(text)
     if n < cfg.min_words:
         return None, "window_short"
+    if cfg.lang == "ar":
+        return _fit_window_ar(text, key, cfg)
     if n <= cfg.max_words:
         return text, ""
     reasons: list[str] = []
     for piece in excerpt(text, key, cfg):
-        pii = find_pii(piece)
+        pii = find_pii(piece, cfg.lang)
         reason = check_quality(piece, cfg) or (pii[0] if pii else None)
         if reason is None:
             return piece, ""
@@ -373,14 +560,112 @@ def fit_window(text: str, key: str, cfg: FilterConfig = DEFAULT_FILTERS) -> tupl
     return None, f"window_{reasons[0]}" if reasons else "window_cut"
 
 
+# Arabic excerpt edges (blind review of pool-ar-v3, docs/reports/16-arabic-pool.md "Blind review"): the
+# commonest defects were excerpts opening on a continuation of removed text (``وقال …``، ``هذا التطور …``،
+# ``أما …``) and closing on a dangling list intro or heading (``… ما يأتي:``) or an unpunctuated line.
+_AR_CONN = (
+    "قال|قالت|أضاف|أضافت|أكد|أكدت|أشار|أشارت|أوضح|أوضحت|تابع|تابعت|كان|كانت|قد|لكن|لكنّ|هذا|هذه|ذلك|تلك|في|من|"
+    "على|إلى|أن|إن|أنّ|إنّ|لا|لم|لن|هو|هي|هم|يرى|ترى|يقول|تقول|يعتبر|تعتبر|بين|عن|مع|بعد|قبل|منذ|حسب|بحسب|"
+    "كذلك|أيضا|أيضاً|يشير|تشير|يضيف|تضيف|ذكر|ذكرت|ما|إذا|إذ|لما|ثم|عليه|عليها|لهذا|لذلك|بالتالي|بذلك|بهذا|لعل|"
+    "ربما|يبدو|يذكر|يأتي|تأتي|يمكن|بينما|حين|عندما|كما|مما|بل|لهذه|بهذه|إلا|أما|إما|ليس|ليست|نؤكد|نسأل|جعل"
+)
+AR_BAD_START = re.compile(
+    r"^[\s\"'«“(\-–—]*(?:"
+    rf"[وف]\s?(?:{_AR_CONN})(?![ء-ي])"
+    r"|[وف]?(?:هذا|هذه|ذلك|تلك|هؤلاء|هذان|هاتان|أولئك|كما|لذلك|لذا|أما|أمّا|ثم|أيضا|أيضاً|هو|هي|هم|هما|إلا|لكن|"
+    r"لكنّ|بل|حيث|إذ|بينما|مما|كذلك|علاوة|بالإضافة|إضافة|بدوره|بدورها|بدورهم|عليه|بذلك|بهذا|منها|منه|منهم|"
+    r"فيها|فيه|عنها|عنه|لها|له|لهم|إليها|إليه|بالتالي|كذا|غير أن|إلا أن|في حين|من جهة|من ناحية|في المقابل|"
+    r"من جانبه|من جانبها|على أن|مع ذلك|رغم ذلك|إذن|أكثر من ذلك|من هؤلاء|كل أولئك|"
+    r"على المستوى|على صعيد"
+    r")(?![ء-ي])"
+    # و/ف + article or preposition: a continuation (``والسؤال``، ``وبالرغم``)
+    r"|[وف]\s?ال(?!د|ي(?![ء-ي]))[ء-ي]|[وف][بل]ال[ء-ي]|[وف]لل[ء-ي]"
+    r"|[-–—]\s"  # a dialogue reply whose line was cut
+    r")"
+)
+_AR_END_OK = re.compile(r"(?:[.!?؟…]+[\"'»”)\]]*|[\"'»”)])\s*$")
+_AR_LAST_END = re.compile(r"[.!?؟…][\"'»”)\]]*(?=\s)")
+
+
+def ar_edges(text: str, min_words: int) -> tuple[str | None, str]:
+    """``(text, "")`` when an Arabic excerpt opens and closes cleanly; a dangling end (``:``, a heading or an
+    unpunctuated line) is cut back to the last full sentence if ``min_words`` remain; else
+    ``(None, reason)``."""
+    if AR_BAD_START.match(text):
+        return None, "fragment_start"
+    t = text.rstrip()
+    if _AR_END_OK.search(t) and not t.endswith(":"):
+        return t, ""
+    ends = [m.end() for m in _AR_LAST_END.finditer(t)]
+    if ends:
+        cut = t[: ends[-1]].rstrip()
+        if not cut.endswith(":") and word_count(cut) >= min_words:
+            return cut, ""
+    return None, "fragment_end"
+
+
+# Scraping residue inside an Arabic excerpt (blind review of pool-ar-v4/v5, report 16): a list the cleaning
+# removed but whose intro stayed (``… الأدوات التالية:`` then prose), empty footnote marks ``( )``, a word
+# count or keyword line of an abstract, a serial's ``يتبع``, a posting date or a photo
+# credit glued into the text. Hadith grading tags (``(حديث حسن)``, ``[إسناده صحيح]``) are removed instead.
+_AR_LIST_INTRO = re.compile(
+    r"(?:التالي[ةه]?|الآتي[ةه]?|يلي|كالتالي|كالآتي|يأتي|[أا]برزها|[أا]همها|منها|وهي|النقاط|الخطوات|الأدوات"
+    r"|الطرق|الأسباب|الفوائد|المكونات|المقادير|العناصر|الشروط|النصائح|كالآتي)\s*[:：]\s*$"
+)
+_AR_SCRAPE = re.compile(
+    r"\(\s*\)|\(\s*[0-9٠-٩]+\s*كلم[ةه]\s*\)"
+    r"|(?:الكلمات المفتاحي[ةه]|كلمات مفتاحي[ةه]|الكلمات الدال[ةه])\s*[:：]"
+    r"|(?:^|\s)يتبع\s*[.…]*\s*$|(?:^|\n)\s*(?:تصوير|المصدر|اقرأ أيضا|اقرأ أيضاً)\s*[:：]"
+    r"|في (?:ال)?(?:[أا]حد|[إا]ثنين|ثلاثاء|[أا]ربعاء|خميس|جمع[ةه]|سبت)،?\s+[0-9٠-٩]{1,2}\s+\S+\s+[0-9٠-٩]{4}"
+)
+_AR_HADITH_TAG = re.compile(
+    r"\s*\((?:حديث )?(?:حسن|صحيح|ضعيف)(?: لغيره| صحيح| غريب)?\)"
+    r"|\s*\[[^\]\n]{0,80}(?:إسناده|صححه|حسنه|ضعفه)[^\]\n]{0,80}\]"
+)
+
+
+def ar_scrape_defect(text: str) -> str | None:
+    """``"dangling_list"`` / ``"scrape_residue"`` for an Arabic excerpt with scraping residue, else None."""
+    paras = [p.strip() for p in text.split("\n") if p.strip()]
+    if any(_AR_LIST_INTRO.search(p) for p in paras):
+        return "dangling_list"
+    if _AR_SCRAPE.search(text):
+        return "scrape_residue"
+    return None
+
+
+def _fit_window_ar(text: str, key: str, cfg: FilterConfig) -> tuple[str | None, str]:
+    """Arabic ``fit_window``: only the FIRST piece of a long candidate (a later piece opens mid-text),
+    then the
+    edge checks (``ar_edges``) unless ``cfg.ar_edges`` is off."""
+    text = _AR_HADITH_TAG.sub("", text)
+    if word_count(text) <= cfg.max_words:
+        piece = text
+    else:
+        pieces = excerpt(text, key, cfg, limit=1)
+        if not pieces:
+            return None, "window_cut"
+        piece = pieces[0]
+        pii = find_pii(piece, cfg.lang)
+        reason = check_quality(piece, cfg) or (pii[0] if pii else None)
+        if reason is not None:
+            return None, f"window_{reason}"
+    if why := ar_scrape_defect(piece):
+        return None, why
+    if not cfg.ar_edges:
+        return piece, ""
+    return ar_edges(piece, cfg.min_words)
+
+
 # --------------------------------------------------------------------------- deduplication
-def _dedupe_key(text: str) -> str:
-    norm = re.sub(r"[^a-z0-9]+", " ", text.lower()).strip()
+def _dedupe_key(text: str, lang: str = "en") -> str:
+    # non-English: Unicode tokens of the folded text (an ASCII-only key is empty for every Arabic text)
+    norm = re.sub(r"[^a-z0-9]+", " ", text.lower()).strip() if lang == "en" else " ".join(words(text, lang))
     return hashlib.sha256(norm.encode("utf-8")).hexdigest()
 
 
-def _shingles(text: str, k: int) -> set[str]:
-    toks = re.findall(r"[a-z0-9']+", text.lower())
+def _shingles(text: str, k: int, lang: str = "en") -> set[str]:
+    toks = re.findall(r"[a-z0-9']+", text.lower()) if lang == "en" else words(text, lang)
     if len(toks) < k:
         return {" ".join(toks)}
     return {" ".join(toks[i : i + k]) for i in range(len(toks) - k + 1)}
@@ -405,12 +690,12 @@ class Deduplicator:
         from datasketch import MinHash
 
         m = MinHash(num_perm=self.cfg.minhash_perm, seed=1)
-        m.update_batch([s.encode("utf-8") for s in _shingles(text, self.cfg.shingle_size)])
+        m.update_batch([s.encode("utf-8") for s in _shingles(text, self.cfg.shingle_size, self.cfg.lang)])
         return m
 
     def check_and_add(self, text: str) -> str | None:
         """Return ``"exact_dup"`` / ``"near_dup"`` if ``text`` duplicates an earlier one, else add it."""
-        key = _dedupe_key(text)
+        key = _dedupe_key(text, self.cfg.lang)
         if key in self._exact:
             return "exact_dup"
         m = self.minhash(text)
@@ -440,7 +725,7 @@ def process_document(
 ) -> DocResult:
     """Clean one document and return accepted excerpts (at most ``cfg.max_excerpts_per_doc``)."""
     text = preclean(raw) if preclean else raw
-    text = strip_boilerplate(normalize_text(text or ""))
+    text = strip_boilerplate(normalize_text(text or ""), cfg.lang)
     if not text:
         return DocResult([], ["empty"])
     if _PLACEHOLDER.search(text):
@@ -455,13 +740,13 @@ def process_document(
             break
         reason = check_quality(piece, cfg)
         if reason is None:
-            scrubbed, kinds = scrub_pii(piece, cfg.pii_policy)
+            scrubbed, kinds = scrub_pii(piece, cfg.pii_policy, cfg.lang)
             if scrubbed is None:
                 reason = kinds[0]
             else:
                 piece = scrubbed
-        if reason is None and not is_english(piece, cfg):
-            reason = "not_english"
+        if reason is None and not is_lang(piece, cfg):
+            reason = lang_reason(cfg)
         if reason is None:
             accepted.append(piece)
         else:

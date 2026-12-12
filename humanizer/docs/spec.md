@@ -44,7 +44,8 @@ Statuses: **✅ accepted**, **🟡 default (can be changed)**, **⏳ decided by 
 ## Metric
 
 - **D-20 ✅** For each detector d: `E_d = ½·2·min(0.5, 1 − AUROC_d) + ½·P_d`. AUROC is computed between the
-  submission's outputs and the human reference set H **within "genre × length range" groups** and averaged
+  submission's outputs and the human reference set H **within "genre × length range" groups** (for Arabic: "Arabic ×
+  genre × length range", D-59; English keys unchanged) and averaged
   with weights by the number of texts. `P_d` is the mean predicted probability of the "human" class (1 − detector
   score) over the submission's outputs; an output that did not pass a gate gives 0. The first term rewards
   genuine indistinguishability, the second rewards any decrease in the probabilities, even while the outputs are ranked above all
@@ -65,7 +66,11 @@ Statuses: **✅ accepted**, **🟡 default (can be changed)**, **⏳ decided by 
   (owner's decision 2026-11-10; upper estimate per submission ~$166, actual ~$115). At 500, the crown detects with 80% probability
   a gain in S of 17–47% relative to the king (report 05, "power under D-20/D-22"); as the king's S grows,
   we can move to 750. False crowns are controlled by the test itself (A/A 5.5% ± 0.4%); σ and φ are refined after launch.
-- **D-25 ⏳** δ_min (the minimum margin for the crown, against a lottery) — after the first periods.
+- **D-25 ✅** δ_min = 0.02 (owner's decision 2026-12-02, after the first real king: S 0.2495, se of ΔS ~0.014):
+  the crown needs `q_0.05(ΔS*) > 0.02`. A copy of the king clears it only by a ~3-se fluke (~0.1%, against 5%
+  at δ_min = 0); a real gain needs a point ΔS of ~0.03 (outputs strongly correlated with the king's) to ~0.05
+  (independent). crown.py is part of the scoring fingerprint, so the change rescored the king once
+  (2026-12-02, S 0.2495, unchanged).
 - **D-26 ✅** Identical conditions for the king and every challenger (owner's decision 2026-11-21; no
   asymmetry even with a small probability): no output is ever finished without every gate verdict and
   every detector score (retries, then a pause; never level 0 or +inf for our failure); each judge model
@@ -78,7 +83,7 @@ Statuses: **✅ accepted**, **🟡 default (can be changed)**, **⏳ decided by 
 
 ## Detectors
 
-- **D-30 ✅** Detectors in the crown: **GPTZero, Pangram, Originality.ai** (since 2026-11-28: Originality.ai `aiModelVersion: model-5.0` in every request, the answer's model checked; it pins only a model line, not a finer version, so a change behind the name is possible: near-deterministic answers (184 of 184 the same, 2026-11-28, incl. 21 mid-range texts and 8 parallel requests; on the 6-hourly 40-text panel 17 of 520 answers off, mostly by 0.01, once 8 of 40 in one run by up to 0.07, all back 30 s later, 2026-11-28..30 → canaries take the median of 3 calls, a difference confirmed by 3 more a minute later) let the canaries catch any change at tolerance 0.001 → hold, H scored again; a panel of 40 fixed texts is scored every 6 h to measure how often the model changes. GPTZero and Pangram since 2026-11-27 each at a pinned model version: GPTZero `2026-11-04-base` in the request, Pangram `pangram-4.1`, both deterministic (64 of 64). ZeroGPT dropped: its API neither takes nor reports a version and its scores moved 4 times in 2.5 days. Winston AI (version 5.2) tried and dropped on 2026-11-28: about one call in ten gave another value for the same text (8 of 82 calls, up to 0.14 apart). Before: GPTZero, ZeroGPT, Pangram. Originality — removed for now; Copyleaks and
+- **D-30 ✅** Detectors in the crown: **GPTZero, Pangram, Originality.ai** (since 2026-11-28: Originality.ai `aiModelVersion: model-5.0` in every request, the answer's model checked; it pins only a model line, not a finer version, so a change behind the name is possible: near-deterministic answers (184 of 184 the same, 2026-11-28, incl. 21 mid-range texts and 8 parallel requests; on the 6-hourly 40-text panel 17 of 520 answers off, mostly by 0.01, once 8 of 40 in one run by up to 0.07, all back 30 s later, 2026-11-28..30 → canaries take the median of 3 calls, a difference confirmed by 3 more a minute later) let the canaries catch any change at tolerance 0.001 → hold, H scored again; a panel of 40 fixed texts is scored every 6 h to measure how often the model changes. GPTZero and Pangram since 2026-11-27 each at a pinned model version: GPTZero `2026-11-04-base` in the request, Pangram `pangram-4.1`. Pangram is deterministic (64 of 64); GPTZero is not: two backends answer a text with one of two values about half the calls each (30 calls 2026-12-03: 0.5992/0.6062 and 0.3178/0.2496 on the p2 canaries; the 0.0682 "moves" that held the queue 2026-11-27 and 2026-12-02 were this) → its canaries pass when any of 5 calls gives the stored value, a miss confirmed by 5 more. ZeroGPT dropped: its API neither takes nor reports a version and its scores moved 4 times in 2.5 days. Winston AI (version 5.2) tried and dropped on 2026-11-28: about one call in ten gave another value for the same text (8 of 82 calls, up to 0.14 apart). Before: GPTZero, ZeroGPT, Pangram. Originality — removed for now; Copyleaks and
   Turnitin — excluded.
 - **D-31 ✅** Admission test: a detector is included in the track if its AUROC on raw AI texts versus
   human texts is ≥ 0.9.
@@ -148,7 +153,10 @@ Statuses: **✅ accepted**, **🟡 default (can be changed)**, **⏳ decided by 
 - **D-53 ✅** AI inputs are generated by strong models (closed + open) via OpenRouter; the cost of
   generation is part of the owner's expenses.
 - **D-54 ✅** Human reference set H per period: a sample from the pool with the same per-group counts as the slots;
-  ~500 fresh texts + ~500 from the cache of already scored ones. Detector responses are cached.
+  ~500 fresh texts + ~500 from the cache of already scored ones. Detector responses are cached. A human text a
+  vendor refuses for good (an HTML 403 block page, not a JSON error; GPTZero's Cloudflare on one p3 text,
+  2026-12-04) leaves H for every detector, at most 1% of H; the reveal publishes the scored ids and the dropped
+  ones (the Merkle root covers all of them).
 - **D-55 🟡** Text length **150–350 words** (owner's decision 2026-11-09), ~230 on average in the pool; 4 ranges
   of 50 words each. Genres and proportions — Q-2.
 - **D-56 ✅** A period is 7 days (owner's decision 2026-11-27; previously 4). D_t is hidden until D_{t+1} is assembled; then it is published (inputs, facts,
@@ -165,16 +173,33 @@ Statuses: **✅ accepted**, **🟡 default (can be changed)**, **⏳ decided by 
 - **D-58 ✅** Before the reveal, the miner sees the decision, the stage and aggregates: S, the distribution of levels 1 / 0.75 / 0.5 / 0 (overall
   and for each gate), the contribution of each detector (E, AUROC, P_human). No outputs and no per-text levels, and
   no texts of the judges' reasons (they quote hidden inputs) — all of that is published with the period.
-- **D-59 ✅** Languages: English only in v1. Arabic is a separate track later, after ≥ 2 detectors are admitted.
+- **D-59 🟡** Languages (owner's decision 2026-12-08, branch `arabic`, design 08): each period holds **English and
+  Arabic** items (Arabic = Modern Standard Arabic, no dialect), both in one score S. The language share is a config
+  value (`configs/period.json` → `languages`, start 50/50): the period's n is split by share (largest remainder),
+  each language's slots follow the same genre mix (`genre_proportions`; a language may get its own; a genre missing from a language's pool — Arabic pool v1 has no academic, business_marketing, forum_qa, homework_answer, creative — is dropped and the rest renormalized within that language) and come from
+  that language's pool (English `pool-full-v2`, Arabic `pool-ar-v8`); H is drawn per language from the same pool, so
+  no output is ever compared with a human text of the other language. The same 3 crown detectors score both
+  languages. Since AUROC is weighted by outputs per group and `P_d` is a mean over outputs (D-20), a language's
+  weight in S is its share of the items: the builder therefore generates a failed item again for the same slot
+  (2 rounds) so the final counts match the share; a deviation that remains is published in the manifest
+  (`lang_requested` vs `lang_counts`). Canaries (D-30) are taken per (detector, language) and the 1% H-drop budget
+  (D-54) holds per language. A config without `languages` is English only, built exactly as before.
 
 ## Submission and execution
 
 - **D-60 ✅** Submission = code + weights + dependencies (wheels), `bundle.tar` in **the miner's own HF repository**; on
   chain, the miner commits `<repo>@<40-hex commit>` from the submission's hotkey (owner's decision 2026-11-13): only
   that commit is taken (branches and tags, including `main`, are not accepted), the file's sha256 is read from the
-  LFS metadata and checked on the pod; the commitment is made after the current registration; a private repo — via the
-  miner's read-only token (we store it encrypted; it never reaches the pod). Contract:
-  `humanize(items: list[{"text","lang","genre"}]) -> list[str]`. The base image is ours. We set the seed.
+  LFS metadata and checked on the pod; the commitment is made after the current registration; a private repo — shared with our own
+  read account (owner's decision 2026-12-02: a collaborator on a user repo, a member of an org, granted
+  access on a gated repo; `/v1/info` → `private_repos.share_with`), read with that account's token, which
+  never reaches the pod (the pod gets the Hub's short-lived signed link). A private (gated) repo must list the
+  submitting hotkey in `sn32_hotkeys.txt` at the pinned commit (2026-12-05: else anyone could copy the
+  public commitment string and have the author's private model evaluated as theirs). Miners' own tokens are refused
+  (2026-11-26). Before 2026-12-03 a repo had to be public when the evaluation started. Contract:
+  `humanize(items: list[{"text","lang","genre"}]) -> list[str]`; `lang` is the item's language, `"en"` or `"ar"`
+  (D-59): a bundle may route by it (one model or one per language), the output must stay in the item's
+  language. The base image is ours. We set the seed.
 - **D-61 ✅** Resources (confirmed 2026-11-09): 1× H100 (≥ 80 GB), ~60 min per run, bundle ≤ **50 GB** (was 100 GB; owner's decision 2026-11-17: the king archive and the download time are halved; models of ~22B in bf16 and ~70–90B in 4 bits fit), license MIT/Apache-2.0
   or an explicit license to the owner.
 - **D-62 ✅** Execution on **Lium, regular nodes** (owner's decision 2026-11-10; Intel TDX CVM nodes — when they
@@ -289,7 +314,7 @@ Statuses: **✅ accepted**, **🟡 default (can be changed)**, **⏳ decided by 
 | Q-1 | Source of topics (D-52) | ✅ LLM from the pool cluster label, as now; we do not take user data |
 | Q-2 | Genres and proportions (D-55) | ✅ per production (2000 English texts, owner's labeling 2026-11-09): academic 39% (of which paper sections 85%, abstracts 12%), essays 15% (expository 49%, argumentative 24%, personal 17%, literary analysis 10%), application 7%, business 7%, forums 6%, homework answers 6%, articles 4.5%, fiction 2.2%, reviews 0.9%, news 0.7%; letters and "other" (reports, résumés, lecture notes) — outside the mix. The pool is rebuilt for this mix Pool v2 is assembled (report 02, "Pool v2"): essays are still ~78% argumentative — no more non-argumentative school essays from before 2022 are available. The owner accepted the skew of essays toward argumentative as is (2026-11-10). **application removed from the mix** (2026-11-10): the only source is essayforum, the date is known only at corpus level (2022-09) and there are traces of crude cleaning; it remains in the pool |
 | Q-3 | Judges (D-44) | two closed models from different vendors via OpenRouter |
-| Q-4 | δ_min (D-25) | 0 until the first data |
+| Q-4 | δ_min (D-25) | ✅ 0.02 (owner's decision 2026-12-02) |
 | Q-5 | Deposit size (D-80) | ✅ ~$220 (decided 2026-11-09) |
 | Q-6 | Delay before publishing the king's code (D-70) | 12 h (owner's decision 2026-11-30) |
 | Q-7 | Two-stage crown (D-63): gVisor does not start on Lium | ✅ instant, one run; we catch exploits through the open code (D-63, D-64) |
@@ -329,6 +354,14 @@ Statuses: **✅ accepted**, **🟡 default (can be changed)**, **⏳ decided by 
 | 2026-11-30 | D-70 | The king's bundle is published 12 h after the coronation instead of 48 h | owner's decision |
 | 2026-11-30 | D-91 | No fixed spend caps in production: the dynamic limit alone, now enforced in every spending process (the period's rotation too), not only in intake | owner's decision |
 | 2026-11-30 | D-82 | One balance per coldkey: every hotkey of a coldkey shares it (a new hotkey's submission is paid from what is left of the old one's); refunds from any of them, blocked while any of them has a run open | owner's decision |
+| 2026-12-02 | D-25, Q-4 | δ_min = 0.02 instead of 0: a copy of the king no longer takes the crown by a lucky run | owner's decision |
+| 2026-12-03 | D-30 | GPTZero canaries: any of 5 calls matching the stored value passes (two backends answering ~50/50, measured 30 calls); not deterministic as claimed 2026-11-28 | owner's decision |
+| 2026-12-05 | D-60 | A private (gated) repo must list the submitting hotkey in `sn32_hotkeys.txt` at the pinned commit (our read account reads every repo shared with it: a copied commitment string would get the author's model evaluated as the copier's) | security review |
+| 2026-12-08 | D-59, D-20, D-30, D-54, D-60 | Arabic track (branch `arabic`): English and Arabic items in every period, share in `configs/period.json` `languages` (start 0.5/0.5, one pool per language), same genre mix and the same 3 crown detectors for both; group key "ar × genre × length" for Arabic (the English key is unchanged, old periods and records stay valid); failed items generated again so the counts match the share; canaries per (detector, language), the 1% H-drop budget per language; the miner gets the item's real `lang`; Winston refuses Arabic texts (no Arabic in its API; not a crown detector) | owner's decision 2026-12-08; design 08 |
+| 2026-12-05 | D-14 | Humanizer share of the validator's weights 20% → **35%** (detection 80% → 65%); the constant `HUMANIZER_SHARE` in llm-detection v4 | owner's decision |
+| 2026-12-04 | D-54 | A human text refused by a vendor's block page (GPTZero/Cloudflare HTML 403, one p3 text) leaves H instead of stopping the period's load (at most 1% of H; published with the reveal) | owner's decision |
+| 2026-12-04 | D-22 | A miner's output blocked by a vendor's Cloudflare (HTML 403) counts as caught, like a text-level 4xx; more than max(5, 5%) blocked outputs pause the run as ours | owner's decision |
+| 2026-12-03 | D-60 | Private (gated) repos allowed when shared with our read account (HF_READ_TOKEN / HF_READ_ACCOUNT): nobody can open the bundle before the king's publication 12 h after the crown; miners' tokens still refused | owner's decision 2026-12-02 |
 | 2026-11-27 | D-30 | ZeroGPT out of the crown (no version to pin, 4 shifts in 2.5 days); GPTZero pinned to `2026-11-04-base` in every request and the judges to dated OpenRouter ids; `verify_period.py --recheck` lets anyone score published texts again at the recorded versions; price card 2026-11-27 | owner's decision |
 | 2026-11-20 | D-43 | G3 calibration: severity on a single scale of impact on the reader (not tied to the defect type), only findings shared by both judges count (the milder rating), "gross" — by agreement of both or by the arbiter; no exception lists tailored to the samples | calibration 24×15, $3.7; Q-12 samples |
 | 2026-11-21 | D-45 | Injection screen before G1–G3: a dedicated judge that must quote the injected passage; level 0 and no quality judges for a flagged output; 0/276 false positives, 150/150 attacks caught | owner's requirement |

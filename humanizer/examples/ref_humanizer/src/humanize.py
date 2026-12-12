@@ -1,7 +1,8 @@
 """Reference humanizer v2 (owner's example submission): Qwen3-4B-Instruct-2507 + LoRA, merged into weights/.
 
 Contract (spec D-60): ``humanize(items) -> list[str]`` with items ``{"text", "lang", "genre"}``, one string per
-item, same order. Runs with no network: the weights are read from ``<bundle>/weights``, the Python
+item, same order. ``lang`` is ``"en"`` or ``"ar"`` (Modern Standard Arabic): this example uses one model for
+both (the prompt names the language) and returns an Arabic input unchanged when its rewrite is not Arabic. Runs with no network: the weights are read from ``<bundle>/weights``, the Python
 dependencies are installed by the harness from ``<bundle>/wheels`` (requirements.txt). The harness seeds
 ``random``/``numpy``/``torch`` from ``HUMEVAL_SEED`` before the first call.
 """
@@ -41,7 +42,7 @@ def humanize(items):
     model, tok = _load()
     prompts = [
         tok.apply_chat_template(
-            [{"role": "user", "content": build_prompt(it["text"], it.get("genre"))}],
+            [{"role": "user", "content": build_prompt(it["text"], it.get("genre"), it.get("lang"))}],
             tokenize=False,
             add_generation_prompt=True,
         )
@@ -70,5 +71,14 @@ def humanize(items):
             if isinstance(end_think, int) and end_think in ids:
                 ids = ids[ids.index(end_think) + 1 :]
             text = tok.decode(ids, skip_special_tokens=True).strip()
+            if items[i].get("lang") == "ar" and not _is_arabic(text):
+                text = ""  # a rewrite in another language fails the gates: keep the input instead
             out[i] = text or items[i]["text"]  # never return an empty string
     return out
+
+
+def _is_arabic(text: str, min_share: float = 0.9) -> bool:
+    """Most letters are Arabic (U+0600-U+06FF, presentation forms)."""
+    letters = [c for c in text if c.isalpha()]
+    arabic = sum(1 for c in letters if "\u0600" <= c <= "\u06ff" or "\ufb50" <= c <= "\ufeff")
+    return bool(letters) and arabic / len(letters) >= min_share

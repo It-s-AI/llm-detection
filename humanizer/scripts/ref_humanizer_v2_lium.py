@@ -85,7 +85,7 @@ def main() -> int:
         decrypt_at_rest(key, (var_dir() / "periods" / args.period / "dataset.enc").read_bytes())
     )
     items = [
-        {"id": it["id"], "text": it["text"], "lang": "en", "genre": it["slot"]["genre"]}
+        {"id": it["id"], "text": it["text"], "lang": it.get("lang", "en"), "genre": it["slot"]["genre"]}
         for it in data["items"]
     ]
     (work / "in").mkdir(exist_ok=True)

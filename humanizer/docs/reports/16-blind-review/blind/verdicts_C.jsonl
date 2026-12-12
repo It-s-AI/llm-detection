@@ -1,0 +1,210 @@
+{"id": "f703bcdb", "ok": true, "issues": [], "note": "Biography of Ibn al-Haytham on light; one glued word, minor"}
+{"id": "4600dd1f", "ok": false, "issues": ["wrong_genre"], "note": "Graduation speech template page, \"here are models\" intro"}
+{"id": "a8a01068", "ok": true, "issues": [], "note": "Novel dialogue excerpt, classical style"}
+{"id": "7ee81536", "ok": false, "issues": ["wrong_genre"], "note": "Historical exposition preface of novel, not fiction prose"}
+{"id": "34345e98", "ok": false, "issues": ["fragment_end"], "note": "Ends on dangling subheading \"النسبة الذهبية\""}
+{"id": "21217600", "ok": true, "issues": [], "note": "Personal novel review, fine"}
+{"id": "2e001f86", "ok": true, "issues": [], "note": "Desalination explainer"}
+{"id": "17d5eb22", "ok": true, "issues": [], "note": "Abbasid mathematics article"}
+{"id": "471d0955", "ok": true, "issues": [], "note": "Article praising the Arabic language"}
+{"id": "856431d0", "ok": true, "issues": [], "note": "Personal review of Shazly memoirs, typos only"}
+{"id": "e60577c9", "ok": true, "issues": [], "note": "Novel opening, classical narrative"}
+{"id": "6727751b", "ok": false, "issues": ["quotations", "dialect"], "note": "Short Egyptian-dialect intro then long quote from the book"}
+{"id": "2ce240c1", "ok": true, "issues": [], "note": "Village novel excerpt, coherent"}
+{"id": "f586b32e", "ok": false, "issues": ["glued_words", "chrome"], "note": "Heading glued into paragraph: \"ألم البطنطرق علاج\""}
+{"id": "73ccbba4", "ok": true, "issues": [], "note": "Moroccan short story excerpt, natural"}
+{"id": "6ef92001", "ok": true, "issues": [], "note": "First-person narrative prose excerpt"}
+{"id": "6e25a405", "ok": false, "issues": ["other"], "note": "Section bodies stitched without headings; \"تتجلى هذه الخطوة\" dangling"}
+{"id": "93aa2590", "ok": true, "issues": [], "note": "Personal review of Mustaghanemi novel"}
+{"id": "d691327e", "ok": false, "issues": ["fragment_start"], "note": "Opens \"ارتحل والده عنه\" with no antecedent; Ibn Baz named later"}
+{"id": "bc5e8f69", "ok": true, "issues": [], "note": "How-to article on rats, coherent sections"}
+{"id": "9b1d2cd9", "ok": false, "issues": ["chrome", "other"], "note": "Site self-reference \"موقع الموسوعة\"; disjointed sections, headings stripped"}
+{"id": "fdba05a9", "ok": true, "issues": [], "note": "Menopause health article"}
+{"id": "31f346cf", "ok": true, "issues": [], "note": "Historical novel dialogue excerpt"}
+{"id": "c576e865", "ok": true, "issues": [], "note": "Egyptian short story excerpt"}
+{"id": "71950e1c", "ok": true, "issues": [], "note": "Diet/protein article intro"}
+{"id": "f6963fdf", "ok": true, "issues": [], "note": "Manfaluti-style literary prose"}
+{"id": "b3e09798", "ok": true, "issues": [], "note": "Literary excerpt, abrupt but acceptable opening"}
+{"id": "126e59f8", "ok": true, "issues": [], "note": "Expository article on national unity"}
+{"id": "deac0308", "ok": true, "issues": [], "note": "Mamluk historical novel excerpt"}
+{"id": "82b86973", "ok": false, "issues": ["other"], "note": "Headings stripped: \"كما يلي:-\" then subjectless \"هي في الأصل\""}
+{"id": "a6d59f87", "ok": true, "issues": [], "note": "Historical novel dialogue"}
+{"id": "daf0458f", "ok": true, "issues": [], "note": "Dates for infants article"}
+{"id": "321357b7", "ok": true, "issues": [], "note": "Online horror story excerpt"}
+{"id": "4021e0c8", "ok": true, "issues": [], "note": "Lodestone/magnetism article"}
+{"id": "423f7293", "ok": true, "issues": [], "note": "Emotional personal review of Barghouti book"}
+{"id": "ca6a6194", "ok": true, "issues": [], "note": "Literary short story excerpt"}
+{"id": "df6cc419", "ok": false, "issues": ["fragment_end", "translated_foreign"], "note": "Yanny/Laurel ref with removed context; ends \"لدينا الصور المتحركة..\" dangling"}
+{"id": "08a49431", "ok": true, "issues": [], "note": "Personal review of Mahfouz novel"}
+{"id": "f7d89371", "ok": true, "issues": [], "note": "Syria country profile article"}
+{"id": "91d588e7", "ok": true, "issues": [], "note": "Freedom of conscience article; minor missing word"}
+{"id": "bbb43321", "ok": false, "issues": ["glued_words"], "note": "Several glued words: \"مستمرعن\", \"صورالماضي\", \"والحاضرآخذه\""}
+{"id": "d6de5cba", "ok": false, "issues": ["quotations"], "note": "Brief praise then mostly Alchemist quotations strung together"}
+{"id": "251958af", "ok": true, "issues": [], "note": "Opinion article on Egypt's regional role"}
+{"id": "a913bb50", "ok": true, "issues": [], "note": "Thoughtful personal novel review"}
+{"id": "766a9436", "ok": false, "issues": ["spam_seo", "translated_foreign"], "note": "Baby-name SEO page about Spanish surname \"Pana\", promo close"}
+{"id": "cba160d7", "ok": true, "issues": [], "note": "AIDS info article"}
+{"id": "bd0e35ec", "ok": true, "issues": [], "note": "HR management article"}
+{"id": "448ead00", "ok": true, "issues": [], "note": "Rhymed folk tale opening"}
+{"id": "710fce10", "ok": true, "issues": [], "note": "Halabja governorate article; couple of glued words, minor"}
+{"id": "5d8ae2ed", "ok": true, "issues": [], "note": "Graffiti article"}
+{"id": "a9a0f87e", "ok": true, "issues": [], "note": "Online romance novel excerpt"}
+{"id": "57d3eacf", "ok": true, "issues": [], "note": "Religious expository article on purpose of creation"}
+{"id": "33f04ec4", "ok": true, "issues": [], "note": "Zaydan historical novel excerpt"}
+{"id": "90997f0c", "ok": false, "issues": ["fragment_start"], "note": "Opens mid-list of serotonin functions, intro removed"}
+{"id": "32a26582", "ok": true, "issues": ["dialect"], "note": "Negative personal review, some Egyptian colloquial"}
+{"id": "af45b069", "ok": true, "issues": [], "note": "Structured personal review of Awlad Haretna"}
+{"id": "b8d3fb43", "ok": true, "issues": [], "note": "Short story excerpt about cramped housing"}
+{"id": "4e11e8c6", "ok": true, "issues": [], "note": "Zaydan historical novel dialogue"}
+{"id": "8d44187c", "ok": true, "issues": [], "note": "Early-modern allegorical literary prose"}
+{"id": "e35b3bf3", "ok": true, "issues": [], "note": "Mathematics definition article"}
+{"id": "ae7276dd", "ok": true, "issues": [], "note": "Personal review of Radwa Ashour novel"}
+{"id": "11c3348c", "ok": true, "issues": [], "note": "CV article"}
+{"id": "16849693", "ok": true, "issues": [], "note": "Pregnancy test article"}
+{"id": "4ac23095", "ok": false, "issues": ["quotations", "dialect"], "note": "Largely quoted passages from Mostafa Mahmoud book, little own opinion"}
+{"id": "bf2346da", "ok": true, "issues": [], "note": "Bariq governorate article"}
+{"id": "5b62490e", "ok": true, "issues": [], "note": "Emotional personal novel review"}
+{"id": "ad8d106a", "ok": false, "issues": ["translated_foreign"], "note": "Arabic summary of an Al Jazeera English article"}
+{"id": "2bdcb1dd", "ok": false, "issues": ["machine_translated"], "note": "Libya profile with translation errors (\"الساحل الساحلي\", wrong seasons)"}
+{"id": "ab95fb68", "ok": true, "issues": [], "note": "Rafi'i-style literary prose"}
+{"id": "dd364f6b", "ok": false, "issues": ["wrong_genre"], "note": "Historical-summary preface of a novel, not fiction prose"}
+{"id": "f488e436", "ok": true, "issues": [], "note": "Precipitation article"}
+{"id": "8fb2cdee", "ok": true, "issues": [], "note": "Opinionated political book review"}
+{"id": "b1ae2dc3", "ok": false, "issues": ["fragment_end"], "note": "Ends on \"وفيما يأتي بيان هذين النوعين\" list intro"}
+{"id": "82bd261e", "ok": false, "issues": ["compilation", "wrong_genre"], "note": "Set of generic school-essay intro templates, no actual topic"}
+{"id": "d8f51d3d", "ok": true, "issues": [], "note": "Testosterone health article"}
+{"id": "d75a2832", "ok": true, "issues": [], "note": "Analytical news article on Iran nuclear report"}
+{"id": "179f1754", "ok": true, "issues": [], "note": "Personal review of Ali al-Wardi book"}
+{"id": "2f814bb3", "ok": true, "issues": [], "note": "Ahmed Zewail biography article"}
+{"id": "3abd1d6c", "ok": true, "issues": [], "note": "Personal review of self-help book"}
+{"id": "a4a3aa52", "ok": true, "issues": [], "note": "Enthusiastic review of Azazeel, many typos"}
+{"id": "c592df70", "ok": false, "issues": ["other"], "note": "Inline editorial corrections in quotes: ملقيّ\"ملقى\", مُمسكة\"تمسك\""}
+{"id": "28569d50", "ok": true, "issues": [], "note": "Literary migrant-boat story excerpt"}
+{"id": "e57a8982", "ok": true, "issues": ["dialect"], "note": "Personal novel review, Egyptian colloquial mix"}
+{"id": "845dd883", "ok": false, "issues": ["translated_foreign"], "note": "Healthline-style translation; calque \"اخصائية قانونيّة في النظم الغذائية\""}
+{"id": "9aa9c8c6", "ok": false, "issues": ["chrome", "glued_words"], "note": "Subheading glued into paragraph text"}
+{"id": "3636c24f", "ok": true, "issues": [], "note": "Belly-fat tips article"}
+{"id": "d4f5d5ec", "ok": false, "issues": ["wrong_genre"], "note": "Journalistic essay with translated letter, not fiction"}
+{"id": "320d1ddb", "ok": false, "issues": ["wrong_genre", "quotations"], "note": "Plot summary with quoted lines, almost no reviewer opinion"}
+{"id": "b2d9fbe1", "ok": false, "issues": ["compilation"], "note": "\"Bouquet of poems\" page: poet bios with poems removed plus unrelated paragraph"}
+{"id": "cfdf38a6", "ok": true, "issues": [], "note": "Short story about a supernova; one duplicated fragment"}
+{"id": "83990889", "ok": true, "issues": [], "note": "Tech news blog on LG foldables"}
+{"id": "48e24069", "ok": true, "issues": [], "note": "Moroccan-style literary prose excerpt"}
+{"id": "fc24908e", "ok": false, "issues": ["other"], "note": "Headings stripped; subjectless \"هو الشخص...\" / \"هي الخطب...\" sentences"}
+{"id": "a0f6c899", "ok": false, "issues": ["fragment_end"], "note": "Ends on colon introducing removed speech"}
+{"id": "cc3cb0c3", "ok": false, "issues": ["fragment_end"], "note": "Ends \"أو كما يقول:\" with verse removed"}
+{"id": "57878c16", "ok": true, "issues": [], "note": "Gotthard tunnel article"}
+{"id": "02972df8", "ok": true, "issues": [], "note": "Analytical personal review of a Gulf novel"}
+{"id": "ff4e51fe", "ok": true, "issues": [], "note": "Angry personal review; one quote omitted after colon"}
+{"id": "c23a7ab9", "ok": false, "issues": ["fragment_start"], "note": "Opens \"كل أولئك رأيتهم\" referring to removed preceding text"}
+{"id": "b54c104c", "ok": true, "issues": [], "note": "Pre-Islamic Arab history article"}
+{"id": "4e51c94e", "ok": true, "issues": [], "note": "Personal review of Mostafa Mahmoud book"}
+{"id": "bf78addd", "ok": true, "issues": [], "note": "Online romance/intrigue novel excerpt"}
+{"id": "57d2df4d", "ok": true, "issues": [], "note": "Abu Madi biography article"}
+{"id": "f1e7aec7", "ok": true, "issues": [], "note": "Article on Russian vaccine and Trump"}
+{"id": "ba4922bc", "ok": false, "issues": ["fragment_start", "other"], "note": "Bare bullet list of eggplant benefits, intro/heading removed"}
+{"id": "3f79abc7", "ok": false, "issues": ["other"], "note": "Heading removed leaves fragment \"الناتج عن التصحّر...\" mid-text"}
+{"id": "21c2e316", "ok": true, "issues": [], "note": "Personal review of Forty Rules of Love"}
+{"id": "c5122d7e", "ok": true, "issues": [], "note": "School administration problems article"}
+{"id": "5e815a0b", "ok": true, "issues": [], "note": "Personal review of The Prince"}
+{"id": "1767e2ca", "ok": true, "issues": [], "note": "Satirical literary essay prose"}
+{"id": "fddcd5f3", "ok": false, "issues": ["fragment_end"], "note": "Announces numbered list (\"أسرد الآتي\") then stops after point one"}
+{"id": "7959e837", "ok": true, "issues": [], "note": "Urinary system anatomy article"}
+{"id": "671acc1a", "ok": false, "issues": ["translated_foreign"], "note": "Bolivia election piece reads translated from Spanish-language left press"}
+{"id": "ea9a6f89", "ok": true, "issues": [], "note": "Detailed personal review, signed by reviewer with date"}
+{"id": "34e8cee5", "ok": true, "issues": [], "note": "Balanced personal review of Arabic horror novel"}
+{"id": "cd14ce95", "ok": false, "issues": ["chrome", "glued_words"], "note": "Opens with subheading glued into first sentence"}
+{"id": "27599828", "ok": false, "issues": ["fragment_start"], "note": "Opens with dialogue reply to removed line; stray \"))\" at end"}
+{"id": "80d45212", "ok": true, "issues": [], "note": "Future-tech blog based on Physics of the Future"}
+{"id": "a3557df9", "ok": true, "issues": [], "note": "Zaydan historical novel dialogue"}
+{"id": "ad806e08", "ok": false, "issues": ["chrome"], "note": "Footnote marker \"(1)\" in text; otherwise good satirical story"}
+{"id": "84707594", "ok": false, "issues": ["other"], "note": "Headings stripped; subjectless \"هو عبارة عن موقع أثري\" paragraph"}
+{"id": "021af2b9", "ok": true, "issues": [], "note": "Personal review of Yusuf Idris novella"}
+{"id": "5483b732", "ok": true, "issues": [], "note": "Reflective personal review of prison novel"}
+{"id": "ce51e26c", "ok": true, "issues": [], "note": "Personal review of Mawlana"}
+{"id": "fa7eeeed", "ok": true, "issues": [], "note": "Emotional review of Tantoureya; two short quotes"}
+{"id": "1e63cbde", "ok": false, "issues": ["encoding"], "note": "Hashtag symbol lost: \"تُسبَق بعلامة ()\""}
+{"id": "0f60ceab", "ok": false, "issues": ["quotations"], "note": "One line then almost entirely quoted Nizar Qabbani poem"}
+{"id": "c6dd642f", "ok": true, "issues": [], "note": "Rafi'i literary prose excerpt"}
+{"id": "8c597e32", "ok": true, "issues": [], "note": "Arabic coffee customs article"}
+{"id": "1275a042", "ok": true, "issues": [], "note": "Review opening with quotes, then own appreciation"}
+{"id": "4ca986e9", "ok": true, "issues": [], "note": "Personal review of Saq al-Bambu"}
+{"id": "37b14f17", "ok": true, "issues": [], "note": "Literary-critical review of Qusaibi novel"}
+{"id": "b81524c7", "ok": true, "issues": [], "note": "Personal review of Sonallah Ibrahim novel"}
+{"id": "d94a96f9", "ok": false, "issues": ["chrome"], "note": "Photo caption glued into paragraph (\"وزير الدفاع القطري في اجتماع...\")"}
+{"id": "8fc35c71", "ok": true, "issues": [], "note": "Environmental education article"}
+{"id": "093b021c", "ok": true, "issues": [], "note": "Online short story excerpt"}
+{"id": "5c3d7304", "ok": true, "issues": ["dialect"], "note": "Personal review with Egyptian colloquial touches"}
+{"id": "633cddf5", "ok": true, "issues": [], "note": "Messy but genuine review of Chicago"}
+{"id": "84fd5447", "ok": false, "issues": ["other"], "note": "App names/headings stripped: \"هذا التطبيق\" with no referent"}
+{"id": "2adb5423", "ok": true, "issues": [], "note": "Bullet-style personal review, colloquial touches"}
+{"id": "725d088e", "ok": true, "issues": [], "note": "Ahmed Shawqi biography article"}
+{"id": "9e902b95", "ok": true, "issues": [], "note": "Short sentimental story"}
+{"id": "ac708264", "ok": true, "issues": [], "note": "Earth rotation article"}
+{"id": "5128e8c6", "ok": true, "issues": [], "note": "Gibran-style literary prose"}
+{"id": "5f9baf6a", "ok": true, "issues": [], "note": "Qatar islands travel article"}
+{"id": "c3395789", "ok": true, "issues": [], "note": "Earthworm article"}
+{"id": "3cd0bc62", "ok": true, "issues": ["dialect"], "note": "Egyptian-dialect personal review, lively"}
+{"id": "31fb7e40", "ok": true, "issues": [], "note": "History of energy article; factual slips"}
+{"id": "a8c56636", "ok": false, "issues": ["translated_foreign"], "note": "Labelled summary/adaptation of a Victor Hugo poem"}
+{"id": "26cadcd6", "ok": true, "issues": [], "note": "Personal review of Elmessiri book"}
+{"id": "47c8424c", "ok": true, "issues": [], "note": "Personal review of Rihani memoirs"}
+{"id": "334a3333", "ok": false, "issues": ["fragment_start"], "note": "Opens \"عند إجراء هذه العملية\" with no antecedent; headings stripped"}
+{"id": "d035c73c", "ok": true, "issues": [], "note": "Plants article"}
+{"id": "5662b367", "ok": false, "issues": ["fragment_end"], "note": "Refers to missing chart; ends on unanswered \"ماذا لو رفعنا...؟\""}
+{"id": "0cb70acb", "ok": true, "issues": [], "note": "Time-travel dream story excerpt"}
+{"id": "da03b056", "ok": false, "issues": ["other"], "note": "Headings stripped; subjectless \"هي العوامل التي...\" paragraphs"}
+{"id": "52839bbb", "ok": true, "issues": [], "note": "Personal review of Rafi'i collection"}
+{"id": "83c7d888", "ok": true, "issues": [], "note": "Five senses article"}
+{"id": "a35e1b9b", "ok": true, "issues": [], "note": "Personal review of philosophical book"}
+{"id": "20f64fa3", "ok": true, "issues": [], "note": "Philosophical thinking article"}
+{"id": "35eb2da5", "ok": true, "issues": [], "note": "Critical personal review with specifics"}
+{"id": "e291bc96", "ok": true, "issues": [], "note": "Zaydan historical novel excerpt"}
+{"id": "95db4d33", "ok": false, "issues": ["chrome", "fragment_end"], "note": "Photo captions in text; ends on subheading question"}
+{"id": "36623a35", "ok": true, "issues": [], "note": "Personal critical review"}
+{"id": "e2af9fd0", "ok": true, "issues": ["dialect"], "note": "Angry Egyptian-dialect review of Zaidan novel"}
+{"id": "cc813227", "ok": true, "issues": ["dialect"], "note": "Egyptian-dialect personal review"}
+{"id": "00d7d320", "ok": true, "issues": [], "note": "Iraqi village novel excerpt"}
+{"id": "a5542500", "ok": false, "issues": ["translated_foreign"], "note": "Translation of NYT Trump tax report; casinos rendered \"ملاهي ليلية\""}
+{"id": "6b44eff3", "ok": false, "issues": ["translated_foreign", "other"], "note": "US-centric climate text, translated feel; sections out of order"}
+{"id": "ff7106db", "ok": false, "issues": ["other"], "note": "Headings stripped; \"وهو عبارة عن...\" / \"هو أي تغير\" lack referents"}
+{"id": "d619fcc7", "ok": true, "issues": [], "note": "Personal review of Sanousi novel"}
+{"id": "68f5bff2", "ok": true, "issues": [], "note": "Zaydan historical novel dialogue"}
+{"id": "1aac4cfe", "ok": true, "issues": [], "note": "Syrian travel/war narrative excerpt"}
+{"id": "10b76b89", "ok": false, "issues": ["fragment_end"], "note": "Ends \"ثم واصل:\" before removed speech"}
+{"id": "5b2ef140", "ok": false, "issues": ["other"], "note": "References a missing recipe (\"نتائج الوصفة\"); sections stripped"}
+{"id": "9c54e40f", "ok": true, "issues": [], "note": "Career success advice article"}
+{"id": "b92b0ef1", "ok": true, "issues": [], "note": "Lyrical literary prose fragment"}
+{"id": "2a30ab93", "ok": false, "issues": ["fragment_end"], "note": "Ends promising phonograph section \"سنتحدث عنه هنا\" that is missing"}
+{"id": "c31b398a", "ok": true, "issues": ["dialect"], "note": "Egyptian-dialect critical review"}
+{"id": "3375e7a4", "ok": true, "issues": [], "note": "Personal review of Saadany memoirs"}
+{"id": "c7fcf452", "ok": true, "issues": [], "note": "Critical personal review"}
+{"id": "552bc54e", "ok": false, "issues": ["fragment_start"], "note": "Opens with dialogue reply to removed line (\"– بل قد أجد...\")"}
+{"id": "3a36f95f", "ok": true, "issues": [], "note": "Online story opening with author disclaimer line"}
+{"id": "6f0d1cbd", "ok": true, "issues": [], "note": "First-person literary narrative excerpt"}
+{"id": "8aa91700", "ok": true, "issues": [], "note": "Literary short story excerpt"}
+{"id": "b39a7568", "ok": false, "issues": ["encoding"], "note": "Many words missing letters: \"الكاب\", \"اسلو\", \"غاز القصيبي\", \"علم ال\""}
+{"id": "170c4c81", "ok": true, "issues": [], "note": "Abstract art article"}
+{"id": "04df5d68", "ok": false, "issues": ["quotations"], "note": "Mostly starred quotations from Kundera novel, little own review"}
+{"id": "4e3ca528", "ok": false, "issues": ["wrong_genre"], "note": "Journalistic essay on French virtue prize, not fiction"}
+{"id": "822985ec", "ok": true, "issues": [], "note": "Literary short story opening, mildly sensual"}
+{"id": "bc8c6d22", "ok": true, "issues": [], "note": "Harmal hair-care article"}
+{"id": "4139bdc2", "ok": true, "issues": [], "note": "Lebanese literary memoir prose"}
+{"id": "e6217b3d", "ok": false, "issues": ["translated_foreign"], "note": "US-perspective analysis (\"دافعو الضرائب الأمريكية\") translated into Arabic"}
+{"id": "3a18a5fd", "ok": true, "issues": [], "note": "Bears article"}
+{"id": "fa38a367", "ok": true, "issues": [], "note": "Personal review of Granada trilogy"}
+{"id": "720949b3", "ok": true, "issues": [], "note": "Personal review of Kafka on the Shore; one glued word"}
+{"id": "585adabd", "ok": true, "issues": [], "note": "Friendship and behaviour article"}
+{"id": "d397ebbe", "ok": true, "issues": [], "note": "Palestinian childhood story excerpt"}
+{"id": "75799710", "ok": true, "issues": [], "note": "Satirical literary memoir prose about MacArthur"}
+{"id": "4d6b53d9", "ok": true, "issues": [], "note": "Personal review of Granada trilogy"}
+{"id": "9d32dff3", "ok": true, "issues": [], "note": "Early-modern novel dialogue excerpt"}
+{"id": "dda55e9f", "ok": true, "issues": [], "note": "Article about an Egyptian comedy film"}
+{"id": "1ce5e1aa", "ok": true, "issues": [], "note": "Early-modern novel excerpt"}
+{"id": "98a31438", "ok": true, "issues": [], "note": "Morning sickness tips article"}
+{"id": "3a0a19d1", "ok": true, "issues": [], "note": "Iraqi memoir-style story; name elided by author"}
+{"id": "2de22a95", "ok": true, "issues": [], "note": "Importance of education article"}
+{"id": "9ea018ae", "ok": true, "issues": ["dialect"], "note": "Egyptian-dialect review with specific critique"}
+{"id": "56fbcc09", "ok": false, "issues": ["quotations"], "note": "Short opinion then mostly quoted novel passages"}
+{"id": "e09475ac", "ok": false, "issues": ["compilation"], "note": "Several separate flash pieces glued, including a title line \"كم هم لطفاء\""}
+{"id": "99cc5b20", "ok": true, "issues": [], "note": "Personal review of Iraqi diaspora novel"}

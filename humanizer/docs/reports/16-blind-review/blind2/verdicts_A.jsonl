@@ -1,0 +1,120 @@
+{"id": "a8ef712c", "ok": true, "issues": [], "note": "Clean Algerian football federation news report."}
+{"id": "081ae204", "ok": true, "issues": [], "note": "Saudi corporate/market news, coherent."}
+{"id": "6c039931", "ok": true, "issues": [], "note": "Gaza funeral news report, clean."}
+{"id": "ece087cf", "ok": true, "issues": [], "note": "Saudi economy analysis, business prose."}
+{"id": "08c0bbf7", "ok": true, "issues": [], "note": "Saudi FM press conference news."}
+{"id": "0f1e4bc1", "ok": false, "issues": ["chrome", "compilation"], "note": "Second unrelated news item with headline glued at end."}
+{"id": "397addb4", "ok": false, "issues": ["translated_foreign"], "note": "Twitter feature story likely adapted from English tech press."}
+{"id": "eff73179", "ok": true, "issues": [], "note": "MoU signing news, clean."}
+{"id": "5e5b5f11", "ok": false, "issues": ["translated_foreign", "chrome"], "note": "Wire-translated health study; subheading 'تفاصيل الدراسة' glued in."}
+{"id": "d3f5e3d6", "ok": true, "issues": [], "note": "Football news, minor typos."}
+{"id": "58d66b69", "ok": false, "issues": ["translated_foreign"], "note": "NASA shuttle wire story, foreign setting, translated wire style."}
+{"id": "95fde565", "ok": true, "issues": [], "note": "Dubai retail partnership press release."}
+{"id": "d785c11f", "ok": false, "issues": ["translated_foreign"], "note": "Foreign medical story from BBC/wire, translated; typo 'العميلة'."}
+{"id": "d5681283", "ok": false, "issues": ["chrome"], "note": "Subheading 'حلول قصيرة الأمد' glued into body."}
+{"id": "1bb6e2a4", "ok": true, "issues": [], "note": "Saudi contractors forum business news."}
+{"id": "c1ec46a6", "ok": true, "issues": [], "note": "Egyptian export council business news."}
+{"id": "963b4ff6", "ok": true, "issues": [], "note": "ADNOC Distribution press release."}
+{"id": "3cb7ec14", "ok": true, "issues": [], "note": "Dubai sukuk banking news."}
+{"id": "cd7cccfc", "ok": true, "issues": [], "note": "Abu Dhabi medical conference news."}
+{"id": "da0a6960", "ok": true, "issues": [], "note": "Saudi-Japan football stats news."}
+{"id": "a2d214ce", "ok": true, "issues": [], "note": "Iraq violence news report, clean."}
+{"id": "8086341a", "ok": false, "issues": ["wrong_genre"], "note": "Historical essay on King Fahd Causeway, not business prose."}
+{"id": "64d7d849", "ok": true, "issues": [], "note": "Saudi Electricity solar news; minor missing word."}
+{"id": "fcad7ec7", "ok": false, "issues": ["chrome"], "note": "Subheading 'عملية بسيطة' glued into health feature."}
+{"id": "ed72e2ea", "ok": true, "issues": [], "note": "Saudi sukuk issuance business report."}
+{"id": "534699cf", "ok": true, "issues": [], "note": "Abu Dhabi DED workshop announcement; spacing sloppy."}
+{"id": "4b9d21c4", "ok": true, "issues": [], "note": "OLX Egypt real estate report; one stray Latin letter."}
+{"id": "b58dc0f3", "ok": true, "issues": [], "note": "Mosul displacement news."}
+{"id": "5111a1d7", "ok": true, "issues": [], "note": "Qatar Financial Centre press release."}
+{"id": "020bbf60", "ok": false, "issues": ["wrong_genre"], "note": "Personal humorous column/memoir, not a news report."}
+{"id": "ac71a985", "ok": true, "issues": [], "note": "Profile news of Palestinian scientist, coherent."}
+{"id": "5c2c4bae", "ok": false, "issues": ["chrome", "fragment_end"], "note": "Profile feature ending on a dangling subheading."}
+{"id": "1168dc0b", "ok": true, "issues": [], "note": "Egyptian export strategy business news."}
+{"id": "d277a260", "ok": false, "issues": ["chrome"], "note": "Headline and date glued at start of press release."}
+{"id": "604acfaa", "ok": true, "issues": [], "note": "Sudanese consulate statement crime news."}
+{"id": "4dc349f1", "ok": true, "issues": [], "note": "Saudi oil minister climate speech, energy-policy news."}
+{"id": "d1c06f23", "ok": false, "issues": ["chrome"], "note": "Photo caption with AP credit glued at start."}
+{"id": "2553e3c0", "ok": true, "issues": [], "note": "Banque Misr syndicated loans business news."}
+{"id": "ac6722d1", "ok": true, "issues": [], "note": "Emirates NBD Egypt financing news."}
+{"id": "37c53908", "ok": true, "issues": [], "note": "Saudi stadium smoking ban news."}
+{"id": "1266c0d3", "ok": false, "issues": ["translated_foreign"], "note": "Wire story on Chinese football transfers, foreign setting, translated."}
+{"id": "17426ef1", "ok": true, "issues": [], "note": "Saudi bank stocks market report."}
+{"id": "06a7cfe6", "ok": true, "issues": [], "note": "Dubai Aerospace bond news, Gulf setting."}
+{"id": "2720a235", "ok": true, "issues": [], "note": "Saudi stock market daily report."}
+{"id": "411a01cf", "ok": false, "issues": ["translated_foreign"], "note": "Ferguson/Klopp wire story with translated English quotes."}
+{"id": "87127c2e", "ok": true, "issues": [], "note": "UAE art exhibition at Expo Zaragoza news."}
+{"id": "39b6998b", "ok": true, "issues": [], "note": "Al Ain chess club board news."}
+{"id": "db56d9f3", "ok": false, "issues": ["translated_foreign"], "note": "Reuters-style China rate cut story, translated wire."}
+{"id": "3237fb7e", "ok": true, "issues": [], "note": "Jubail business council German delegation news."}
+{"id": "a36c232a", "ok": true, "issues": [], "note": "Egyptian auto exec interview business news."}
+{"id": "70886480", "ok": true, "issues": [], "note": "Mosul Nuri mosque battle news."}
+{"id": "bc64e99f", "ok": true, "issues": [], "note": "West Bank economy news citing Israeli report."}
+{"id": "290f3dec", "ok": true, "issues": [], "note": "Al Rajhi bank service press release."}
+{"id": "6f3f0aa1", "ok": true, "issues": [], "note": "Saudi energy minister OPEC news."}
+{"id": "26e29d15", "ok": false, "issues": ["chrome"], "note": "Photo caption 'محمد عبد الله' glued mid-text."}
+{"id": "b79c39f2", "ok": false, "issues": ["translated_foreign"], "note": "Samsung camera fault story, foreign tech news likely translated."}
+{"id": "7ee8ec32", "ok": true, "issues": [], "note": "Dubai ruler receives Australian PM, news."}
+{"id": "749e99c4", "ok": true, "issues": [], "note": "Abu Dhabi Ramadan restaurants news."}
+{"id": "62371db9", "ok": true, "issues": [], "note": "Riyadh consulting offices forum business news."}
+{"id": "80579d7a", "ok": true, "issues": [], "note": "Morocco Islamic banking news analysis."}
+{"id": "017a1ad7", "ok": true, "issues": [], "note": "EGOTH/Helnan hotel contract business news."}
+{"id": "71247c4b", "ok": true, "issues": [], "note": "Bahri earnings analyst note news."}
+{"id": "0696e93a", "ok": false, "issues": ["chrome"], "note": "Headline, subtitle and date glued at start of press release."}
+{"id": "b81a1e90", "ok": true, "issues": [], "note": "Gulf bourses market report."}
+{"id": "5d44c631", "ok": true, "issues": [], "note": "Arab Cotton Ginning board/earnings news."}
+{"id": "ae555319", "ok": true, "issues": [], "note": "Egyptian real-estate developer business news."}
+{"id": "a8c65325", "ok": true, "issues": [], "note": "Iraqi budget approval economic news."}
+{"id": "3bad8907", "ok": true, "issues": [], "note": "ADNOC/Cepsa contract press release with dateline."}
+{"id": "ff3ef543", "ok": true, "issues": [], "note": "Al Rajhi real-estate expo press release."}
+{"id": "e3c85ff8", "ok": true, "issues": [], "note": "Gulf markets monthly report; one missing speaker name."}
+{"id": "2abb3ca9", "ok": false, "issues": ["chrome"], "note": "'وفيما يلي تفاصيل العقد:' remnant of stripped table/list."}
+{"id": "d7d0604d", "ok": true, "issues": [], "note": "ADNOC Distribution press release, dateline ok."}
+{"id": "c6c4fce8", "ok": true, "issues": [], "note": "PDO/UNEP MoU press release."}
+{"id": "18d343b8", "ok": false, "issues": ["fragment_start", "chrome"], "note": "Opens with stray headline word 'خطط' glued to first sentence."}
+{"id": "e92d53bd", "ok": true, "issues": [], "note": "Dubai service excellence awards news."}
+{"id": "661f6aa8", "ok": true, "issues": [], "note": "Bahrain poultry farmers dispute business news."}
+{"id": "a1dc4426", "ok": false, "issues": ["chrome", "encoding", "fragment_start"], "note": "Truncated first letter, headlines and dangling 'أبرز النتائج:'."}
+{"id": "c10e9550", "ok": true, "issues": [], "note": "Acro Egypt AGM/earnings news."}
+{"id": "df5bdc8e", "ok": true, "issues": [], "note": "Khalifa education award news."}
+{"id": "341fa954", "ok": true, "issues": [], "note": "Chamber lecture on inventors, Saudi business news."}
+{"id": "60147837", "ok": true, "issues": [], "note": "Sharjah playwriting contest announcement news."}
+{"id": "536f9163", "ok": true, "issues": [], "note": "Emaar hospitality new hotels news."}
+{"id": "6504fede", "ok": true, "issues": [], "note": "ADX disclosure rate business news."}
+{"id": "26c9bfdd", "ok": false, "issues": ["wrong_genre", "dialect"], "note": "Literary human-interest feature on vendor, not a news report."}
+{"id": "baf41cff", "ok": true, "issues": [], "note": "Sharjah club post-match statements news."}
+{"id": "d9c7747f", "ok": false, "issues": ["translated_foreign"], "note": "US flu vaccine study via Montreal Gazette, translated."}
+{"id": "4eb36396", "ok": true, "issues": [], "note": "Saudi/Moroccan post cooperation news."}
+{"id": "ee1e6171", "ok": true, "issues": [], "note": "Egyptian insurance forum news; one typo."}
+{"id": "438c1342", "ok": false, "issues": ["wrong_genre"], "note": "Cultural opinion column on poetry festivals, not news report."}
+{"id": "6ae885f1", "ok": false, "issues": ["wrong_genre"], "note": "Personal opinion column on Gulf Cup exits."}
+{"id": "d2e12e1f", "ok": false, "issues": ["translated_foreign", "chrome", "wrong_genre"], "note": "Health listicle from foreign site, numbered headings glued; not news."}
+{"id": "1be1ce44", "ok": false, "issues": ["translated_foreign"], "note": "Zuckerberg/Facebook wire story, translated quotes."}
+{"id": "ed5edfd9", "ok": true, "issues": [], "note": "Saudi gold market business news."}
+{"id": "36c0326a", "ok": true, "issues": [], "note": "Dubai market daily report; figure typo."}
+{"id": "f338ba3e", "ok": false, "issues": ["fragment_start"], "note": "Opens with dangling 'الموضوع' referring to removed context."}
+{"id": "bc6e8a64", "ok": true, "issues": [], "note": "Dubai luxury goods expo news."}
+{"id": "0ed81855", "ok": true, "issues": [], "note": "Al Rajhi cash deposit device press release."}
+{"id": "b2edcad3", "ok": true, "issues": [], "note": "FAB investment outlook report news."}
+{"id": "18d46a29", "ok": false, "issues": ["chrome"], "note": "Section label and headline glued at start."}
+{"id": "232f1deb", "ok": true, "issues": [], "note": "Egyptian insurance federation business news."}
+{"id": "53d3d5f7", "ok": true, "issues": [], "note": "US Syria strategy news, regional relevance."}
+{"id": "d4aaf9a1", "ok": true, "issues": [], "note": "Saudi training symposium business news."}
+{"id": "5380ba05", "ok": true, "issues": [], "note": "UAE official receptions news."}
+{"id": "aeb44870", "ok": true, "issues": [], "note": "Egyptian shipping firm COVID business news."}
+{"id": "9e43f295", "ok": true, "issues": [], "note": "Egyptian rail land housing project news."}
+{"id": "29201f3e", "ok": false, "issues": ["translated_foreign"], "note": "England World Cup wire preview, foreign setting translated."}
+{"id": "3e142d7f", "ok": true, "issues": [], "note": "Saudi CMA rule amendments news."}
+{"id": "daaafa69", "ok": false, "issues": ["translated_foreign"], "note": "Cleveland Clinic study coverage, translated foreign press material."}
+{"id": "c243a28b", "ok": true, "issues": [], "note": "Saudi ports statistics news."}
+{"id": "6b7e08af", "ok": false, "issues": ["translated_foreign"], "note": "Canadian walking/dementia study, Reuters Health style translation."}
+{"id": "305605ca", "ok": false, "issues": ["wrong_genre"], "note": "Listicle of Saudi government apps, blog-style not news."}
+{"id": "94618d97", "ok": false, "issues": ["translated_foreign"], "note": "Google Glass item sourced from The Verge, translated tech news."}
+{"id": "51b3d8c5", "ok": true, "issues": [], "note": "Egyptian sports ad-rights business news."}
+{"id": "da088b7a", "ok": false, "issues": ["fragment_start"], "note": "Opens mid-sentence 'سيعقد بموعده المقرر' with stray line break."}
+{"id": "9b56afae", "ok": false, "issues": ["translated_foreign"], "note": "Swedish depression study, Reuters Health translation."}
+{"id": "8c121b13", "ok": true, "issues": [], "note": "Gulf markets daily report."}
+{"id": "52a626ff", "ok": true, "issues": [], "note": "Al Wahda match preview sports news."}
+{"id": "a09ac033", "ok": false, "issues": ["translated_foreign"], "note": "British pajama-washing study, translated foreign soft news."}
+{"id": "59b15061", "ok": true, "issues": [], "note": "Eastern Province HR forum business news."}
+{"id": "d92ac6c4", "ok": true, "issues": [], "note": "Al Rajhi CEO budget comments business news."}

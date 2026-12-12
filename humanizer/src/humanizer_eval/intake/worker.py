@@ -37,7 +37,7 @@ from humanizer_eval.evaluation.pipeline import (
     apply_crown,
     evaluate_submission,
 )
-from humanizer_eval.evaluation.runners import ReplayRunner, Runner, Submission
+from humanizer_eval.evaluation.runners import PrefilledRunner, ReplayRunner, Runner, Submission
 from humanizer_eval.intake.queue import Row, SubmissionQueue
 from humanizer_eval.runner.bundle import MAX_BUNDLE_BYTES
 from humanizer_eval.scoring.crown import KingState
@@ -69,6 +69,12 @@ PRIVATE_GRACE_S = 15 * 60.0
 KING_RETRY_MAX_S = 2 * 3600.0
 OWNER_HOTKEY = "owner-baseline"
 BASELINE_ID = "baseline-identity"
+
+
+def _readable_by(hub: Any) -> str:
+    """How a repo must be for the pod to get it, in the miner's words."""
+    acct = getattr(hub, "read_account", None)
+    return f"public or shared with {acct}" if acct and getattr(hub, "read_token", None) else "public"
 
 
 @dataclass
@@ -212,7 +218,8 @@ class QueueWorker:
         # and one per scoring of H (a mid-period detector rescore): earlier decisions keep the run they used
         run_id = f"{sid}-kingrun-{fp}-{ctx.h_id}" if fp else f"{sid}-kingrun-{ctx.h_id}"
         sub = Submission(run_id, hk, bundle_url=row.bundle_url, bundle_sha256=row.bundle_sha256,
-                         name=row.name or "", reg_block=row.reg_block)  # fmt: skip
+                         bundle_bytes=row.bundle_bytes, name=row.name or "",
+                         reg_block=row.reg_block)  # fmt: skip
         # evaluated in this very period (or rescored): same seed, same outputs, no pod
         saved = store.load_run(run_id) or store.load_run(f"{sid}-kingrun") or store.load_run(sid)
         if saved is None:  # his owner run of this period under an earlier fingerprint: rescored, no pod
@@ -240,6 +247,14 @@ class QueueWorker:
         tries.write_text(str(n + 1))
         self._king_pod_tried[ctx.period_id] = True  # a paid attempt: its failure counts (_king)
         runner = ReplayRunner(saved.outputs) if saved is not None else env.runner_for(sub)
+        if saved is None:  # a rebuilt period that inherited items: the king's outputs on them are kept
+            from humanizer_eval.period.inherit import load_king_outputs
+
+            pre = load_king_outputs(ctx.dir, env.key, sid)
+            if pre:
+                log.info("king %s: %d outputs inherited on %s; the pod runs the rest", sid, len(pre),
+                         ctx.period_id)  # fmt: skip
+                runner = PrefilledRunner(pre, runner)
         try:
             r = evaluate_submission(sub, ctx, runner=runner, **common)
         except EvaluationPaused as e:
@@ -368,14 +383,19 @@ class QueueWorker:
 
     # --- one step ------------------------------------------------------------------------------------
     def _read_bundle(self, row: Row, store: SubmissionStore) -> dict[str, Any] | None:
-        """The bundle at the pinned commit, read when the evaluation starts. The repo may be private while
-        the miner pays (minutes); it must be public by now, else the submission is refused at once: nothing
-        is charged and the registration counts as used (private repos are not encouraged)."""
-        from humanizer_eval.intake.hf import HubError, HubNotReadable
+        """The bundle at the pinned commit, read when the evaluation starts. The repo must be public by now,
+        or private (gated) and shared with our read account (``HubClient.read_account``), else the
+        submission is refused after a short grace: nothing is charged and the registration counts as used."""
+        from humanizer_eval.intake.hf import HOTKEYS_PATH, HubError, HubNotReadable
 
+        hub = self.env.hub
+        bound: set[str] | None = None  # a private (gated) repo: the hotkeys it lets submit it
         try:
-            info = self.env.hub.bundle_info(row.hf_repo, row.hf_revision)
-            public = not info.private and not info.gated
+            info = hub.bundle_info(row.hf_repo, row.hf_revision)
+            # "public" below means: the pod can get it (anyone can download it, or our account can)
+            public = (not info.private and not info.gated) or hub.can_download(row.hf_repo, row.hf_revision)
+            if public and (info.private or info.gated):
+                bound = hub.bound_hotkeys(row.hf_repo, row.hf_revision)
         except HubNotReadable:
             info, public = None, False
         except HubError as e:  # the commit itself is unusable (no bundle.tar, ambiguous ref, too big...)
@@ -398,10 +418,14 @@ class QueueWorker:
             # yet. Waits a little, not a pause, nothing charged; refused only after the grace
             self.queue.update(row.id, state="paused", retry_at=self._now() + 60.0,
                               attempts=max(0, row.attempts - 1))  # fmt: skip
-            self.queue.note(row.id, paused="the model repo is not public yet")
+            self.queue.note(row.id, paused=f"the model repo is not {_readable_by(hub)} yet")
             return {"submission_id": row.id, "state": "paused"}
         if not public:
-            return self._refuse(row, store, "the model repo was not public when the evaluation started")
+            why = f"the model repo was not {_readable_by(hub)} when the evaluation started"
+            return self._refuse(row, store, why)
+        if bound is not None and row.hotkey not in bound:
+            why = f"a private (gated) repo must list the submitting hotkey in {HOTKEYS_PATH} at the commit"
+            return self._refuse(row, store, why)
         if row.bundle_sha256 and info.sha256 != row.bundle_sha256:
             return self._refuse(row, store, "the bundle at the pinned commit differs from the one submitted")
         if not 0 < info.size <= self.env.max_bundle_bytes:
@@ -664,7 +688,8 @@ class QueueWorker:
         try:
             url = self._pod_url(row)  # a private repo without a signed link yet: a pause, nothing rented
             sub = Submission(row.id, row.hotkey, bundle_url=url, bundle_sha256=row.bundle_sha256,
-                             name=row.name or "", reg_block=row.reg_block)  # fmt: skip
+                             bundle_bytes=row.bundle_bytes, name=row.name or "",
+                             reg_block=row.reg_block)  # fmt: skip
             res = evaluate_submission(
                 sub,
                 ctx,
@@ -735,7 +760,9 @@ class QueueWorker:
             return self.env.hub.download_url(row.hf_repo, row.hf_revision, token)
         except Exception as e:
             log.warning("no download link for %s: %s", row.id, e)
-            if token is not None:  # the plain URL needs the token: the pod would fail, billed to the miner
+            # the plain URL needs a token (the miner's, or our account's for a repo shared with it): the
+            # pod would fail and the 4xx would be billed to the miner
+            if token is not None or getattr(self.env.hub, "read_token", None):
                 why = f"no signed download link yet ({type(e).__name__})"
                 raise EvaluationPaused("downloading", why) from e
             return row.bundle_url  # a public repo: the pinned resolve URL works as it is
@@ -1068,6 +1095,7 @@ class CurrentPeriod:
         self.periods_dir = Path(periods_dir)
         self.loader = loader
         self._cache: dict[str, PeriodContext] = {}
+        self._stamps: dict[str, tuple[int, int] | None] = {}
         self._loading: dict[str, threading.Lock] = {}
         self._lock = threading.Lock()
         #: period id -> (retry at, wait, error): a failed load is not repeated before that time. A load
@@ -1079,8 +1107,20 @@ class CurrentPeriod:
         p = self.periods_dir / f
         return (p.read_text().strip() or None) if p.exists() else None
 
+    def _stamp(self, pid: str) -> tuple[int, int] | None:
+        """Which build of ``pid`` is on disk: a period abandoned and rebuilt under the same id
+        (rotate_period.py --abandon-built) is never served from the context of the old build."""
+        try:
+            st = (self.periods_dir / pid / "manifest.json").stat()
+        except OSError:
+            return None
+        return st.st_ino, st.st_mtime_ns
+
     def _get(self, pid: str) -> PeriodContext:
+        stamp = self._stamp(pid)
         with self._lock:
+            if pid in self._cache and self._stamps.get(pid) != stamp:
+                del self._cache[pid]  # rebuilt: loaded again
             if pid in self._cache:
                 return self._cache[pid]
             lk = self._loading.setdefault(pid, threading.Lock())
@@ -1102,6 +1142,7 @@ class CurrentPeriod:
             with self._lock:
                 self._failed.pop(pid, None)
                 self._cache[pid] = ctx
+                self._stamps[pid] = stamp
                 keep = {pid, self._name("CURRENT"), self._name("NEXT")}
                 for k in [k for k in self._cache if k not in keep]:
                     del self._cache[k]

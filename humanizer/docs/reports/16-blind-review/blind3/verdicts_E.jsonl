@@ -1,0 +1,90 @@
+{"id": "ff2d8550", "ok": true, "issues": [], "note": "Clean native text, genre fits."}
+{"id": "bc040667", "ok": true, "issues": [], "note": "Clean native text, genre fits."}
+{"id": "a389bc7c", "ok": true, "issues": [], "note": "Clean native text, genre fits."}
+{"id": "681e9892", "ok": true, "issues": [], "note": "Clean native text, genre fits."}
+{"id": "20644ce0", "ok": false, "issues": ["wrong_genre", "fragment_start", "encoding"], "note": "News report not essay; opens mid-report ('وأوضحت' with no subject); 'بلي' truncated."}
+{"id": "e3319c3b", "ok": true, "issues": [], "note": "Egyptian opinion column; typos only."}
+{"id": "46e91534", "ok": true, "issues": [], "note": "Clean native text, genre fits."}
+{"id": "61d89dab", "ok": true, "issues": [], "note": "Clean native text, genre fits."}
+{"id": "3d0a706c", "ok": true, "issues": [], "note": "Clean native text, genre fits."}
+{"id": "2943cf8f", "ok": true, "issues": [], "note": "Polemical opinion column, fine."}
+{"id": "c1413bfb", "ok": true, "issues": [], "note": "Clean native text, genre fits."}
+{"id": "fafe1fb9", "ok": false, "issues": ["other"], "note": "List of ten components announced then headings removed; dangling colon mid-text."}
+{"id": "4054d39b", "ok": true, "issues": [], "note": "Clean native text, genre fits."}
+{"id": "988d2559", "ok": true, "issues": [], "note": "Clean native text, genre fits."}
+{"id": "a1855226", "ok": true, "issues": [], "note": "Clean native text, genre fits."}
+{"id": "4b6af610", "ok": false, "issues": ["other"], "note": "'نقاط تاريخية ثلاث:' list removed; dangling reference mid-text."}
+{"id": "da294e78", "ok": true, "issues": [], "note": "Clean native text, genre fits."}
+{"id": "82973007", "ok": false, "issues": ["compilation", "chrome"], "note": "Several unrelated abstracts stitched together, author names glued in."}
+{"id": "62c9b625", "ok": true, "issues": [], "note": "Clean native text, genre fits."}
+{"id": "5f15fc5a", "ok": true, "issues": [], "note": "Clean native text, genre fits."}
+{"id": "a7af7f76", "ok": false, "issues": ["fragment_start"], "note": "Opens with dangling 'الفرضيات الصفرية الآتية:' list removed."}
+{"id": "e4e72a01", "ok": true, "issues": [], "note": "Scholarly column referencing earlier installment; fine."}
+{"id": "849e6c31", "ok": true, "issues": [], "note": "Clean native text, genre fits."}
+{"id": "588eaf6c", "ok": false, "issues": ["chrome"], "note": "Empty footnote marker '( )' left in text."}
+{"id": "db8e2f0c", "ok": true, "issues": [], "note": "Clean native text, genre fits."}
+{"id": "32ad13dc", "ok": false, "issues": ["chrome"], "note": "Paper title glued at end."}
+{"id": "27e42842", "ok": true, "issues": [], "note": "Panegyric opinion column; genre fits."}
+{"id": "cfbd8ec8", "ok": false, "issues": ["chrome"], "note": "Paper title glued at end."}
+{"id": "cb4ef13b", "ok": false, "issues": ["encoding"], "note": "Missing letters: 'تبيّ', 'يُفظ', 'لويناتها'."}
+{"id": "8fdc1948", "ok": true, "issues": [], "note": "Clean native text, genre fits."}
+{"id": "e582b592", "ok": true, "issues": [], "note": "Clean native text, genre fits."}
+{"id": "e1dc6efc", "ok": true, "issues": [], "note": "Clean native text, genre fits."}
+{"id": "61623e49", "ok": true, "issues": [], "note": "Clean native text, genre fits."}
+{"id": "463e9cdc", "ok": true, "issues": [], "note": "Clean native text, genre fits."}
+{"id": "1a826a74", "ok": true, "issues": [], "note": "Clean native text, genre fits."}
+{"id": "997c552d", "ok": true, "issues": [], "note": "Minor typos ('ف مدينة'); acceptable."}
+{"id": "b1cb01b5", "ok": false, "issues": ["chrome"], "note": "Date/time stamp glued at start."}
+{"id": "e50f5cff", "ok": false, "issues": ["wrong_genre", "compilation"], "note": "Seminar announcement with names, then unrelated scholarly paragraph."}
+{"id": "04a23f7f", "ok": false, "issues": ["chrome"], "note": "Footnote markers '( )' after verses."}
+{"id": "028ce7ee", "ok": false, "issues": ["chrome", "fragment_end"], "note": "Duplicated pull-quote with stray quote mark; ends on incomplete sentence."}
+{"id": "371e167f", "ok": true, "issues": [], "note": "Clean native text, genre fits."}
+{"id": "ded35bce", "ok": false, "issues": ["compilation", "chrome"], "note": "Two unrelated abstracts (sacred places; penal mediation) with title line."}
+{"id": "bbe2b114", "ok": true, "issues": [], "note": "Clean native text, genre fits."}
+{"id": "6aa6f389", "ok": false, "issues": ["fragment_start", "chrome", "other"], "note": "Disjointed excerpts, paragraph starts mid-thought, heavy page-reference residue."}
+{"id": "cc8634a7", "ok": true, "issues": [], "note": "Clean native text, genre fits."}
+{"id": "a471f31b", "ok": true, "issues": [], "note": "Clean native text, genre fits."}
+{"id": "4d41f6e2", "ok": false, "issues": ["chrome"], "note": "Title and duplicated pull-quote at start."}
+{"id": "5280af38", "ok": true, "issues": [], "note": "Clean native text, genre fits."}
+{"id": "5d0d5b8f", "ok": false, "issues": ["glued_words"], "note": "'بعضالأدبيات' glued; otherwise fine abstract."}
+{"id": "12146899", "ok": false, "issues": ["translated_foreign"], "note": "Reads as translation from French (calqued phrasing, 'دعونا نعود')."}
+{"id": "6c4d6fa1", "ok": false, "issues": ["chrome"], "note": "Paper title glued at end."}
+{"id": "124088c6", "ok": false, "issues": ["chrome"], "note": "Word count '(175 كلمة)' and keywords line appended."}
+{"id": "f1a401e8", "ok": false, "issues": ["chrome"], "note": "Paper title glued at end."}
+{"id": "ee4a9c76", "ok": true, "issues": [], "note": "Clean native text, genre fits."}
+{"id": "09ebcbe8", "ok": true, "issues": [], "note": "Clean native text, genre fits."}
+{"id": "dd8304bc", "ok": false, "issues": ["chrome"], "note": "Headline glued into first sentence."}
+{"id": "51cd62d6", "ok": true, "issues": [], "note": "Clean native text, genre fits."}
+{"id": "23c80fc6", "ok": true, "issues": [], "note": "Clean native text, genre fits."}
+{"id": "2cf790cb", "ok": true, "issues": [], "note": "Clean native text, genre fits."}
+{"id": "bc60f3c0", "ok": false, "issues": ["chrome", "fragment_start"], "note": "Thesis chapter outline with headings; starts with chapter heading."}
+{"id": "cf8358b1", "ok": true, "issues": [], "note": "Minor missing number; acceptable abstract."}
+{"id": "948c4a55", "ok": true, "issues": [], "note": "Clean native text, genre fits."}
+{"id": "e2a21d6b", "ok": true, "issues": [], "note": "Clean native text, genre fits."}
+{"id": "5afb27ec", "ok": true, "issues": [], "note": "Clean native text, genre fits."}
+{"id": "63ce813c", "ok": true, "issues": [], "note": "Clean native text, genre fits."}
+{"id": "0345c2cb", "ok": true, "issues": [], "note": "Clean native text, genre fits."}
+{"id": "39c6d7c4", "ok": false, "issues": ["chrome"], "note": "Headline duplicated and glued into first sentence."}
+{"id": "f3556f76", "ok": true, "issues": [], "note": "Clean native text, genre fits."}
+{"id": "2177774c", "ok": true, "issues": [], "note": "Clean native text, genre fits."}
+{"id": "6a28d12f", "ok": true, "issues": [], "note": "Reflective scholarly essay with subheading; fine."}
+{"id": "a8e4f786", "ok": true, "issues": [], "note": "Opinion column with headline line; acceptable."}
+{"id": "a7659454", "ok": true, "issues": [], "note": "Clean native text, genre fits."}
+{"id": "8e836cff", "ok": true, "issues": [], "note": "Clean native text, genre fits."}
+{"id": "45643733", "ok": false, "issues": ["translated_foreign"], "note": "Translated foreign op-ed on India; repetitive, calqued phrasing."}
+{"id": "470ff7e6", "ok": true, "issues": [], "note": "Clean native text, genre fits."}
+{"id": "17febf8c", "ok": true, "issues": [], "note": "Clean native text, genre fits."}
+{"id": "3dedc371", "ok": true, "issues": [], "note": "Book presentation; native prose."}
+{"id": "c6f13733", "ok": true, "issues": [], "note": "Clean native text, genre fits."}
+{"id": "28eafd9a", "ok": false, "issues": ["translated_foreign"], "note": "Translated foreign op-ed (Syndicate style) on Syrian education."}
+{"id": "f11566c9", "ok": true, "issues": [], "note": "Minor typos; fine column."}
+{"id": "fb6e37f4", "ok": true, "issues": [], "note": "Clean native text, genre fits."}
+{"id": "f0e49244", "ok": true, "issues": [], "note": "Clean native text, genre fits."}
+{"id": "22bf88e2", "ok": false, "issues": ["glued_words"], "note": "'لهبممارسة' glued."}
+{"id": "da986497", "ok": true, "issues": [], "note": "Clean native text, genre fits."}
+{"id": "23a57932", "ok": false, "issues": ["chrome"], "note": "Title plus author name glued at start."}
+{"id": "5e1ce29b", "ok": false, "issues": ["compilation"], "note": "String of unrelated aphorisms/tweets, not one text."}
+{"id": "bf8d0fa3", "ok": true, "issues": [], "note": "Clean native text, genre fits."}
+{"id": "933e7741", "ok": true, "issues": [], "note": "Starts with 'أولاً' abruptly but coherent column."}
+{"id": "d6bef4a4", "ok": true, "issues": [], "note": "Clean native text, genre fits."}
+{"id": "b3685995", "ok": true, "issues": [], "note": "Clean native text, genre fits."}

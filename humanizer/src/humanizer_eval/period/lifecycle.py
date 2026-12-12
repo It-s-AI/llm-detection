@@ -193,6 +193,13 @@ class Lifecycle:
         sch["periods"][nxt] = {"commitment": commitment(secret), "committed_at": self.now(),
                                "committed_block": head, "seed_block": seed_block,
                                "planned_start": starts_at}  # fmt: skip
+        inh = self._inherit(nxt)
+        if inh:  # public with the commitment, before the seed block: the choice cannot depend on the seed
+            sch["periods"][nxt]["inherits"] = {lang: {"period": nxt, "commitment": inh.get("commitment"),
+                                                      "merkle_root": inh.get("merkle_root"),
+                                                      **({"take": int(inh["take"][lang])}
+                                                         if lang in (inh.get("take") or {}) else {})}
+                                               for lang in inh["langs"]}  # fmt: skip
         sch["next"] = nxt
         self._save(sch)  # public before anything else happens
         if self.publish:
@@ -260,6 +267,50 @@ class Lifecycle:
             self._save(sch)
         self.alert(f"commitment for {nxt} abandoned: {reason}")
         return nxt
+
+    def _inherit(self, pid: str) -> dict[str, Any] | None:
+        from humanizer_eval.period.inherit import read_inherit_file
+
+        return read_inherit_file(self.dir, pid)
+
+    def abandon_built(
+        self, reason: str, inherit: tuple[str, ...] | list[str] = (), extra: dict[str, Any] | None = None
+    ) -> dict[str, Any]:
+        """Abandon the next period although it is built (never started, never revealed): e.g. p4, built
+        English-only before Arabic was added. Its directory moves to ``.<pid>.abandoned-<time>`` (kept,
+        private), the schedule keeps its record under ``abandoned`` and the next pass publishes a new
+        commitment. ``inherit`` (languages): the new build takes those languages' items verbatim from the
+        abandoned one (period/inherit.py); the choice is written to ``.<pid>.inherit.json`` now and published
+        with the new commitment, before its seed block. Run only while the old period's king run is not
+        running; restart the server afterwards (it holds the old context in memory)."""
+        with self._locked():
+            sch = self.schedule()
+            nxt = sch.get("next")
+            rec = sch["periods"].get(nxt) if nxt else None
+            if not rec or not rec.get("built_at"):
+                raise RuntimeError("no built next period to abandon (an unbuilt one: --recommit)")
+            if rec.get("started_at") or nxt == sch.get("current"):
+                raise RuntimeError(f"{nxt} has started: it can no longer be abandoned")
+            src = self.dir / nxt
+            dest = self.dir / f".{nxt}.abandoned-{int(self.now())}"
+            if not (src / "manifest.json").exists() or dest.exists():
+                raise RuntimeError(f"{src} is not a built period directory (or {dest.name} exists)")
+            info = {"period": nxt, "from": dest.name, "langs": sorted(inherit),
+                    "commitment": rec.get("commitment"), "merkle_root": rec.get("merkle_root"),
+                    **(extra or {})}  # fmt: skip
+            (self.dir / "NEXT").unlink(missing_ok=True)  # the server stops preparing it
+            src.replace(dest)
+            if inherit:
+                _write(self.dir / f".{nxt}.inherit.json", json.dumps(info, indent=1), mode=0o600)
+            sch["periods"].pop(nxt)
+            sch.setdefault("abandoned", []).append({"period": nxt, **rec, "abandoned_at": self.now(),
+                                                    "reason": reason, "dir": dest.name,
+                                                    "inherited_by_rebuild": sorted(inherit)})  # fmt: skip
+            sch["next"] = None
+            self._save(sch)
+        self.alert(f"built period {nxt} abandoned ({reason}); moved to {dest.name}"
+                   + (f", the rebuild inherits {', '.join(sorted(inherit))}" if inherit else ""))  # fmt: skip
+        return info
 
     def _build(self, sch: dict[str, Any]) -> str | None:
         nxt = sch.get("next")

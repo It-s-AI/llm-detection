@@ -5,7 +5,12 @@ One command does it all: upload bundle.tar to your Hugging Face model repo, comm
 "<repo>@<commit sha>" on chain from your hotkey, then submit (signed with the same hotkey):
 
     python scripts/miner_submit.py --api https://eval.example --wallet miner --hotkey h1 \
-        publish --repo you/my-humanizer --file bundle.tar        (the repo must be public)
+        publish --repo you/my-humanizer --file bundle.tar
+
+The repo is created private and made public once you have paid. To keep it private for good, add
+`--keep-private` and give our read account (`info` -> private_repos.share_with) read access to the repo;
+the upload then also lists your hotkey in sn32_hotkeys.txt in the same commit (a private repo is
+evaluated only for the hotkeys listed there).
 
 Or step by step: upload, commit, submit.
 
@@ -37,7 +42,7 @@ import sys
 import time
 
 from humanizer_eval.intake.client import MinerClient, SeedSigner, file_digest
-from humanizer_eval.intake.hf import BUNDLE_PATH, commitment_for
+from humanizer_eval.intake.hf import BUNDLE_PATH, HOTKEYS_PATH, commitment_for
 
 NETUID = 32
 
@@ -54,9 +59,25 @@ def signer(args):
     return wallet(args).hotkey
 
 
-def upload(repo: str, path: str, token: str | None, private: bool) -> str:
-    """Upload bundle.tar and return the full sha of the commit that contains it."""
-    from huggingface_hub import HfApi
+def hotkeys_file(api, repo: str, hotkey: str) -> bytes:
+    """The repo's sn32_hotkeys.txt with ``hotkey`` added (the hotkeys already listed are kept)."""
+    lines: list[str] = []
+    try:
+        with open(api.hf_hub_download(repo, HOTKEYS_PATH, repo_type="model"), encoding="utf-8") as f:
+            lines = f.read().splitlines()
+    except Exception:  # no such file yet (or an empty repo)
+        pass
+    if hotkey not in {ln.split("#", 1)[0].strip() for ln in lines}:
+        lines.append(hotkey)
+    return ("\n".join(lines) + "\n").encode()
+
+
+def upload(repo: str, path: str, token: str | None, private: bool, hotkey: str | None = None) -> str:
+    """Upload bundle.tar and return the full sha of the commit that contains it.
+
+    With ``hotkey`` the same commit also lists it in sn32_hotkeys.txt: while the repo is private, only the
+    hotkeys listed at the pinned commit may submit it."""
+    from huggingface_hub import CommitOperationAdd, HfApi
 
     api = HfApi(token=token)
     try:
@@ -76,13 +97,19 @@ def upload(repo: str, path: str, token: str | None, private: bool) -> str:
                 f"could not make {repo} private before the upload ({e}); use a new repo, or "
                 "pass --public if you accept that the commit is visible before it is on chain"
             ) from e
-    info = api.upload_file(path_or_fileobj=path, path_in_repo=BUNDLE_PATH, repo_id=repo, repo_type="model",
-                           commit_message="humanizer bundle")  # fmt: skip
+    ops = [CommitOperationAdd(path_in_repo=BUNDLE_PATH, path_or_fileobj=path)]
+    if hotkey:
+        ops.append(
+            CommitOperationAdd(path_in_repo=HOTKEYS_PATH, path_or_fileobj=hotkeys_file(api, repo, hotkey))
+        )
+    info = api.create_commit(
+        repo_id=repo, repo_type="model", operations=ops, commit_message="humanizer bundle"
+    )
     return info.oid
 
 
 def make_public(repo: str, token: str | None) -> None:
-    """The evaluation reads the bundle when it starts: a repo still private then is refused."""
+    """Without --keep-private the repo is opened once paid (a private one must be shared with our account)."""
     from huggingface_hub import HfApi
 
     api = HfApi(token=token)
@@ -141,6 +168,18 @@ def payment_hint(args, out: dict) -> None:
           file=sys.stderr)  # fmt: skip
 
 
+def share_hint(info: dict, repo: str) -> None:
+    """Which account to give read access to a private repo (exits if the evaluator takes none)."""
+    pr = info.get("private_repos") or {}
+    if not pr.get("allowed"):
+        raise SystemExit("this evaluator does not read private repos: drop --keep-private")
+    acct = pr["share_with"]
+    print(f"\nKeep {repo} private: give the Hugging Face account '{acct}' read access before the evaluation "
+          f"starts\n  user repo: Settings -> Collaborators -> add {acct} (read)\n  organization repo: add "
+          f"{acct} to the organization with the read role\n(a repo we cannot read is refused 15 min after "
+          "your payment is credited)\n", file=sys.stderr)  # fmt: skip
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--api", required=True)
@@ -155,11 +194,18 @@ def main() -> int:
     for p in (pub, up):
         p.add_argument("--repo", required=True, help="your model repo, e.g. you/my-humanizer")
         p.add_argument("--file", required=True)
-        p.add_argument("--public", action="store_true",
-                       help="create the repo public (default: private until you have paid; make it public "
-                       "then, before the evaluation starts)")  # fmt: skip
+        vis = p.add_mutually_exclusive_group()
+        vis.add_argument(
+            "--public",
+            action="store_true",
+            help="create the repo public (default: private until you have paid, then public)",
+        )
+        vis.add_argument("--keep-private", action="store_true",
+                         help="never make the repo public: share it with our read account "
+                         "(info -> private_repos.share_with); your hotkey is listed in "
+                         f"{HOTKEYS_PATH}")  # fmt: skip
         p.add_argument("--hf-write-token", default=None, help="for the upload (default: your HF login)")
-    pub.add_argument("--hf-token", default=None, help=argparse.SUPPRESS)  # private repos are refused
+    pub.add_argument("--hf-token", default=None, help=argparse.SUPPRESS)  # miners' tokens are refused
     pub.add_argument("--name", default="")
     pub.add_argument("--wait", action="store_true")
 
@@ -198,8 +244,12 @@ def main() -> int:
     stm.add_argument("submission_id")
     args = ap.parse_args()
 
+    # listed in sn32_hotkeys.txt, so the repo may still be private when the evaluation starts
+    hotkey = signer(args).ss58_address if args.cmd in ("upload", "publish") and not args.public else None
     if args.cmd == "upload":
-        print(upload(args.repo, args.file, args.hf_write_token, not args.public))
+        print(upload(args.repo, args.file, args.hf_write_token, not args.public, hotkey))
+        if args.keep_private:
+            share_hint(MinerClient(args.api, None).info(), args.repo)
         return 0
     if args.cmd == "commit":
         print(commit_on_chain(args, args.repo, args.revision))
@@ -210,24 +260,27 @@ def main() -> int:
     elif args.cmd in ("publish", "submit"):
         commitment = getattr(args, "commitment", None)
         if args.cmd == "publish":
+            if args.keep_private:
+                share_hint(cli.info(), args.repo)  # before the upload: refuses if private repos are off
             sha, size = file_digest(args.file)
-            commit = upload(args.repo, args.file, args.hf_write_token, not args.public)
+            commit = upload(args.repo, args.file, args.hf_write_token, not args.public, hotkey)
             commitment = commit_on_chain(args, args.repo, commit)
             print(f"uploaded {size} bytes (sha256 {sha}) as {commitment}")
         out = cli.submit_hf(commitment, args.hf_token, args.name)
+        opens = args.cmd == "publish" and not (args.public or args.keep_private)  # made public once paid
         payment_hint(args, out)
         pay = out.get("payment") or {}
         if args.send and out.get("state") == "awaiting_payment" and pay.get("amount_tao"):
             send_tao(args, pay["address"], pay["amount_tao"])
-            if args.cmd == "publish" and not args.public:  # paid: open it now (the server waits 15 min)
+            if opens:  # paid: open it now (the server waits 15 min)
                 make_public(args.repo, args.hf_write_token)
                 print(f"paid: the repo {args.repo} is now public", file=sys.stderr)
             time.sleep(15)  # a block or two
             out = cli.paid(out["submission_id"])
-        if args.cmd == "publish" and not args.public and out.get("state") in ("queued", "running", "paused"):
+        if opens and out.get("state") in ("queued", "running", "paused"):
             make_public(args.repo, args.hf_write_token)  # paid from the balance: open it now
             print(f"paid: the repo {args.repo} is now public", file=sys.stderr)
-        elif args.cmd == "publish" and not args.public and not args.send:
+        elif opens and not args.send:
             if args.wait:  # paid (or waiting for it): open the repo before the evaluation starts
                 while out.get("state") == "awaiting_payment":
                     time.sleep(15)
@@ -236,8 +289,9 @@ def main() -> int:
                     make_public(args.repo, args.hf_write_token)
                     print(f"paid: the repo {args.repo} is now public", file=sys.stderr)
             else:
-                print(f"the repo {args.repo} is private: make it PUBLIC as soon as you have paid (a private "
-                      "repo is refused when the evaluation starts)", file=sys.stderr)  # fmt: skip
+                print(f"the repo {args.repo} is private: make it public as soon as you have paid, or share it "
+                      "with our read account (info -> private_repos.share_with); a repo we cannot read when "
+                      "the evaluation starts is refused", file=sys.stderr)  # fmt: skip
         if args.wait:
             out = cli.wait(out["submission_id"])
     elif args.cmd == "paid":

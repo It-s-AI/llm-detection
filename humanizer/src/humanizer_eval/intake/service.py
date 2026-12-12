@@ -109,7 +109,7 @@ def check_bundle_url(url: str, max_len: int = 2048) -> str:
 
 
 SUBMITS_PER_HOUR = 20
-PRIVATE_REFUSED = "no tokens: the repo may be private while you pay, but must be public when evaluated"
+PRIVATE_REFUSED = "no tokens: the repo is public, or private and shared with our account (/v1/info)"
 
 
 class IntakeService:
@@ -158,6 +158,7 @@ class IntakeService:
             "n_inputs": ctx.n,
             "crown_detectors": list(ctx.detectors),
             "price_card": {"version": self.billing.card.version, "sha256": self.billing.card.sha256},
+            "private_repos": self._private_repos(),
             "payment_methods": ["tao"],
             "currency": "usdc",
             "quote_total_usdc": usdc(est.total_cents),
@@ -174,6 +175,17 @@ class IntakeService:
             },
             **self.about,
         }
+
+    def _private_repos(self) -> dict[str, Any]:
+        from humanizer_eval.intake.hf import HOTKEYS_PATH
+
+        acct = getattr(self.hub, "read_account", None) if getattr(self.hub, "read_token", None) else None
+        if not acct:
+            return {"allowed": False}
+        how = (f"keep the model repo private (or gated) and give {acct} read access: a collaborator "
+               "(user repo), a member (org repo) or an approved access request (gated repo); list the "
+               f"submitting hotkey in {HOTKEYS_PATH} at the pinned commit")  # fmt: skip
+        return {"allowed": True, "share_with": acct, "how": how}
 
     _COUNTED = ("queued", "running", "paused", "done")  # paid work only: unpaid quotes cost nothing to make
 
@@ -210,14 +222,15 @@ class IntakeService:
         """A bundle pinned by the hotkey's on-chain commitment ``<repo>@<commit>`` (intake/hf.py).
 
         ``commitment``, when given, must equal what the chain shows (it tells a stale snapshot from a
-        typo). The repo may still be private when the miner submits and pays (so nobody can copy it in
-        the meantime); it must be public when the evaluation starts: the bundle is read then (worker.py).
-        ``hf_token`` is refused (owner decision 2026-11-26).
+        typo). The repo may be private (or gated) and shared with our read account (``hub.read_account``,
+        owner's decision 2026-12-02): nobody else can copy it before the king's bundle is published. Else it
+        must be public when the evaluation starts: the bundle is read then (worker.py). ``hf_token`` (the
+        miner's own token) is refused (owner decision 2026-11-26).
         """
-        from humanizer_eval.intake.hf import HubNotReadable, parse_commitment
+        from humanizer_eval.intake.hf import HOTKEYS_PATH, HubNotReadable, parse_commitment
 
         self._check_name(name)
-        if hf_token:  # owner decision 2026-11-26: public repos only (the pod downloads without a token)
+        if hf_token:  # owner decision 2026-11-26: no miners' tokens (a private repo is shared with ours)
             raise ValueError(PRIVATE_REFUSED)
         if self.commitment is None or self.hub is None:
             raise Unavailable("Hugging Face submissions are not configured here")
@@ -248,13 +261,24 @@ class IntakeService:
             info = hit[1] if hit and now - hit[0] < 3600 else self.hub.bundle_info(repo, rev)
             self._bundle_infos[(repo, rev)] = (now, info)  # a pinned commit's bundle never changes
         except HubNotReadable:
-            info = None  # private for now: read when the evaluation starts
+            info = None  # not readable yet (private, not shared with us yet): read when the evaluation starts
         if info is not None and not 0 < info.size <= self.limits.max_bundle_bytes:
             raise ValueError(f"bundle size {info.size} outside 1..{self.limits.max_bundle_bytes} bytes")
         sha, size = (info.sha256, info.size) if info is not None else ("", None)
         bundle: dict[str, Any] = {"repo": repo, "commit": rev, "sha256": sha or None, "bytes": size}
-        if info is None or info.private or info.gated:
-            bundle["note"] = "make the repo public before the evaluation starts: a private one is refused"
+        acct = getattr(self.hub, "read_account", None) if getattr(self.hub, "read_token", None) else None
+        if info is None or ((info.private or info.gated) and not acct):
+            bundle["note"] = (
+                f"make the repo public, or share it with {acct} (read access) and list your hotkey in "
+                f"{HOTKEYS_PATH} at the pinned commit, before the evaluation starts: else it is refused"
+                if acct
+                else "make the repo public before the evaluation starts: a private one is refused"
+            )
+        elif (info.private or info.gated) and hotkey not in self.hub.bound_hotkeys(repo, rev):
+            bundle["note"] = (
+                f"this private repo does not list your hotkey in {HOTKEYS_PATH} at the pinned commit: it "
+                "will be refused unless the repo is public when the evaluation starts"
+            )
         return self._open(
             hotkey,
             reg_block,

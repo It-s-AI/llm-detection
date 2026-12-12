@@ -13,6 +13,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
+from humanizer_eval.lang import arabic_share
 from humanizer_eval.llm.openrouter import HIDDEN, ChatResult
 
 TOPIC_SCHEMA = {
@@ -42,6 +43,13 @@ TOPIC_SYSTEM = (
     "plausible for the given genre and subject area, and must not name real private individuals. "
     "Reply with JSON only."
 )
+#: Arabic slots (design 08, report 15b G1): the topic, audience and stance are spliced into an Arabic request
+TOPIC_SYSTEM_AR = (
+    " The texts will be written in Modern Standard Arabic for Arabic-speaking readers: write every topic, "
+    "audience and stance in Modern Standard Arabic (no dialect, no English words), with contexts natural for "
+    "readers in the Arab world."
+)
+TOPIC_USER_AR = "\nLanguage: Modern Standard Arabic (topic, audience and stance in Arabic)."
 
 #: User-like requests per genre. Template counts follow the production mix inside a genre (Q-2, owner's
 #: measurement 2026-11-09): a template is drawn uniformly, so e.g. 6 of 7 academic templates ask for a
@@ -117,17 +125,158 @@ GENRE_TEMPLATES: dict[str, list[str]] = {
 }
 REGISTER_HINT = {"formal": " Use a formal tone.", "informal": " Keep it casual."}
 
+#: Arabic requests (Modern Standard Arabic), written the way Arabic-speaking users ask a chat assistant, with
+#: the same sub-types and counts per genre as the English ones above (a template is drawn uniformly, so the
+#: in-genre mix is the same: 6 of 7 academic templates ask for a section of a paper, 1 for an abstract; essays
+#: 5 expository, 2 argumentative, 2 narrative/personal, 1 literary analysis). Numbers stay in Western digits,
+#: as most users type them.
+GENRE_TEMPLATES_AR: dict[str, list[str]] = {
+    "essay": [
+        # expository
+        "اكتب مقالاً من {words} كلمة يشرح {topic}. الفكرة الرئيسية: {stance}.",
+        "أحتاج مقالاً للمدرسة في حدود {words} كلمة يشرح {topic} موجهاً إلى {audience}.",
+        "اكتب مقالاً معلوماتياً (حوالي {words} كلمة) عن {topic}، مع التركيز على الأسباب والنتائج",
+        "اكتب مقال مقارنة في حدود {words} كلمة حول {topic}.",
+        "هل يمكنك كتابة مقال تفسيري من {words} كلمة عن {topic}؟ النقطة الأساسية: {stance}.",
+        # argumentative
+        "اكتب مقالاً من {words} كلمة في هذا الموضوع: {topic}. رأيي: {stance}.",
+        "اكتب مقالاً عن {topic} موجهاً إلى {audience}، في حدود {words} كلمة، تدافع فيه عن فكرة أن {stance}",
+        # narrative / personal
+        "اكتب مقالاً سردياً شخصياً (حوالي {words} كلمة) عن تجربتي: {topic}.",
+        "اكتب مقالاً تأملياً من {words} كلمة عن تجربتي مع {topic}",
+        # literary analysis
+        "اكتب مقالاً في التحليل الأدبي من حوالي {words} كلمة عن {topic}. الأطروحة: {stance}.",
+    ],
+    "article_blog": [
+        "اكتب تدوينة من حوالي {words} كلمة عن {topic} موجهة إلى {audience}. زاوية الطرح: {stance}.",
+        "هل يمكنك كتابة مقال قصير (حوالي {words} كلمة) عن {topic}؟ القراء: {audience}. الفكرة الأساسية: {stance}.",
+    ],
+    "academic": [
+        "اكتب مقدمة بحثي العلمي عن {topic}، في حدود {words} كلمة. الفكرة الأساسية: {stance}.",
+        "اكتب فقرة في الدراسات السابقة (حوالي {words} كلمة) عن {topic} لرسالة الماجستير الخاصة بي",
+        "صغ قسم منهجية الدراسة (حوالي {words} كلمة) لدراسة عن {topic}.",
+        "اكتب قسم المناقشة لبحث عن {topic}، حوالي {words} كلمة. النتيجة الرئيسية: {stance}.",
+        "اكتب فقرتين أو ثلاثاً (حوالي {words} كلمة) للإطار النظري في أطروحة الدكتوراه الخاصة بي عن {topic}.",
+        "اكتب جزء النتائج والمناقشة (حوالي {words} كلمة) من تقرير عن {topic} موجه إلى {audience}",
+        "اكتب ملخصاً أكاديمياً من حوالي {words} كلمة لبحث عن {topic}. الفكرة الأساسية: {stance}.",
+    ],
+    "news": [
+        "اكتب خبراً صحفياً من حوالي {words} كلمة عن: {topic}. أضف زاوية: {stance}.",
+        "اكتب خبراً محلياً قصيراً (حوالي {words} كلمة) عن {topic}",
+    ],
+    "email_letter": [
+        "اكتب رسالة بريد إلكتروني من حوالي {words} كلمة إلى {audience} بخصوص {topic}. النقطة التي أريد إيصالها: {stance}.",
+        "ساعدني في كتابة خطاب (حوالي {words} كلمة) إلى {audience} بشأن {topic}. أريد أن أقول إن {stance}.",
+    ],
+    "review": [
+        "اكتب تقييم عميل من {words} كلمة عن {topic}. الانطباع العام: {stance}.",
+        "اكتب مراجعة (حوالي {words} كلمة) عن {topic} من وجهة نظر {audience}",
+    ],
+    "forum_qa": [
+        "اكتب رداً في منتدى من حوالي {words} كلمة على شخص سأل عن {topic}. النصيحة: {stance}.",
+        "أجب عن هذا السؤال كما في مواقع الأسئلة والأجوبة، في حوالي {words} كلمة: {topic}",
+    ],
+    "creative": [
+        "اكتب قصة قصيرة من حوالي {words} كلمة عن {topic}.",
+        "اكتب قصة قصيرة جداً من {words} كلمة: {topic}",
+    ],
+    "application": [
+        "اكتب خطاب الدوافع الخاص بي (حوالي {words} كلمة) موجهاً إلى {audience}. الموضوع: {topic}. الرسالة الأساسية: {stance}.",
+        "ساعدني في كتابة مقال التقديم للجامعة من {words} كلمة عن {topic}",
+        "اكتب خطاب تقديم من حوالي {words} كلمة لوظيفة مرتبطة بـ{topic}. ركّز على: {stance}.",
+        "اكتب مقال التقديم على منحة دراسية (حوالي {words} كلمة) عن {topic} موجهاً إلى {audience}.",
+    ],
+    "business_marketing": [
+        "اكتب وصف منتج من حوالي {words} كلمة عن {topic}، موجهاً إلى {audience}.",
+        "اكتب نصاً تسويقياً لموقع إلكتروني (حوالي {words} كلمة) لشركة تقدم {topic}. الميزة الأساسية: {stance}.",
+        "صغ مذكرة داخلية قصيرة (حوالي {words} كلمة) بخصوص {topic}. النقطة الأساسية: {stance}.",
+        "اكتب جزءاً من تقرير أعمال من {words} كلمة عن {topic} موجهاً إلى {audience}.",
+    ],
+    "homework_answer": [
+        "أجب عن سؤال الواجب هذا في حوالي {words} كلمة: {topic}",
+        "اشرح {topic} في حوالي {words} كلمة لواجب المدرسة",
+        "س: {topic}. اكتب إجابة واضحة من حوالي {words} كلمة موجهة إلى {audience}.",
+    ],
+}
+#: informal Arabic = simple MSA, never a dialect (the detectors and the gates are MSA-centric; design 08)
+REGISTER_HINT_AR = {
+    "formal": " استخدم اللغة العربية الفصحى بأسلوب رسمي.",
+    "informal": " اكتب بأسلوب بسيط وسهل بالفصحى المبسطة، من دون لهجة عامية.",
+}
+#: per language: request templates, register hints, the length-retry and wrong-language-retry suffixes
+TEMPLATES = {"en": GENRE_TEMPLATES, "ar": GENRE_TEMPLATES_AR}
+REGISTER_HINTS = {"en": REGISTER_HINT, "ar": REGISTER_HINT_AR}
+LENGTH_RETRY = {"en": " Keep it to about {words} words.", "ar": " اجعله في حدود {words} كلمة تقريباً."}
+LANG_RETRY = {"ar": " اكتب النص كاملاً باللغة العربية الفصحى."}
+DEFAULT_AUDIENCE = {"en": "a general audience", "ar": "عامة القراء"}
+#: an Arabic generation must be Arabic: at least this share of its letters (lang.arabic_share)
+MIN_ARABIC_SHARE = 0.9
+
 _PREAMBLE = re.compile(r"^(sure|certainly|of course|here(?:'s| is| are)|absolutely)\b[^\n]*[:!.]\s*\n+", re.I)
 _TITLE = re.compile(r"^(#{1,6}\s+[^\n]+|\*\*[^\n]{1,120}\*\*|title:[^\n]+)\s*\n+", re.I)
 _OUTRO = re.compile(r"\n+[^\n]*(let me know|hope this helps|feel free to|i hope you)[^\n]*$", re.I)
+# Arabic wrappers: "بالتأكيد! إليك مقالاً عن ...:", "بالطبع، ...", "حسناً، ...", "العنوان: ...", and the closing
+# "آمل أن يكون هذا مفيداً" / "لا تتردد في ..." / "إذا كنت بحاجة إلى ..." / "أتمنى أن يكون ... مفيداً"
+_PREAMBLE_AR = re.compile(
+    r"^[\"'«]?(?:بالتأكيد|بالطبع|طبعاً|طبعا|حسناً|حسنا|بكل سرور|إليك|إليكم|اليك|فيما يلي)([^\n]*[:：!.،])\s*\n+"
+)
+#: a first line that is only the assistant talking: it announces the text, or it is short ("بالطبع!")
+_ANNOUNCES = re.compile(r"(?:إليك|إليكم|اليك|فيما يلي)|[:：]\s*$")
 
 
-def clean_generation(text: str) -> str:
+def _strip_ar_preamble(s: str) -> str:
+    m = _PREAMBLE_AR.match(s)
+    if m and (_ANNOUNCES.search(m.group(0).strip()) or len(m.group(0).split()) <= 8):
+        return s[m.end() :]
+    return s
+
+
+_TITLE_AR = re.compile(r"^(?:\*\*)?(?:العنوان|عنوان المقال|عنوان|الموضوع)\s*[:：][^\n]*\n+")
+_OUTRO_AR = re.compile(
+    r"\n+[^\n]*(?:آمل أن يكون|آمل أن تكون|لا تتردد|لا تترددي|إذا كنت بحاجة|إذا كنتِ بحاجة|إذا احتجت|"
+    r"إذا أردت|إذا كنت ترغب|هل تريد|هل ترغب|يسعدني مساعدتك|"
+    r"أتمنى أن[^\n]*(?:مفيد|يناسب|تناسب|يلبي|يلبّي|يفي|ينال|المقال|النص|الرد|الإجابة|ساعد))[^\n]*$"
+)
+_SEPARATOR = re.compile(r"\n+\s*(?:---+|\*\*\*+|___+)\s*$")
+_LATIN = re.compile(r"[A-Za-z]")
+
+
+def _strip_latin_lines(s: str, *, head: bool) -> str:
+    """An Arabic text: drop leading (``head``) or trailing lines with Latin letters and no Arabic letter (an
+    English "Sure! Here is your essay in Arabic:" before the text, an English note after it)."""
+    lines = s.split("\n")
+    for _ in range(3):
+        idx = 0 if head else len(lines) - 1
+        while lines and not lines[idx].strip():
+            lines.pop(idx)
+            idx = 0 if head else len(lines) - 1
+        if len(lines) < 2:
+            break
+        line = lines[idx]
+        if _LATIN.search(line) and arabic_share(line) == 0.0:
+            lines.pop(idx)
+        else:
+            break
+    return "\n".join(lines).strip()
+
+
+def clean_generation(text: str, lang: str = "en") -> str:
     """Remove chat-assistant wrappers that users typically delete before using a text."""
     s = text.strip()
+    ar = lang == "ar"
     for _ in range(2):
+        if ar:
+            s = _strip_latin_lines(s, head=True)
+            s = _strip_ar_preamble(s).strip()
+            s = _TITLE_AR.sub("", s).strip()
         s = _PREAMBLE.sub("", s).strip()
         s = _TITLE.sub("", s).strip()
+    if ar:
+        for _ in range(2):
+            s = _SEPARATOR.sub("", s).strip()
+            s = _OUTRO_AR.sub("", s).strip()
+            s = _OUTRO.sub("", s).strip()
+            s = _strip_latin_lines(s, head=False)
     s = _OUTRO.sub("", s).strip()
     s = s.replace("**", "")
     return s
@@ -143,6 +292,16 @@ class GenConfig:
     max_tokens: int = 1200
     #: two judge families that must both confirm every extracted fact on the input (G1 v2)
     fact_validators: list[str] = field(default_factory=list)
+    #: {lang: {"share", "pool", optional "genre_proportions"}} (period/pool_adapter.py); None: English only
+    languages: dict[str, dict[str, Any]] | None = None
+
+    def fingerprint_dict(self) -> dict[str, Any]:
+        """What the manifest's ``config_sha256`` hashes: an English-only config hashes as it did before the
+        Arabic track (no ``languages`` key)."""
+        d = dict(self.__dict__)
+        if d.get("languages") is None:
+            d.pop("languages", None)
+        return d
 
     @classmethod
     def from_dict(cls, d: dict[str, Any]) -> GenConfig:
@@ -157,6 +316,7 @@ class GenConfig:
                     "facts_model",
                     "max_tokens",
                     "fact_validators",
+                    "languages",
                 )
                 if k in d
             }
@@ -202,15 +362,21 @@ def generator_settings(cfg: GenConfig, model: str) -> tuple[int, dict[str, Any] 
 
 
 def propose_topics(
-    llm, model: str, genre: str, cluster_label: str, n: int, seed: int
+    llm, model: str, genre: str, cluster_label: str, n: int, seed: int, lang: str = "en"
 ) -> tuple[list[dict], float]:
+    """``lang="ar"``: topic, audience and stance in Modern Standard Arabic, for Arabic-speaking readers (the
+    subject area is the Arabic pool's cluster label); the English prompt is unchanged."""
     user = (
         f"Genre: {genre}\nSubject area: {cluster_label}\nVariation seed: {seed}\n"
         f"Propose {n} topics. For each give: topic (one line), audience, stance (the author's position/angle)."
     )
+    system = TOPIC_SYSTEM
+    if lang == "ar":
+        user += TOPIC_USER_AR
+        system += TOPIC_SYSTEM_AR
     r: ChatResult = llm.chat(
         model,
-        [{"role": "system", "content": TOPIC_SYSTEM}, {"role": "user", "content": user}],
+        [{"role": "system", "content": system}, {"role": "user", "content": user}],
         max_tokens=4000,
         temperature=1.0,
         json_schema=TOPIC_SCHEMA,
@@ -225,16 +391,21 @@ def propose_topics(
 def generate_input(
     llm, rng: random.Random, cfg: GenConfig, slot: dict[str, Any], topic: dict[str, Any]
 ) -> Generated:
+    """One AI input for a slot, in the slot's language (``slot["lang"]``, default English): a user-like
+    request in that language, the wrappers removed; an Arabic text must be Arabic (``MIN_ARABIC_SHARE`` of
+    its letters), else it is asked again."""
+    lang = slot.get("lang") or "en"
+    templates = TEMPLATES[lang]
     genre = slot["genre"]
-    template = rng.choice(GENRE_TEMPLATES.get(genre, GENRE_TEMPLATES["article_blog"]))
+    template = rng.choice(templates.get(genre, templates["article_blog"]))
     words = target_length(rng, slot.get("length_bin"), cfg)
     prompt = template.format(
         words=words,
         topic=topic["topic"].rstrip("."),
-        audience=topic.get("audience", "a general audience"),
+        audience=topic.get("audience", DEFAULT_AUDIENCE[lang]),
         stance=topic.get("stance", "").rstrip("."),
     )
-    prompt += REGISTER_HINT.get(slot.get("register", ""), "")
+    prompt += REGISTER_HINTS[lang].get(slot.get("register", ""), "")
     model = pick_generator(rng, cfg)
     cost, notes = 0.0, []
     for attempt in range(1, 3):
@@ -254,10 +425,15 @@ def generate_input(
             model = pick_generator(rng, cfg)
             continue
         cost += r.cost_usd
-        text = clean_generation(r.text)
+        text = clean_generation(r.text, lang)
         n = len(text.split())
+        if lang == "ar" and arabic_share(text) < MIN_ARABIC_SHARE:
+            notes.append(f"not Arabic (Arabic letters {arabic_share(text):.2f})")
+            if LANG_RETRY["ar"] not in prompt:
+                prompt += LANG_RETRY["ar"]
+            continue
         if 0.7 * words <= n <= 1.4 * words:
             return Generated(text, r.model, r.provider, template, words, cost, attempt, True, notes)
         notes.append(f"length {n} vs target {words}")
-        prompt += f" Keep it to about {words} words."
+        prompt += LENGTH_RETRY[lang].format(words=words)
     return Generated("", model, None, template, words, cost, 2, False, notes)
