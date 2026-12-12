@@ -1,0 +1,90 @@
+{"id": "cd06c7c4", "ok": true, "issues": [], "note": "Expert advice answer to a student; coherent."}
+{"id": "31268e71", "ok": true, "issues": [], "note": "Personal fatwa-style question in own words."}
+{"id": "6c0cf8c5", "ok": true, "issues": [], "note": "Doctor's answer on contraception after C-section; coherent."}
+{"id": "4e97c319", "ok": true, "issues": ["dialect"], "note": "Personal question with Egyptian colloquial bits; coherent."}
+{"id": "17e493e3", "ok": true, "issues": [], "note": "Personal post about hijab; messy punctuation but authentic."}
+{"id": "497bec04", "ok": false, "issues": ["fragment_start"], "note": "Opens mid-sentence with cut prayer formula \"أن يجعله قرة عين\"."}
+{"id": "35025804", "ok": true, "issues": [], "note": "Personal question about brother-in-law; coherent."}
+{"id": "e76e03c9", "ok": true, "issues": [], "note": "Counselor's religious answer on mixing; explanatory, coherent."}
+{"id": "3888862b", "ok": true, "issues": [], "note": "Advice answer about teenage brother; coherent."}
+{"id": "edba3884", "ok": true, "issues": [], "note": "Personal question about sperm donation; coherent."}
+{"id": "47910a71", "ok": true, "issues": [], "note": "Personal question on loss of pleasure; coherent."}
+{"id": "bccb49e8", "ok": true, "issues": [], "note": "Repetitive but authentic personal question on repentance."}
+{"id": "16242a97", "ok": true, "issues": [], "note": "Personal psych question to doctor; coherent."}
+{"id": "4cd23367", "ok": true, "issues": [], "note": "Doctor's answer on cervical insufficiency; coherent."}
+{"id": "b2f8f36f", "ok": true, "issues": [], "note": "Personal question about giving salary to mother."}
+{"id": "34608c50", "ok": true, "issues": [], "note": "Personal question about biological mother; coherent."}
+{"id": "3fa880a2", "ok": true, "issues": [], "note": "Personal question about engagement period; coherent."}
+{"id": "8ce17979", "ok": false, "issues": ["other"], "note": "Broken flattened formula layout (\"الوزن-------------- = 35.2 مربع الطول1.66\")."}
+{"id": "c8d07088", "ok": true, "issues": [], "note": "Personal question on false testimony; run-on but authentic."}
+{"id": "6cb0f683", "ok": true, "issues": [], "note": "Personal question about misophonia; coherent."}
+{"id": "77701e46", "ok": true, "issues": [], "note": "Personal question about niqab doubts; coherent."}
+{"id": "f251c16e", "ok": true, "issues": [], "note": "Teen's personal question about hijab; coherent."}
+{"id": "ce3a8249", "ok": true, "issues": [], "note": "Doctor's answer on child absence seizures; coherent."}
+{"id": "a51e4d2a", "ok": true, "issues": [], "note": "Personal post about depression after rejection."}
+{"id": "ee1cf4dc", "ok": true, "issues": [], "note": "Personal question on implicit divorce wording."}
+{"id": "82ee71ba", "ok": true, "issues": [], "note": "Personal OCD question; coherent."}
+{"id": "8e1cf923", "ok": true, "issues": [], "note": "Psychiatrist's answer on benzodiazepines; coherent."}
+{"id": "012640ef", "ok": true, "issues": [], "note": "Personal question on divorce uttered in anger."}
+{"id": "22719352", "ok": true, "issues": [], "note": "Personal question on anxiety attacks."}
+{"id": "fa271ae3", "ok": true, "issues": [], "note": "Counselor's answer on depressive thinking; coherent."}
+{"id": "d3872038", "ok": true, "issues": [], "note": "Personal question on blood pressure and headache."}
+{"id": "9e2e1ec0", "ok": true, "issues": [], "note": "Follow-up personal post on anxiety at work; coherent."}
+{"id": "6446d659", "ok": true, "issues": [], "note": "Student's personal question about admirer."}
+{"id": "dada0d90", "ok": true, "issues": [], "note": "Psychiatrist's answer on social anxiety; coherent."}
+{"id": "19a82218", "ok": true, "issues": [], "note": "Personal post about family religiosity."}
+{"id": "054ed655", "ok": true, "issues": [], "note": "Doctor's answer on appetite loss; coherent."}
+{"id": "d60f68a4", "ok": true, "issues": [], "note": "Personal fiqh question on polygamous marriage terms."}
+{"id": "3c9e6543", "ok": true, "issues": [], "note": "Personal question on social phobia symptoms."}
+{"id": "d0803dfa", "ok": true, "issues": [], "note": "Husband's question about wife's episodes; coherent."}
+{"id": "988d8391", "ok": true, "issues": [], "note": "Doctor's answer on hair loss; refers to prior consultation, minor."}
+{"id": "e89e43a5", "ok": false, "issues": ["translated_foreign"], "note": "Reads as translation of English query (\"طلاق إسلاميا\", \"بنسبة 100%\")."}
+{"id": "e1296422", "ok": true, "issues": [], "note": "Personal question on menstruation; run-on, minor glued typo."}
+{"id": "b82cb79e", "ok": true, "issues": [], "note": "Personal emotional post; coherent."}
+{"id": "d55734aa", "ok": false, "issues": ["fragment_end"], "note": "Story cut off with \"...\" before any question."}
+{"id": "ce23170d", "ok": true, "issues": [], "note": "Wife's personal question about husband; coherent."}
+{"id": "06495174", "ok": true, "issues": [], "note": "Personal medical/sexual question; frank but not adult content."}
+{"id": "0ea7b570", "ok": true, "issues": [], "note": "Personal question on partnership loss; coherent."}
+{"id": "86ab1aa5", "ok": true, "issues": [], "note": "Personal post on moodiness."}
+{"id": "3ba4878a", "ok": true, "issues": [], "note": "Three-part personal question about aunt."}
+{"id": "6d2b63d9", "ok": true, "issues": [], "note": "OCD personal account; ends before question, acceptable excerpt."}
+{"id": "233d66d4", "ok": true, "issues": [], "note": "Personal post on low self-confidence."}
+{"id": "4bca7e04", "ok": true, "issues": [], "note": "Divorced mother's fiqh question on gift revocation; run-on."}
+{"id": "25a828a3", "ok": true, "issues": [], "note": "Counselor's answer on obsessive thoughts; coherent."}
+{"id": "7fd7a929", "ok": true, "issues": [], "note": "Personal post on mood swings; ends without question, acceptable."}
+{"id": "560d8925", "ok": true, "issues": [], "note": "Counselor's advice answer; coherent."}
+{"id": "c052b69e", "ok": true, "issues": [], "note": "Student's personal post on depression."}
+{"id": "112b154c", "ok": true, "issues": [], "note": "Psychiatrist's answer on obsessive number pattern."}
+{"id": "0c7596b1", "ok": true, "issues": [], "note": "Personal question about dream interpretation work."}
+{"id": "90502f3e", "ok": true, "issues": [], "note": "Doctor's answer on ganglion and lab tests."}
+{"id": "6a1c7d79", "ok": false, "issues": ["translated_foreign"], "note": "Likely translation of English query (Canada/US custody; \"يعاقبني\" calque)."}
+{"id": "59a3d962", "ok": true, "issues": [], "note": "Wife's personal question about in-laws."}
+{"id": "ccdd7c36", "ok": true, "issues": [], "note": "Personal fiqh question about mother's infidelity; glued \"خيراعلى\" typo."}
+{"id": "67230b38", "ok": true, "issues": [], "note": "Personal question on obsessive thoughts and Faverin."}
+{"id": "4da73cd0", "ok": true, "issues": [], "note": "Student's personal question on panic attacks."}
+{"id": "fbac700d", "ok": false, "issues": ["fragment_start", "fragment_end"], "note": "Opens with connective \"فعقار\"; ends raising addiction question unanswered."}
+{"id": "bd17a59d", "ok": true, "issues": [], "note": "Parent's question about daydreaming child."}
+{"id": "8986f277", "ok": true, "issues": [], "note": "Personal fiqh question citing a book; own words."}
+{"id": "cf40fe2e", "ok": true, "issues": [], "note": "Teen's personal post on irritability with children."}
+{"id": "a7e953a1", "ok": true, "issues": [], "note": "Personal question on regretting engagement."}
+{"id": "634ecb16", "ok": true, "issues": [], "note": "Personal post on grief and anxiety; coherent."}
+{"id": "e593e74f", "ok": true, "issues": [], "note": "Counselor's answer on time with kids and father."}
+{"id": "c8a636e2", "ok": true, "issues": [], "note": "Personal post on excessive daydreaming."}
+{"id": "938bd2a0", "ok": true, "issues": [], "note": "Accountant's personal fiqh question about unjust employer."}
+{"id": "9417e877", "ok": true, "issues": [], "note": "Psychiatrist's answer on head tightness; coherent."}
+{"id": "6530faee", "ok": true, "issues": ["dialect"], "note": "Personal medical question, mild Gulf colloquial (\"حبيت أسأل\")."}
+{"id": "cc6cf148", "ok": true, "issues": [], "note": "Counselor's marriage advice; one residual \"see these consultations\" line."}
+{"id": "80e57399", "ok": true, "issues": [], "note": "Doctor's answer on recurrent UTIs."}
+{"id": "e97c14a8", "ok": true, "issues": [], "note": "Personal question on mother's oath; coherent."}
+{"id": "8c37cecc", "ok": true, "issues": [], "note": "Counselor's answer on retreating into fantasy."}
+{"id": "299ed84f", "ok": true, "issues": [], "note": "Personal medical question on neck pain."}
+{"id": "39dbd5fb", "ok": true, "issues": [], "note": "Doctor's answer on marital sexual frequency; clinical, not adult."}
+{"id": "37dbe7ab", "ok": true, "issues": [], "note": "Counselor's answer to homesick student."}
+{"id": "89ba97b8", "ok": false, "issues": ["fragment_start"], "note": "Opens mid-sentence with cut prayer formula \"أن يجعل يومك خيرا\"."}
+{"id": "b6b1b580", "ok": true, "issues": [], "note": "Long personal fiqh question about benefits; coherent."}
+{"id": "60f06f06", "ok": true, "issues": [], "note": "Psychiatrist's answer with treatment plan."}
+{"id": "d2a44bb5", "ok": true, "issues": [], "note": "Personal post by teaching assistant; ends before question, acceptable."}
+{"id": "377dbd02", "ok": true, "issues": [], "note": "Counselor's answer on working abroad; inline verse with ***."}
+{"id": "21fc7d26", "ok": true, "issues": [], "note": "Doctor's answer on early pregnancy ultrasound."}
+{"id": "e59f1d58", "ok": true, "issues": [], "note": "Counselor's fiqh answer on engagement intimacy; frank, not adult."}
+{"id": "5b6ff2a2", "ok": true, "issues": [], "note": "Personal question on psychiatric medication."}

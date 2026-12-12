@@ -1,4 +1,5 @@
 import hashlib
+import json
 
 import httpx
 import pytest
@@ -33,8 +34,11 @@ def test_commitment_pins_a_commit_never_a_branch():
 class FakeHub:
     """Hub API + resolve + CDN for one repo."""
 
-    def __init__(self, *, private=False, lfs=True, branch_named_like_commit=False, served=BUNDLE):
+    def __init__(
+        self, *, private=False, lfs=True, branch_named_like_commit=False, served=BUNDLE, hotkeys=None
+    ):
         self.private, self.lfs, self.ambiguous, self.served = private, lfs, branch_named_like_commit, served
+        self.hotkeys = hotkeys  # sn32_hotkeys.txt at the commit (None: no such file)
         self.token = "hf_" + "t" * 30
         self.calls = []
 
@@ -56,6 +60,8 @@ class FakeHub:
         if p == f"/api/models/{REPO}/refs":
             names = [{"name": "main"}] + ([{"name": COMMIT}] if self.ambiguous else [])
             return httpx.Response(200, json={"branches": names, "tags": [], "converts": []})
+        if p == f"/{REPO}/resolve/{COMMIT}/sn32_hotkeys.txt" and self.hotkeys is not None:
+            return httpx.Response(200, content=("# ours\n" + "\n".join(self.hotkeys) + "\n").encode())
         if p == f"/{REPO}/resolve/{COMMIT}/bundle.tar":
             if req.method == "HEAD" and getattr(self, "head_down", False):
                 return httpx.Response(503)
@@ -66,8 +72,8 @@ class FakeHub:
             return httpx.Response(302, headers={"location": "https://cdn.example.org/b?sig=x"})
         return httpx.Response(404)
 
-    def client(self) -> HubClient:
-        return HubClient(http=httpx.Client(transport=httpx.MockTransport(self.handler)))
+    def client(self, **kw) -> HubClient:
+        return HubClient(http=httpx.Client(transport=httpx.MockTransport(self.handler)), **kw)
 
 
 def test_bundle_info_from_lfs_metadata():
@@ -123,13 +129,13 @@ def test_archive_checks_sha_and_refuses_plain_http(tmp_path):
 
 
 # --- submissions pinned by the commitment, crowns after the archive ------------------------------------
-def _world(tmp_path, hub, commitments):
+def _world(tmp_path, hub, commitments, **hub_kw):
     from humanizer_eval.intake import IntakeLimits
 
     from .test_intake import World
 
     w = World(tmp_path, limits=IntakeLimits(payment_poll_interval_s=0))
-    w.svc.hub = w.env.hub = hub.client()
+    w.svc.hub = w.env.hub = hub.client(**hub_kw)
     w.svc.commitment = lambda hk: commitments.get(hk)
     w.svc.secret_key = w.env.secret_key = bytes(range(32))
     w.env.archive = Archive(
@@ -314,3 +320,95 @@ def test_a_copier_of_a_private_commitment_is_dropped_even_before_the_sha_is_know
         w.worker.run_once()
     assert w.queue.get(t_sid).state == "failed"
     assert w.billing.accounts.hold(t_sid).status == "released"
+
+
+# --- private repos shared with our read account (owner's decision 2026-12-02) ---------------------
+ACCOUNT = "sn32-reader"
+
+
+def test_our_read_account_reads_a_shared_private_repo_and_the_pod_gets_a_signed_link():
+    hub = FakeHub(private=True)
+    ours = hub.client(read_token=hub.token, read_account=ACCOUNT)
+    assert ours.bundle_info(REPO, COMMIT).private  # no miner's token: ours
+    assert ours.can_download(REPO, COMMIT)
+    assert ours.download_url(REPO, COMMIT) == "https://cdn.example.org/b?sig=x"  # never the token
+    assert hub.token not in repr(ours)
+    assert not hub.client().can_download(REPO, COMMIT)  # without our account: not readable
+    not_shared = hub.client(read_token="hf_" + "z" * 30, read_account=ACCOUNT)
+    assert not not_shared.can_download(REPO, COMMIT)
+    with pytest.raises(HubError):
+        not_shared.bundle_info(REPO, COMMIT)
+    public = FakeHub()  # a public repo keeps the plain pinned URL
+    assert public.client(read_token=public.token).download_url(REPO, COMMIT).endswith("/bundle.tar")
+
+
+def test_a_private_repo_shared_with_our_account_is_evaluated(tmp_path):
+    from humanizer_eval.intake.client import SeedSigner
+
+    m = SeedSigner(b"\x05" * 32).ss58_address
+    hub = FakeHub(private=True, hotkeys=[m])
+    w = _world(tmp_path, hub, {m: (f"{REPO}@{COMMIT}", 50)}, read_token=hub.token, read_account=ACCOUNT)
+    assert w.svc.info()["private_repos"]["share_with"] == ACCOUNT
+    with pytest.raises(ValueError, match="no tokens"):  # the miner's own token is still refused
+        w.svc.submit_hf(m, hf_token="hf_" + "a" * 30)
+    r = w.svc.submit_hf(m)
+    sid = r["submission_id"]
+    assert "note" not in r["bundle"] and w.queue.get(sid).bundle_sha256 == SHA  # read at once, with ours
+    urls = []
+    runner_for = w.env.runner_for
+    w.env.runner_for = lambda sub: (urls.append(sub.bundle_url), runner_for(sub))[1]
+    w.pay(m)
+    w.converge()
+    assert w.worker.run_once()["state"] == "done"
+    assert urls and all(u == "https://cdn.example.org/b?sig=x" for u in urls)  # the pod: a signed link
+
+
+def test_a_private_repo_not_shared_with_our_account_is_refused_after_the_grace(tmp_path):
+    from humanizer_eval.intake.client import SeedSigner
+
+    hub = FakeHub(private=True)
+    m = SeedSigner(b"\x05" * 32).ss58_address
+    w = _world(tmp_path, hub, {m: (f"{REPO}@{COMMIT}", 50)},
+               read_token="hf_" + "z" * 30, read_account=ACCOUNT)  # fmt: skip
+    r = w.svc.submit_hf(m)
+    assert ACCOUNT in r["bundle"]["note"]
+    sid = r["submission_id"]
+    w.pay(m)
+    w.converge()
+    assert w.worker.run_once()["state"] == "paused"
+    w.t[0] += 16 * 60
+    assert w.worker.run_once()["state"] == "failed"
+    assert w.billing.accounts.hold(sid).status == "released"
+    assert f"shared with {ACCOUNT}" in json.dumps(w.svc.status(m, sid))
+
+
+def test_without_a_read_account_private_repos_are_not_offered(tmp_path):
+    w = _world(tmp_path, FakeHub(), {})
+    assert w.svc.info()["private_repos"] == {"allowed": False}
+
+
+def test_a_copied_commitment_of_a_private_repo_is_refused(tmp_path):
+    """Our account reads every repo shared with it: a private repo must name the hotkeys that may submit it
+    (sn32_hotkeys.txt at the pinned commit), else anyone could commit the author's public commitment string
+    and have the author's private model evaluated (and crowned) as theirs."""
+    from humanizer_eval.intake.client import SeedSigner
+
+    author = SeedSigner(b"\x05" * 32).ss58_address
+    thief = SeedSigner(b"\x06" * 32).ss58_address
+    hub = FakeHub(private=True, hotkeys=[author])
+    w = _world(tmp_path, hub, {thief: (f"{REPO}@{COMMIT}", 50)}, read_token=hub.token, read_account=ACCOUNT)
+    r = w.svc.submit_hf(thief)
+    assert "sn32_hotkeys.txt" in r["bundle"]["note"]
+    sid = r["submission_id"]
+    w.pay(thief)
+    w.converge()
+    assert w.worker.run_once()["state"] == "failed"
+    assert w.billing.accounts.hold(sid).status == "released"  # nothing charged
+    assert "sn32_hotkeys.txt" in json.dumps(w.svc.status(thief, sid))
+
+
+def test_bound_hotkeys_reads_the_list_and_tolerates_a_missing_file():
+    m = "5" + "A" * 47
+    hub = FakeHub(private=True, hotkeys=[m, "  # comment only", ""])
+    assert hub.client(read_token=hub.token).bound_hotkeys(REPO, COMMIT) == {m}
+    assert FakeHub(private=True).client(read_token="hf_" + "t" * 30).bound_hotkeys(REPO, COMMIT) == set()

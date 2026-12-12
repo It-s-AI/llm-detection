@@ -19,6 +19,11 @@ weights/            model files
 * `license` must be `MIT`, `Apache-2.0`, `BSD-3-Clause` or `OWNER-GRANT`.
 * The entrypoint receives batches of `batch_size` items `{"text", "lang", "genre"}` and returns one string per
   item, in order: `humanize(items: list[dict]) -> list[str]`.
+* `lang` is `"en"` (English) or `"ar"` (Modern Standard Arabic): a period holds both (start: half each). Route by
+  it as you like (one model, or one per language); the output must stay in the item's language. This example
+  uses one model for both: the prompt names the language (`src/prompt.py`), and an Arabic input whose rewrite
+  is not Arabic is returned unchanged. It was trained on English pairs only; add Arabic pairs (`"lang": "ar"` in
+  the pairs file) to train for both.
 * The harness image is `pytorch/pytorch:2.7.1-cuda12.8-cudnn9-runtime` (torch 2.7.1 is preinstalled; build
   your wheels with that image's pip, as below, so they match its Python). Your code
   runs as an unprivileged user on a read-only filesystem (writable: `/tmp`), with the bundle mounted at
@@ -28,7 +33,7 @@ weights/            model files
 ## How outputs are scored
 
 Every output goes through quality gates (meaning kept, same language and genre, natural text) that give it a
-level of 1, 0.5 or 0, then through the crown detectors (GPTZero, ZeroGPT, Pangram). The score combines how far
+level of 1, 0.5 or 0, then through the crown detectors (GPTZero, Pangram, Originality.ai). The score combines how far
 the detectors are from telling your outputs apart from human texts on the same topics and how human they
 rate your outputs, weighted by the quality level. See the competition spec for the exact metric.
 

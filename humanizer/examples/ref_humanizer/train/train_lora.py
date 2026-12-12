@@ -29,7 +29,7 @@ from prompt import build_prompt
 
 def encode(tok, row: dict, max_len: int) -> dict | None:
     prompt = tok.apply_chat_template(
-        [{"role": "user", "content": build_prompt(row["ai"], row.get("genre"))}],
+        [{"role": "user", "content": build_prompt(row["ai"], row.get("genre"), row.get("lang"))}],
         tokenize=False,
         add_generation_prompt=True,
     )

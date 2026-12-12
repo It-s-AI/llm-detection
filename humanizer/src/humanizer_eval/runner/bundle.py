@@ -72,6 +72,7 @@ class BundleInfo:
     size: int
     members: int
     manifest: Manifest
+    unpacked: int = 0  # bytes of the members (what unpacking writes), summed from the tar headers
 
 
 def _safe_name(name: str) -> bool:
@@ -121,7 +122,7 @@ def inspect_bundle(path: Path | str, max_bytes: int = MAX_BUNDLE_BYTES) -> Bundl
                 manifest_raw = fobj.read(MAX_MANIFEST_BYTES + 1) if fobj else None
     if manifest_raw is None:
         raise BundleError("submission.json missing")
-    return BundleInfo(h.hexdigest(), size, n, Manifest.parse(manifest_raw))
+    return BundleInfo(h.hexdigest(), size, n, Manifest.parse(manifest_raw), unpacked=total)
 
 
 def pack_bundle(src_dir: Path | str, out_path: Path | str) -> Path:
@@ -145,4 +146,4 @@ if __name__ == "__main__":  # on the evaluation pod: `python3 inspect_bundle.py 
         print(f"invalid bundle: {e}", file=sys.stderr)
         raise SystemExit(1) from None
     print(json.dumps({"sha256": info.sha256, "size": info.size, "members": info.members,
-                      "name": info.manifest.name}))  # fmt: skip
+                      "name": info.manifest.name, "unpacked": info.unpacked}))  # fmt: skip

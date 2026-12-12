@@ -13,12 +13,13 @@ even when an asymmetry would be unlikely or would favour nobody on average:
 * **Detector models.** A vendor can change its model silently, between periods (then cached scores of
   H come from the old model) or in the middle of a period. H, the king and every challenger must be
   scored by the same model. Every scored text is checked by the model version the vendor reports (GPTZero,
-  Pangram). On top of that, for every detector, the two texts of H whose scores are closest to 0.5 (where a
-  model change shows) are canaries: when the period is loaded they are scored again without the cache and
-  must match H's stored scores, and before each evaluation they are scored again and must still match. Any
-  difference pauses the evaluations (``ConditionsChanged``) until the owner rescores H and the king
-  (``scripts/rescore_period.py``); a problem found when the period is loaded does the same (the server
-  stays up, nothing is evaluated). ``canary_tol`` absorbs the vendor's own noise only.
+  Pangram). On top of that, for every detector and every language of H, the two texts of H in that language
+  whose scores are closest to 0.5 (where a model change shows) are canaries: when the period is loaded
+  they are scored again without the cache and must match H's stored scores, and before each evaluation
+  they are scored again and must still match. Any difference pauses the evaluations
+  (``ConditionsChanged``) until the owner rescores H and the king (``scripts/rescore_period.py``); a
+  problem found when the period is loaded does the same (the server stays up, nothing is evaluated).
+  ``canary_tol`` absorbs the vendor's own noise only.
 """
 
 from __future__ import annotations
@@ -60,7 +61,13 @@ CANARY_TOL_BY_DETECTOR = {"gptzero": 0.02, "winston": 0.005}  # Winston: odd ans
 #: Originality.ai (model-5.0) answers a text the same way almost always: on a fixed 40-text panel 17 of 520
 #: answers were off (2026-11-28..30), mostly by 0.01, but once 8 of 40 in one run by up to 0.07, all back
 #: 30 s later: median of 3 calls, a difference confirmed by 3 more calls a minute later (out of the burst)
-CANARY_REPEATS = {"winston": 5, "originality": 3}
+#: GPTZero (2026-11-04-base) has two backends that answer the same text with different values, about half
+#: the calls each, independently per text: 30 calls on the p2 canaries 2026-12-03 gave 0.5992 / 0.6062 on
+#: one and 0.3178 / 0.2496 on the other (the 0.0682 "move" that held the queue 2026-11-27 and 2026-12-02).
+#: A median of a 50/50 mix is a coin toss, so a GPTZero canary passes when ANY of 5 calls gives its stored
+#: value (a model change moves every answer); a miss is confirmed by 5 more (P(false hold) ~ 2^-10 per text)
+CANARY_REPEATS = {"winston": 5, "originality": 3, "gptzero": 5}
+CANARY_MATCH_ANY = frozenset({"gptzero"})
 CANARY_CONFIRM_DELAY_S = {"originality": 60.0}
 #: candidates tried per repeated detector to find ``CANARIES_PER_DETECTOR`` agreeing ones: most must agree
 CANARY_CANDIDATES = 6
@@ -87,6 +94,15 @@ def scoring_fingerprint(
 def versions(results: Sequence[Any]) -> list[str]:
     """Model versions reported in detector results (sorted, distinct; empty if the vendor reports none)."""
     return sorted({r.version for r in results if getattr(r, "ok", True) and r.version})
+
+
+def versions_by_lang(results: Sequence[Any], langs: Sequence[str]) -> dict[str, list[str]]:
+    """``versions`` per language of the texts: a vendor may route each language to its own model (GPTZero:
+    ``...-base`` for English, ``...-multilingual`` for Arabic), which is not a model change."""
+    by: dict[str, list[Any]] = {}
+    for r, lang in zip(results, langs, strict=True):
+        by.setdefault(lang or "en", []).append(r)
+    return {lang: versions(rs) for lang, rs in sorted(by.items())}
 
 
 class CanaryUnavailable(RuntimeError):
@@ -118,9 +134,19 @@ def _canary_runs(name: str, det: Any, texts: Sequence[str], n: int | None = None
     return [list(col) for col in zip(*runs, strict=True)]
 
 
-def _canary_scores(name: str, det: Any, texts: Sequence[str]) -> list[float]:
-    """The canary texts' scores now: the median of ``CANARY_REPEATS[name]`` uncached calls per text."""
-    return [_median(c) for c in _canary_runs(name, det, texts)]
+def _gap(name: str, answers: Sequence[float], want: float) -> float:
+    """How far a canary's answers now are from its stored score: the median's distance, or for a vendor
+    with several backends (``CANARY_MATCH_ANY``) the nearest answer's."""
+    if name in CANARY_MATCH_ANY:
+        return min(abs(a - want) for a in answers)
+    return abs(_median(answers) - want)
+
+
+def _canary_score(name: str, answers: Sequence[float], want: float) -> float:
+    """The score kept for a canary: the median, or the answer nearest H's stored one (CANARY_MATCH_ANY)."""
+    if name in CANARY_MATCH_ANY:
+        return min(answers, key=lambda a: abs(a - want))
+    return _median(answers)
 
 
 def pick_canaries(texts: Sequence[str], scores: Sequence[float], k: int = CANARIES_PER_DETECTOR) -> list[int]:
@@ -134,30 +160,60 @@ def take_baseline(
     watch: Mapping[str, Any] | None,
     human_texts: Sequence[str] = (),
     human_scores: Mapping[str, Sequence[float]] | None = None,
+    human_langs: Sequence[str] | None = None,
 ) -> dict[str, Any]:
     """The detector models H was scored by: their versions, and canaries (texts of H scored again now,
-    without the cache, which must match H's stored scores). ``watch`` holds the same detectors uncached."""
+    without the cache, which must match H's stored scores). ``watch`` holds the same detectors uncached.
+
+    Canaries are picked per language of H (``human_langs``, default all English): ``CANARIES_PER_DETECTOR``
+    per (detector, language), since a vendor can change its non-English model or routing alone (design 08).
+    An English-only H gets exactly the canaries it got before."""
     out: dict[str, Any] = {}
+    langs = list(human_langs) if human_langs is not None else ["en"] * len(human_texts)
+    if len(langs) != len(human_texts):
+        raise ValueError("human_langs must name the language of every human text")
+    groups: dict[str, list[int]] = {}
+    for i, lang in enumerate(langs):
+        groups.setdefault(lang or "en", []).append(i)
     for name, vers in sorted(human_versions.items()):
-        vers = sorted(vers)
-        if len(vers) > 1:
-            raise RuntimeError(f"{name}: the human reference set was scored across a model change {vers}")
+        # per language (a dict) when the caller knows the texts' languages: one model per language
+        per_lang = vers if isinstance(vers, Mapping) else {"": vers}
+        for lang, vs in per_lang.items():
+            if len(set(vs)) > 1:
+                where = f" ({lang})" if lang else ""
+                raise RuntimeError(
+                    f"{name}: the human reference set{where} was scored across a model change {sorted(vs)}"
+                )
+        vers = sorted({v for vs in per_lang.values() for v in vs})
         entry: dict[str, Any] = {"versions": vers}
         hs = (human_scores or {}).get(name)
         if watch is not None and name in watch and human_texts and hs is not None:
             k = CANARIES_PER_DETECTOR
             repeated = name in CANARY_REPEATS
-            idx = pick_canaries(human_texts, hs, CANARY_CANDIDATES if repeated else k)
-            fresh = _canary_scores(name, watch[name], [human_texts[i] for i in idx])
-            agree = [j for j, i in enumerate(idx) if abs(fresh[j] - float(hs[i])) <= canary_tol(name)]
-            # a repeated detector: a stored H answer can be the odd one; a stale H (older model) moves most
-            if (repeated and 2 * len(agree) <= len(idx)) or (not repeated and len(agree) < len(idx)):
-                stale = max(abs(f - float(hs[i])) for f, i in zip(fresh, idx, strict=True))
-                raise RuntimeError(
-                    f"{name}: H's stored scores differ from the vendor's current model by {stale:.4g} "
-                    "(cached from an older model?): rescore with scripts/rescore_period.py"
-                )
-            use = agree[:k] if repeated else list(range(len(idx)))
+            # per language: candidates among that language's texts (indices into H), one batch of calls
+            n_pick = CANARY_CANDIDATES if repeated else k
+            per = [
+                [g[j] for j in pick_canaries([human_texts[i] for i in g], [hs[i] for i in g], n_pick)]
+                for _, g in sorted(groups.items(), key=lambda kv: (kv[0] != "en", kv[0]))
+            ]
+            idx = [i for p in per for i in p]
+            runs = _canary_runs(name, watch[name], [human_texts[i] for i in idx])
+            fresh = [_canary_score(name, r, float(hs[i])) for r, i in zip(runs, idx, strict=True)]
+            use: list[int] = []
+            start = 0
+            for p in per:
+                js = list(range(start, start + len(p)))
+                start += len(p)
+                agree = [j for j in js if _gap(name, runs[j], float(hs[idx[j]])) <= canary_tol(name)]
+                # a repeated detector: a stored H answer can be the odd one; a stale H (older model)
+                # moves most
+                if (repeated and 2 * len(agree) <= len(js)) or (not repeated and len(agree) < len(js)):
+                    stale = max(abs(fresh[j] - float(hs[idx[j]])) for j in js)
+                    raise RuntimeError(
+                        f"{name}: H's stored scores differ from the vendor's current model by {stale:.4g} "
+                        "(cached from an older model?): rescore with scripts/rescore_period.py"
+                    )
+                use += agree[:k] if repeated else js
             entry["canary"] = {"texts": [human_texts[idx[j]] for j in use], "scores": [fresh[j] for j in use]}
         out[name] = entry
     return out
@@ -174,17 +230,17 @@ def check(baseline: Mapping[str, Any] | None, watch: Mapping[str, Any] | None,
     problems: list[str] = []
     for name, b in baseline.items():
         got = sorted(set((seen or {}).get(name, ())))
-        if b.get("versions") and got and got != b["versions"]:
+        if b.get("versions") and got and set(got) - set(b["versions"]):  # a run may see one language only
             problems.append(f"{name}: model version {got} differs from the period's {b['versions']}")
         if b.get("canary") and watch is not None and name in watch:
             texts, want = b["canary"]["texts"], b["canary"]["scores"]
             runs = _canary_runs(name, watch[name], texts)
-            diff = max((abs(_median(r) - y) for r, y in zip(runs, want, strict=True)), default=0.0)
+            diff = max((_gap(name, r, y) for r, y in zip(runs, want, strict=True)), default=0.0)
             if diff > canary_tol(name) and name in CANARY_REPEATS:  # confirm: an odd answer is outvoted
                 time.sleep(CANARY_CONFIRM_DELAY_S.get(name, 0.0))
                 more = _canary_runs(name, watch[name], texts)
                 runs = [r + m for r, m in zip(runs, more, strict=True)]
-                diff = max((abs(_median(r) - y) for r, y in zip(runs, want, strict=True)), default=0.0)
+                diff = max((_gap(name, r, y) for r, y in zip(runs, want, strict=True)), default=0.0)
             if diff > canary_tol(name):
                 problems.append(
                     f"{name}: canary scores moved by {diff:.4g} since the period's human texts were scored"

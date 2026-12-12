@@ -10,6 +10,15 @@ Register heuristic (dev, deterministic, documented in docs/design/02-pool.md):
 
 It is a cheap proxy (e.g. polite business email lands near the threshold); the raw ``register_score`` is
 stored so the threshold can be changed without a rebuild.
+
+Arabic (design 08; computed on ``lang.fold``-ed text, Arabic has no contractions or case):
+
+    informal = 3*dialect markers (مش، ايش، شو، هيك، عشان، دلوقتي، كده، بدي، ليش، يعني, ...)
+             + 0.5*first/second-person pronouns + 2*'!' + 0.5*'?' + 1*'...' + 3*emoji/laughter
+             + 2*letter elongation ("جمييييل")                                 (all per 100 words)
+    formal   = 2*bookish connectives (وبالتالي، علاوة على ذلك، فضلا عن، إلا أن، من ناحية أخرى، حيث إن, ...)
+             + 1*masdar-pattern words (استفعال، افتعال، انفعال، تفعيل، مفاعلة)
+    score    = informal - formal;   informal if score > REGISTER_THRESHOLD_AR
 """
 
 from __future__ import annotations
@@ -17,6 +26,8 @@ from __future__ import annotations
 import hashlib
 import re
 from dataclasses import asdict, dataclass
+
+from humanizer_eval.lang import fold, words
 
 LengthBins = tuple[tuple[int, int, str], ...]
 
@@ -99,7 +110,9 @@ _CONNECTORS = frozenset(
 _NOMINAL = re.compile(r"\b[a-z]{3,}(?:tion|sion|ment|ity|ness|ance|ence|ism|ology)s?\b")
 
 
-def register_score(text: str) -> float:
+def register_score(text: str, lang: str = "en") -> float:
+    if lang == "ar":
+        return register_score_ar(text)
     t = text.replace("’", "'")
     words = re.findall(r"[A-Za-z']+", t)
     n = max(len(words), 1)
@@ -123,8 +136,111 @@ def register_score(text: str) -> float:
     return round(informal - formal, 4)
 
 
-def register(text: str, threshold: float = REGISTER_THRESHOLD) -> str:
-    return "informal" if register_score(text) > threshold else "formal"
+def register_threshold(lang: str = "en") -> float:
+    return REGISTER_THRESHOLD_AR if lang == "ar" else REGISTER_THRESHOLD
+
+
+def register(text: str, threshold: float | None = None, lang: str = "en") -> str:
+    t = register_threshold(lang) if threshold is None else threshold
+    return "informal" if register_score(text, lang) > t else "formal"
+
+
+# --------------------------------------------------------------------------- register (Arabic)
+#: calibrated on pool-ar-v1 (docs/reports/16-arabic-pool.md): forum/review mostly informal, academic/news
+#: almost all formal
+REGISTER_THRESHOLD_AR = 0.0
+
+# dialect function words (folded spelling); only words that are not also common MSA words
+_AR_DIALECT = frozenset(
+    fold(w, "ar")
+    for w in """
+    مش مو موش ايش إيش شو شنو وش ليش ليه هيك هيكي كده كدا كدة دلوقتي دلوقت عشان علشان عشانك بدي بدك بدنا
+    يعني اللي إللي ازاي إزاي إزيك ازيك عايز عايزة عاوز عاوزة هلق هلأ هلا منيح كتير كتيرة هاد هادا هادي
+    هاي احنا إحنا انتو إنتو انتوا خلاص زي زيي اوي أوي بس مافي مفيش مفيش ماكو اكو هسه هسع ياريت
+    والله ولله بجد بردو برضو برضه برده طيب ايوه أيوه ايوة اه آه لسه لسا لسة كمان حاجات ماعرفش مابعرف
+    بعرف بعرفش هيدا هيدي شوي شوية شويه تبع تبعي تبعك مشان منشان يلا يالله ياخي ههه هههه ههههه
+    اوكي اوكى سوري ياجماعة ياشباب
+    """.split()
+)
+_AR_PRONOUN = frozenset(
+    fold(w, "ar")
+    for w in "أنا انا أنت انت أنتِ انتي أنتم انتم أنتما أنتن نحن احنا إحنا لي لك عندي عندك معي معك".split()
+)
+_AR_CONNECTIVES = tuple(
+    fold(p, "ar")
+    for p in (
+        "وبالتالي",
+        "بالتالي",
+        "علاوة على ذلك",
+        "فضلا عن",
+        "إلا أن",
+        "الا ان",
+        "من ناحية أخرى",
+        "من جهة أخرى",
+        "حيث إن",
+        "حيث أن",
+        "إذ إن",
+        "كما أن",
+        "بالإضافة إلى",
+        "إضافة إلى",
+        "ومن ثم",
+        "ومن ثمّ",
+        "في حين",
+        "وفقا ل",
+        "نظرا ل",
+        "بناء على",
+        "على الرغم من",
+        "فيما يتعلق",
+        "تجدر الإشارة",
+        "وعليه",
+        "لذا فإن",
+        "مما يؤدي",
+        "ولا سيما",
+        "لا سيما",
+        "بيد أن",
+    )
+)
+_AR_CONNECTIVE_RE = re.compile(r"(?<!\w)(?:" + "|".join(re.escape(p) for p in _AR_CONNECTIVES) + r")(?!\w)")
+# masdar (verbal noun) patterns of derived forms, on a word stripped of proclitics و/ف/ب/ل/ك + ال
+_AR_MASDAR = re.compile(r"^(?:است..ا.|ا.ت.ا.|ان..ا.|ت..ي.|م.ا..ه|ت.ا..)(?:ه|ات)?$")
+_AR_PROCLITIC = re.compile(r"^(?:[وف]?(?:[بلك])?ال|[وف]?[بلك]|[وف])(?=...)")
+_AR_ELONGATION = re.compile(r"([ء-ي])\1{2,}")
+_EMOJI = re.compile("[\U0001f300-\U0001faff\u2600-\u27bf]")
+_AR_LAUGH = re.compile(r"(?:ه){3,}|(?:خخخ)")
+
+
+def register_score_ar(text: str) -> float:
+    """Arabic register score (formula in the module docstring); positive leans informal."""
+    f = fold(text, "ar")
+    toks = words(text, "ar")
+    n = max(len(toks), 1)
+    per100 = 100.0 / n
+    informal = (
+        3.0 * sum(t in _AR_DIALECT for t in toks)
+        + 0.5 * sum(t in _AR_PRONOUN for t in toks)
+        + 2.0 * f.count("!")
+        + 0.5 * f.count("?")
+        + 1.0 * (f.count("...") + f.count("…"))
+        + 3.0 * (len(_EMOJI.findall(text)) + len(_AR_LAUGH.findall(f)))
+        + 2.0 * len(_AR_ELONGATION.findall(f))
+    ) * per100
+    formal = (
+        2.0 * len(_AR_CONNECTIVE_RE.findall(f))
+        + 1.0 * sum(bool(_AR_MASDAR.match(_AR_PROCLITIC.sub("", t))) for t in toks)
+    ) * per100
+    return round(informal - formal, 4)
+
+
+DIALECT_MIN_MARKERS = 3
+DIALECT_MIN_PER100 = 1.5
+
+
+def dialect_tag(text: str) -> bool:
+    """Cheap dialect tag of an Arabic text (statistics only, not a filter): >= 3 dialect function words and
+    >= 1.5 per 100 words. MSA texts with a quoted colloquial phrase stay untagged."""
+    toks = words(text, "ar")
+    n = sum(t in _AR_DIALECT for t in toks)
+    return n >= DIALECT_MIN_MARKERS and n * 100.0 / max(len(toks), 1) >= DIALECT_MIN_PER100
 
 
 # --------------------------------------------------------------------------- record
@@ -143,6 +259,7 @@ class TextRecord:
     date_evidence: str  # "row" | "dataset"
     cluster_id: str = ""
     cluster_label: str = ""
+    lang: str = "en"  # design 08; pools written before the field read as English
 
     @classmethod
     def from_text(
@@ -155,9 +272,10 @@ class TextRecord:
         date: str = "",
         date_evidence: str,
         bins: LengthBins = LENGTH_BINS,
+        lang: str = "en",
     ) -> TextRecord:
         n = word_count(text)
-        score = register_score(text)
+        score = register_score(text, lang)
         return cls(
             text_id=text_id(text),
             text=text,
@@ -166,10 +284,11 @@ class TextRecord:
             source_doc_id=source_doc_id,
             word_count=n,
             length_bin=length_bin(n, bins),
-            register="informal" if score > REGISTER_THRESHOLD else "formal",
+            register="informal" if score > register_threshold(lang) else "formal",
             register_score=score,
             date=date,
             date_evidence=date_evidence,
+            lang=lang,
         )
 
     def to_row(self) -> dict:

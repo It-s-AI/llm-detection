@@ -1,0 +1,180 @@
+{"id": "33b509c2", "ok": true, "issues": [], "note": "Mystical literary prose, classical style, coherent."}
+{"id": "1b7917e6", "ok": true, "issues": ["dialect"], "note": "Egyptian colloquial reader review, genuine opinion."}
+{"id": "180afba0", "ok": true, "issues": [], "note": "Native short fiction excerpt, coherent."}
+{"id": "9a3a7b7b", "ok": false, "issues": ["compilation"], "note": "Jokes list plus unrelated aphorisms and Ali quote stitched together."}
+{"id": "881961da", "ok": true, "issues": ["dialect"], "note": "Egyptian colloquial book review, rambling but genuine."}
+{"id": "43522736", "ok": true, "issues": [], "note": "Native short story with foreign-named characters, coherent."}
+{"id": "9aff754a", "ok": true, "issues": [], "note": "Informational article on salt, clean."}
+{"id": "7d26252b", "ok": true, "issues": [], "note": "Amateur native fiction excerpt."}
+{"id": "1b167f9e", "ok": false, "issues": ["fragment_end"], "note": "Review ends introducing first of two plot parts, cut off."}
+{"id": "36e16c68", "ok": true, "issues": [], "note": "Native rural fiction, coherent."}
+{"id": "86148006", "ok": true, "issues": [], "note": "Reader review summarising plot, many typos, native."}
+{"id": "062b62db", "ok": true, "issues": [], "note": "Informational article on value of time."}
+{"id": "e5dd19b9", "ok": true, "issues": [], "note": "Thoughtful native review of Qusaibi book."}
+{"id": "465a5ccc", "ok": true, "issues": [], "note": "Native fiction; harassment scene, suggestive but not explicit."}
+{"id": "8e9f6792", "ok": true, "issues": ["dialect"], "note": "Egyptian colloquial novel review."}
+{"id": "2ee433fa", "ok": true, "issues": [], "note": "Article on national unity, clean."}
+{"id": "ec36d6e3", "ok": true, "issues": [], "note": "Article on marine environment, clean."}
+{"id": "3a796cff", "ok": true, "issues": [], "note": "Early-modern style dialogue fiction, coherent."}
+{"id": "da47371b", "ok": true, "issues": [], "note": "Amateur informational piece on ablution; some errors."}
+{"id": "2154a815", "ok": true, "issues": [], "note": "Article on computer networks, typos but native."}
+{"id": "0868a5fd", "ok": false, "issues": ["fragment_start"], "note": "Opens mid-story with speaker label and undefined 'her'; messy dialogue."}
+{"id": "195d5273", "ok": true, "issues": [], "note": "Early-modern Egyptian social fiction, coherent."}
+{"id": "b5234d94", "ok": false, "issues": ["chrome", "fragment_start"], "note": "Serialized erotic-tinged fiction, ends 'يتبع ...', opens mid-scene."}
+{"id": "a79ac2ad", "ok": false, "issues": ["fragment_end"], "note": "Ends on dangling 'وكانت كلماته كالتالي :'."}
+{"id": "379973ed", "ok": true, "issues": [], "note": "Article on Teacher's Day, clean."}
+{"id": "5c91a70c", "ok": true, "issues": [], "note": "Article on reading importance."}
+{"id": "c253e38d", "ok": true, "issues": [], "note": "Self-help article on overcoming sadness."}
+{"id": "ac2107b9", "ok": false, "issues": ["other"], "note": "Headings stripped, leaving broken orphan fragments like '( وهي تشمل...)'."}
+{"id": "dc199458", "ok": true, "issues": [], "note": "Expository piece on football, school-essay style."}
+{"id": "20d65195", "ok": true, "issues": [], "note": "Native novel review, genuine opinion."}
+{"id": "9a00361d", "ok": false, "issues": ["wrong_genre"], "note": "Thousand and One Nights tale, not an article/blog."}
+{"id": "ef636a78", "ok": true, "issues": [], "note": "Native review of Kawakibi-type book, thoughtful."}
+{"id": "af192f07", "ok": false, "issues": ["fragment_end"], "note": "Ends announcing a recipe that was removed."}
+{"id": "d53af2eb", "ok": true, "issues": [], "note": "Satirical character sketch, literary native prose."}
+{"id": "e0035a72", "ok": true, "issues": [], "note": "Native review of Mahfouz's Harafish."}
+{"id": "1ff2d138", "ok": true, "issues": [], "note": "Literary first-person prose, coherent."}
+{"id": "b2d4131a", "ok": true, "issues": [], "note": "Native novel review, genuine opinion."}
+{"id": "6054e83c", "ok": false, "issues": ["translated_foreign"], "note": "Arabic rendering of Tolstoy's 'Coffee-House of Surat'."}
+{"id": "6c2e5f75", "ok": true, "issues": [], "note": "Article on fashion design, clean."}
+{"id": "968bafef", "ok": true, "issues": [], "note": "Native novel review, unpunctuated but coherent."}
+{"id": "784c03b7", "ok": true, "issues": [], "note": "Historical fiction excerpt (Abbasid court), coherent."}
+{"id": "40518153", "ok": true, "issues": [], "note": "Native review objecting to novel's explicit content."}
+{"id": "a0981377", "ok": false, "issues": ["wrong_genre"], "note": "Meditation on writing reviews; never discusses any book."}
+{"id": "36b07e5e", "ok": true, "issues": [], "note": "Expository article on peace, clean."}
+{"id": "74cbd988", "ok": true, "issues": [], "note": "Native travel-book review."}
+{"id": "c83af07b", "ok": true, "issues": [], "note": "Article on Abbasid mathematics, clean."}
+{"id": "223056b6", "ok": false, "issues": ["fragment_end", "other"], "note": "Poem quotations removed; ends on dangling 'فإني أراه:'."}
+{"id": "124f10b9", "ok": true, "issues": ["dialect"], "note": "Mixed Egyptian/MSA novel review, unpunctuated."}
+{"id": "5d5d0eb4", "ok": true, "issues": [], "note": "Article on camel urine therapy, clean."}
+{"id": "c8a49ade", "ok": true, "issues": [], "note": "Native short fiction, coherent."}
+{"id": "31c8a0cd", "ok": true, "issues": ["dialect"], "note": "Egyptian colloquial review of horror novel, genuine critique."}
+{"id": "c7189774", "ok": true, "issues": [], "note": "Native review of book on revolutions and Islamists."}
+{"id": "9e82106d", "ok": true, "issues": [], "note": "Article on child hyperactivity, clean."}
+{"id": "c0939293", "ok": false, "issues": ["other"], "note": "Stray asterisk separators and interpolated editorial aside in historical narrative."}
+{"id": "478ee078", "ok": true, "issues": [], "note": "Article on begging in Islam, clean."}
+{"id": "8f212df0", "ok": false, "issues": ["quotations"], "note": "Short intro then mostly quoted Goweida poetry."}
+{"id": "7e7f0283", "ok": true, "issues": [], "note": "Article on career success, minor typo."}
+{"id": "f2b16a1a", "ok": false, "issues": ["fragment_end"], "note": "Ends on 'وهو ينشد لنفسه:' with verse removed."}
+{"id": "b98b2747", "ok": true, "issues": [], "note": "Native romance fiction excerpt."}
+{"id": "94657c80", "ok": false, "issues": ["wrong_genre"], "note": "Argumentative essay on women writers, not fiction."}
+{"id": "af4970a4", "ok": true, "issues": [], "note": "Article on visible hand veins, clean."}
+{"id": "573b77a0", "ok": true, "issues": [], "note": "Native review of Bahaa Taher story collection."}
+{"id": "cdbcf139", "ok": false, "issues": ["other"], "note": "Review drifts into reproduced old fan letter, apparently cut off."}
+{"id": "41f13418", "ok": true, "issues": [], "note": "Article on Gambia, clean."}
+{"id": "3d57d677", "ok": true, "issues": [], "note": "Biographical article on Muhammad Ali Pasha."}
+{"id": "9e1ddddd", "ok": true, "issues": [], "note": "Article on Jericho, clean."}
+{"id": "0d8834d2", "ok": true, "issues": [], "note": "Early-modern Egyptian dialogue fiction."}
+{"id": "dc41fa05", "ok": true, "issues": [], "note": "Native review of Maalouf's Les Identités meurtrières, typos."}
+{"id": "69e35a51", "ok": true, "issues": ["dialect"], "note": "Egyptian colloquial sarcastic novel review."}
+{"id": "aa8d28ec", "ok": true, "issues": [], "note": "Native review of Ahmed Helmy book."}
+{"id": "a9e473e9", "ok": true, "issues": [], "note": "Article on Battle of Karameh, clean."}
+{"id": "0bd0012d", "ok": true, "issues": [], "note": "Numbered-points review of Azazeel, Egyptian-tinged."}
+{"id": "af526b3a", "ok": true, "issues": [], "note": "Enthusiastic native novel review."}
+{"id": "ed5a5a30", "ok": true, "issues": [], "note": "Native review of generational novel."}
+{"id": "75f9a2ac", "ok": true, "issues": [], "note": "Native critical review of Mosteghanemi novel."}
+{"id": "69f56338", "ok": true, "issues": [], "note": "Historical fiction excerpt (Cordoba), coherent."}
+{"id": "067f3819", "ok": true, "issues": [], "note": "Article on Naskh calligraphy."}
+{"id": "4592d8fd", "ok": true, "issues": [], "note": "Native first-person fiction excerpt."}
+{"id": "d4baab3e", "ok": true, "issues": [], "note": "Personal review of Saq al-Bambu."}
+{"id": "4e868967", "ok": false, "issues": ["fragment_end"], "note": "Review cut mid-argument listing Mahfouz searchers, never reaches its book."}
+{"id": "8c60e68b", "ok": false, "issues": ["chrome"], "note": "Opens with glued platform/date stamp 'أبجد في 25/05/2013.'"}
+{"id": "7698d731", "ok": true, "issues": [], "note": "Article on Abbasid banner, clean."}
+{"id": "a016f333", "ok": false, "issues": ["fragment_end", "other"], "note": "Sign text missing ('تقول ،'); ends mid-scene 'وتحدثت إحداهن..'."}
+{"id": "a2834c3a", "ok": true, "issues": [], "note": "Native humorous fable excerpt about a shoe."}
+{"id": "1107134d", "ok": true, "issues": [], "note": "Reflective native review of Crime and Punishment."}
+{"id": "f7bd1dc1", "ok": true, "issues": [], "note": "Native review of novel, many typos."}
+{"id": "078414c6", "ok": true, "issues": [], "note": "Poetic prose with author's date line; tatweel stylization."}
+{"id": "0bd561b7", "ok": true, "issues": [], "note": "Article on archaeology, clean."}
+{"id": "71f28782", "ok": false, "issues": ["quotations"], "note": "One-line praise then long Kanafani quotations."}
+{"id": "a348ee3d", "ok": true, "issues": [], "note": "Native enthusiastic novel review."}
+{"id": "67cdf23f", "ok": false, "issues": ["wrong_genre"], "note": "Historical exposition on Fustat with book cross-reference, barely fiction."}
+{"id": "06e7950b", "ok": true, "issues": [], "note": "Early-modern Egyptian dialogue fiction, coherent."}
+{"id": "8bd87031", "ok": true, "issues": [], "note": "Thoughtful native novel review."}
+{"id": "54d45784", "ok": false, "issues": ["quotations", "wrong_genre"], "note": "Entirely Gibran's The Prophet passages, no review."}
+{"id": "c6566caf", "ok": true, "issues": [], "note": "Parenting article on stubborn children."}
+{"id": "fafc2877", "ok": true, "issues": [], "note": "Native surreal short story, coherent."}
+{"id": "9c8ead64", "ok": true, "issues": [], "note": "Article on bribery, clean."}
+{"id": "80905d67", "ok": false, "issues": ["chrome"], "note": "Ends with glued posting date 'في الجمعة، 22 يونيو 2018'."}
+{"id": "36d9b9dd", "ok": true, "issues": [], "note": "Native first-person short story."}
+{"id": "4d59b1e6", "ok": true, "issues": ["dialect"], "note": "Egyptian colloquial plot-analysis review, crude slang."}
+{"id": "1e935724", "ok": true, "issues": [], "note": "Native review of historical mystery novel."}
+{"id": "5a6680b9", "ok": true, "issues": [], "note": "Rhymed-prose original Arabic fiction set in ancient Samos."}
+{"id": "bc2fe5d6", "ok": true, "issues": [], "note": "Article on ozone layer, clean."}
+{"id": "71f366c8", "ok": true, "issues": [], "note": "Article on bariatric surgery; inline heading residue minor."}
+{"id": "06123a79", "ok": true, "issues": [], "note": "Native negative review of Abdo Khal novel, playful ending."}
+{"id": "bd839021", "ok": true, "issues": [], "note": "Article on Firefox history and ads."}
+{"id": "601184fb", "ok": true, "issues": [], "note": "Historical fiction dialogue (Cordoba), coherent."}
+{"id": "4620702e", "ok": true, "issues": [], "note": "Native enthusiastic novel review."}
+{"id": "311782e1", "ok": true, "issues": [], "note": "Article on solar energy, clean."}
+{"id": "19504402", "ok": true, "issues": [], "note": "Native review of Mahfouz's Ibn Fattouma."}
+{"id": "d9ffae61", "ok": true, "issues": [], "note": "Article on Somalia, clean."}
+{"id": "df6040fe", "ok": true, "issues": [], "note": "Self-help article on ambition."}
+{"id": "cb0d0686", "ok": true, "issues": [], "note": "Historical fiction on Umayyad mawali, literary."}
+{"id": "c979a5f0", "ok": false, "issues": ["wrong_genre"], "note": "Expository treatise on civilization with numbered pillars, not fiction."}
+{"id": "f352296f", "ok": true, "issues": [], "note": "Historical fiction prison-release scene, coherent."}
+{"id": "d8bf3c70", "ok": true, "issues": [], "note": "Biographical article on Tom Cruise, some factual errors."}
+{"id": "77779bd3", "ok": true, "issues": ["dialect"], "note": "Egyptian colloquial review of Radwa Ashour's Granada."}
+{"id": "5d0e8ea0", "ok": true, "issues": [], "note": "Article on liver cancer, clean."}
+{"id": "1fa2276b", "ok": true, "issues": [], "note": "Native review of Ahmed Khaled Tawfik novel."}
+{"id": "4b5595b3", "ok": false, "issues": ["quotations", "other"], "note": "Mostly quoted chronicle text with stray asterisks."}
+{"id": "4e3bbda6", "ok": true, "issues": [], "note": "Historical fiction excerpt (Andalus), coherent."}
+{"id": "acfca107", "ok": true, "issues": [], "note": "Early-modern fiction dialogue of prisoners, coherent."}
+{"id": "80888e29", "ok": true, "issues": [], "note": "Early-modern fiction set in Istanbul, coherent."}
+{"id": "fcde36fb", "ok": true, "issues": [], "note": "Biographical article on King Faisal."}
+{"id": "1629da3d", "ok": true, "issues": [], "note": "Article on Uthman ibn Affan, clean."}
+{"id": "0ec9b63e", "ok": false, "issues": ["other"], "note": "'يمكن تلخيص النقاط السابقة' refers to removed recycling section."}
+{"id": "c4d9d645", "ok": true, "issues": [], "note": "Article on smoking and skin."}
+{"id": "50948ca1", "ok": true, "issues": [], "note": "Native review of Orwell's 1984 with Syrian context."}
+{"id": "45bb59d0", "ok": true, "issues": [], "note": "Native critical review of Zeidan novel, some glued typos."}
+{"id": "ef22ac24", "ok": false, "issues": ["other"], "note": "Section headings stripped: 'يعود هذا الضريح' lacks antecedent."}
+{"id": "789eaa30", "ok": true, "issues": [], "note": "Native Gulf short fiction excerpt."}
+{"id": "68516091", "ok": true, "issues": [], "note": "Native short story excerpt, coherent."}
+{"id": "92547cd3", "ok": false, "issues": ["other", "glued_words"], "note": "How-to with stripped bullets, removed link, glued words like 'كانتمن'."}
+{"id": "a547207f", "ok": false, "issues": ["other"], "note": "Mostly chapter outline notes with Quran quote, not a real review."}
+{"id": "280f0dfd", "ok": true, "issues": [], "note": "Native literary fiction set in Muscat."}
+{"id": "e5b4b9fe", "ok": true, "issues": [], "note": "Early-modern fiction excerpt, coherent."}
+{"id": "de47b910", "ok": true, "issues": [], "note": "Article on raqaq bread, run-on but clean."}
+{"id": "49291ca3", "ok": true, "issues": [], "note": "Native review of Nasrallah novel on honor crimes."}
+{"id": "6793cc7c", "ok": true, "issues": [], "note": "Historical fiction dialogue (Cordoba), coherent."}
+{"id": "778a1c28", "ok": true, "issues": [], "note": "Article on history of education."}
+{"id": "e56c2104", "ok": true, "issues": [], "note": "Native review of Sonallah Ibrahim novel."}
+{"id": "f776c126", "ok": true, "issues": [], "note": "Article on education and upbringing, one glued typo."}
+{"id": "d0fd4deb", "ok": true, "issues": [], "note": "Native horror fiction excerpt."}
+{"id": "e42444fa", "ok": true, "issues": [], "note": "Early-modern fiction excerpt (Alexandria), coherent."}
+{"id": "4c91975b", "ok": true, "issues": [], "note": "Historical fiction excerpt, coherent."}
+{"id": "1622571e", "ok": true, "issues": [], "note": "Article on making colours, clean."}
+{"id": "5496b3e6", "ok": true, "issues": [], "note": "Parenting article on study motivation."}
+{"id": "7305180e", "ok": true, "issues": [], "note": "Biographical article on Pythagoras."}
+{"id": "111439ad", "ok": true, "issues": [], "note": "Article on successful personality traits."}
+{"id": "f06abfed", "ok": true, "issues": [], "note": "Article on ecological balance, clean."}
+{"id": "499df786", "ok": true, "issues": [], "note": "Article on making one's wife happy."}
+{"id": "a22a95f1", "ok": false, "issues": ["other"], "note": "Benefits list run together after stripped heading; subjectless fragments."}
+{"id": "5768be9e", "ok": true, "issues": ["dialect"], "note": "Egyptian colloquial political novel review, crude slang."}
+{"id": "b7188c16", "ok": true, "issues": [], "note": "Literary character sketch of village priest."}
+{"id": "9088996b", "ok": true, "issues": [], "note": "Effusive native review with author's date sign-off."}
+{"id": "7b803cd2", "ok": false, "issues": ["other"], "note": "Heading residue glued in; final line refers to removed list."}
+{"id": "56861c67", "ok": true, "issues": [], "note": "Native review of Qusaibi jinn novel."}
+{"id": "fcfebe31", "ok": true, "issues": [], "note": "Native first-person short story excerpt."}
+{"id": "cbc769bd", "ok": false, "issues": ["quotations"], "note": "Short opinion then pasted publisher blurb of Sophie's World."}
+{"id": "a27a7eec", "ok": true, "issues": [], "note": "Emotional native review of Barghouti prison memoir."}
+{"id": "0d45279d", "ok": true, "issues": [], "note": "Article on Imru' al-Qais, clean."}
+{"id": "12db6096", "ok": true, "issues": [], "note": "Native review of Radwa Ashour's Granada trilogy."}
+{"id": "e0e3615e", "ok": true, "issues": ["dialect"], "note": "Egyptian colloquial critical novel review."}
+{"id": "a2ccfe30", "ok": true, "issues": [], "note": "Article on sources of Islamic law."}
+{"id": "e354dc49", "ok": false, "issues": ["fragment_start"], "note": "Opens 'قالها حميد' referring to removed utterance."}
+{"id": "15367c74", "ok": true, "issues": [], "note": "Native folk tale told by grandmother, Damascus."}
+{"id": "3583f444", "ok": false, "issues": ["chrome", "fragment_start"], "note": "Opens mid-story; trailing '*** *** ***' separator."}
+{"id": "87ccf996", "ok": false, "issues": ["other"], "note": "Refers to removed tools list and two methods ('الأدوات التالية')."}
+{"id": "a3cea067", "ok": true, "issues": [], "note": "Review summarising a book on hijab history, with quote."}
+{"id": "b7f963f1", "ok": true, "issues": [], "note": "Review of book on orientalism, opens with quoted song lyrics."}
+{"id": "5a18c20b", "ok": true, "issues": [], "note": "Early-modern fiction set in Aley, Lebanon, coherent."}
+{"id": "87f48f09", "ok": true, "issues": [], "note": "Native novel review, emotional."}
+{"id": "c5336f79", "ok": true, "issues": [], "note": "Biographical article on Umar ibn al-Khattab."}
+{"id": "eda6ee23", "ok": false, "issues": ["other"], "note": "Gift-idea headings stripped; 'اختيار هذه الهديّة' lacks antecedent."}
+{"id": "09f3b8e4", "ok": true, "issues": [], "note": "Native short fiction excerpt, descriptive."}
+{"id": "6f860524", "ok": true, "issues": [], "note": "Typo-heavy native review of Tawfik novel, some glued words."}
+{"id": "6b596c7e", "ok": false, "issues": ["fragment_start"], "note": "Opens 'ها هو اليوم يدفع سيارته' referring to removed context."}
+{"id": "d4eb15be", "ok": true, "issues": [], "note": "Native short fiction, introspective."}
+{"id": "2be2d928", "ok": true, "issues": ["dialect"], "note": "Egyptian colloquial novel review."}
+{"id": "a64f49df", "ok": false, "issues": ["other", "fragment_end"], "note": "Inline headings glued; ends on fragment '|الحوريات كل يوم يأتين'."}

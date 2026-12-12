@@ -25,6 +25,7 @@ from humanizer_eval.llm.cache import CachedLLM
 from humanizer_eval.llm.openrouter import ModelPricing, OpenRouter
 from humanizer_eval.paths import var_dir
 from humanizer_eval.period.crypto import decrypt_at_rest, load_or_create_key
+from humanizer_eval.period.pool_adapter import reference_pool_names
 from humanizer_eval.pool.store import PoolStore
 from humanizer_eval.scoring.metric import HumanReference, SubmissionRun, submission_score
 
@@ -59,7 +60,8 @@ def main() -> int:
     ]
     want = {h["id"] for h in data["human_ref"]}
     pool = {}
-    for name in args.pool.split(","):
+    period_cfg = json.loads(Path("configs/period.json").read_text())
+    for name in reference_pool_names(period_cfg, args.pool, var_dir()):  # + the Arabic pool (design 08)
         pool.update({r["text_id"]: r for r in PoolStore.load(var_dir() / name).rows if r["text_id"] in want})
     human = [pool[h["id"]] for h in data["human_ref"] if h["id"] in pool]
     print(f"H: {len(human)} of {len(data['human_ref'])} human reference texts found in {args.pool}")

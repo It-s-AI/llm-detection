@@ -29,7 +29,7 @@ from humanizer_eval.paths import var_dir
 from humanizer_eval.period.build import build_period, save_period
 from humanizer_eval.period.crypto import load_or_create_key
 from humanizer_eval.period.generate import GenConfig
-from humanizer_eval.period.pool_adapter import PoolAdapter
+from humanizer_eval.period.pool_adapter import load_pools, manifest_pool
 from humanizer_eval.period.seed import commitment, make_secret
 
 
@@ -38,12 +38,17 @@ def main() -> int:
     ap.add_argument("--new-secret", type=Path, default=None, help="only write a new secret there, print c")
     ap.add_argument("--period-id")
     ap.add_argument("--n", type=int, default=500)
-    ap.add_argument("--pool", default="pool-full-v2", help="pool dir in var/")
+    ap.add_argument("--pool", default=None,
+                    help="English pool dir in var/ (default: configs/period.json languages.en.pool, else pool-full-v2)")  # fmt: skip
     ap.add_argument("--block-hash", help="hash of block B (produced after the commitment was published)")
     ap.add_argument("--block", type=int, default=None, help="its number, for the manifest")
     ap.add_argument("--secret-file", type=Path, help="the secret whose commitment was published")
     ap.add_argument("--workers", type=int, default=8)
     ap.add_argument("--current", action="store_true", help="make it the current period (periods/CURRENT)")
+    ap.add_argument("--inherit", action="append", default=[], metavar="LANG=DIR",
+                    help="take LANG's items verbatim from the abandoned build of the same period in DIR "
+                         "(period/inherit.py; --n is then ignored). The rotation does this itself: "
+                         "rotate_period.py --abandon-built")  # fmt: skip
     args = ap.parse_args()
     if args.new_secret is not None:
         if args.new_secret.exists():
@@ -68,19 +73,33 @@ def main() -> int:
     led = open_ledger(s)
     llm = OpenRouter(s.openrouter_api_key, led, pricing=ModelPricing(var_dir() / "openrouter_models.json"),
                      log_path=var_dir() / "llm_calls.jsonl")  # fmt: skip
-    cfg = GenConfig.from_dict(json.loads(Path("configs/period.json").read_text()))
+    raw = json.loads(Path("configs/period.json").read_text())
+    cfg = GenConfig.from_dict(raw)
     secret = bytes.fromhex(args.secret_file.read_text().strip())
     print("commitment c = H(secret):", commitment(secret), flush=True)
-    pool = PoolAdapter.load(var_dir() / args.pool)
+    pool = load_pools(raw, var_dir(), args.pool)  # one pool per language of the config (design 08)
+    key = load_or_create_key(var_dir() / "keys" / "period.key")
+    parts = None
+    if args.inherit:
+        from humanizer_eval.period.inherit import load_inherited
+
+        parts = {}
+        for spec in args.inherit:
+            lang, _, src = spec.partition("=")
+            parts[lang] = load_inherited(Path(src), key, lang, period_id=args.period_id)
     spent0 = {k: v["spent"] for k, v in led.summary().items()}
     res = build_period(args.period_id, secret, args.block_hash.removeprefix("0x"), pool, llm, cfg, n=args.n,
-                       workers=args.workers)  # fmt: skip
+                       workers=args.workers, inherit=parts)  # fmt: skip
     res.manifest["block"] = args.block
-    res.manifest["pool"] = args.pool
-    save_period(res, out_dir, load_or_create_key(var_dir() / "keys" / "period.key"))
+    res.manifest["pool"] = manifest_pool(raw, args.pool)
+    save_period(res, out_dir, key)
     sp = out_dir / "secret.hex"
     sp.write_text(secret.hex())
     sp.chmod(0o600)
+    if parts:
+        from humanizer_eval.period.inherit import write_inherited_secrets
+
+        write_inherited_secrets(parts, out_dir)
     args.secret_file.unlink()
     if args.current:
         (var_dir() / "periods" / "CURRENT").write_text(args.period_id + "\n")

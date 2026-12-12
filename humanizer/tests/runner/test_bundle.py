@@ -33,6 +33,7 @@ def test_good_bundle(tmp_path):
     )
     info = inspect_bundle(p)
     assert info.manifest.name == "t" and info.members == 2 and len(info.sha256) == 64
+    assert info.unpacked == len(json.dumps(MANIFEST).encode()) + len(b"def humanize(x): return x")
 
 
 @pytest.mark.parametrize("bad", ["../evil.py", "/etc/passwd", "src/../../x", "a\\..\\b"])

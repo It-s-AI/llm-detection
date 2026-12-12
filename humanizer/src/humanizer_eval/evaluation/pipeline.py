@@ -267,11 +267,22 @@ class SubmissionStore:
 
 
 # --- steps -----------------------------------------------------------------------------------------
+def _lang(it: Mapping[str, Any]) -> str:
+    """An item's language (design 08): ``item["lang"]``; missing = English (periods before Arabic)."""
+    return it.get("lang") or "en"
+
+
+def _lang_kw(it: Mapping[str, Any]) -> dict[str, str]:
+    """``lang=`` for the gates, only for a non-English item: the English call stays exactly the old one."""
+    lang = _lang(it)
+    return {} if lang == "en" else {"lang": lang}
+
+
 def _g0(outputs: Mapping[str, str], ctx: PeriodContext) -> tuple[list[str], list[dict[str, Any]]]:
     outs, notes = [], []
     for it in ctx.items:
         raw = outputs.get(it["id"]) or ""
-        text, rep = normalize(raw)
+        text, rep = normalize(raw, _lang(it))
         text, cut = apply_length_limit(text, it["text"])
         outs.append(text)
         notes.append({"cut": cut, "normalization": getattr(rep, "__dict__", {}) or str(rep)})
@@ -301,10 +312,24 @@ def _ours(reason: str) -> bool:
     return any(k in reason for k in _OURS)
 
 
+def _blocked(err: str) -> bool:
+    """Cloudflare's HTML block page (HTTP 403) in front of a vendor's API, answered for this very text
+    (GPTZero, 2026-12-04, on one human text of p3): the content is refused, not our key (a JSON 403)."""
+    return "HTTP 403" in err and "<html" in err.lower()
+
+
+#: Cloudflare blocks on more outputs than this (max(5, 5% of the texts sent)) are taken as ours (our IP or
+#: account blocked, owner's decision 2026-12-04): the run pauses instead of counting them caught
+BLOCKED_MAX_FRACTION, BLOCKED_MAX_MIN = 0.05, 5
+
+
 def _refusal(err: str) -> bool:
-    """A detector's answer that refuses this very text: an HTTP 4xx other than 408/429."""
+    """A detector's answer that refuses this very text: an HTTP 4xx other than 408/429, or Cloudflare's
+    block page (owner's decision 2026-12-04: a miner's text blocked while the others pass is caught)."""
     import re
 
+    if _blocked(err):
+        return True
     # an HTTP 4xx, or the same code inside a 200 body (ZeroGPT answers errors as 200 with "code=4xx")
     m = re.search(r"HTTP (4\d\d)", err) or re.search(r"code=(4\d\d)", err)
     if not m or m.group(1) not in _TEXT_REFUSALS:  # 401/402/403: our key or account, 408/429: load
@@ -327,11 +352,13 @@ def _gate_all(
 
     def one(i: int) -> GateResult:
         g = per_output(i) if per_output is not None else gates
-        return g.check(ctx.items[i]["text"], outs[i], ctx.items[i].get("facts") or [])
+        it = ctx.items[i]
+        return g.check(it["text"], outs[i], it.get("facts") or [], **_lang_kw(it))
 
     def again(i: int, last: bool = False) -> GateResult:  # usable cached verdicts reused; the last round
         g = (final_gates if last else None) or retry_gates or gates  # reads no cache at all
-        return g.check(ctx.items[i]["text"], outs[i], ctx.items[i].get("facts") or [])
+        it = ctx.items[i]
+        return g.check(it["text"], outs[i], it.get("facts") or [], **_lang_kw(it))
 
     with ThreadPoolExecutor(max_workers=cfg.workers) as ex:
         res = []
@@ -524,6 +551,14 @@ def _gate_and_detect(
         # uncached canaries just answered, step 3b), so no count of refusals can make it look like our
         # outage; anything else (5xx, timeouts, budget) is ours
         refused = [k for k, e in enumerate(errs) if e is not None and _refusal(e)]
+        blocked = sum(_blocked(errs[k] or "") for k in refused)
+        if blocked > max(BLOCKED_MAX_MIN, BLOCKED_MAX_FRACTION * len(send)):  # many: our IP, not the texts
+            store.set_stage(
+                sid, hk, "paused", reason="a detector is unavailable; the run resumes automatically"
+            )
+            raise EvaluationPaused(
+                "detecting", f"{name}: Cloudflare blocked {blocked} of {len(send)} texts (our side?)"
+            )
         if refused and not budget:
             for k in refused:
                 s[k], errs[k] = math.inf, None

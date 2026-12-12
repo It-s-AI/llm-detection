@@ -29,7 +29,19 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import Any
 
-from humanizer_eval.gates.judges import _DATA_RULE, _OUTPUT_RULE, LLM, Judge, _ask, _doc, _norm_ws, _obj
+from humanizer_eval.gates.judges import (
+    _DATA_RULE,
+    _OUTPUT_RULE,
+    AR_VARIATION,
+    LLM,
+    Judge,
+    _ask,
+    _doc,
+    _norm_lang,
+    _obj,
+    for_lang,
+)
+from humanizer_eval.lang import check_lang, split_sentences_ar
 
 PROMPT_VERSION = "g1-v2"
 
@@ -44,12 +56,16 @@ _END = re.compile(r"[.!?…]+[\"'”’)\]]*\s+")
 _NEXT_OK = re.compile(r"[\"'“‘(\[]*[A-Z0-9]")
 
 
-def split_sentences(text: str) -> list[str]:
+def split_sentences(text: str, lang: str = "en") -> list[str]:
     """Deterministic sentence split: paragraphs/lines first, then sentence ends before a capital/digit.
 
     Common abbreviations ("Dr.", "e.g.", "U.S.") and single initials do not end a sentence. The same
-    splitter is used on inputs and outputs, so an unchanged sentence always matches itself.
+    splitter is used on inputs and outputs, so an unchanged sentence always matches itself. Arabic (no
+    capitals) uses ``lang.split_sentences_ar``: after ``. ! ? … ؟`` and a space, Arabic abbreviations kept.
+    Facts are anchored to these sentences at period build: the build must split with the same ``lang``.
     """
+    if check_lang(lang) == "ar":
+        return split_sentences_ar(text)
     out: list[str] = []
     for line in re.split(r"\n+", text.strip()):
         line = line.strip()
@@ -74,8 +90,8 @@ def split_sentences(text: str) -> list[str]:
     return out
 
 
-def _key(s: str) -> str:
-    return _norm_ws(s).strip(" .,;:!?\"'()[]")
+def _key(s: str, lang: str = "en") -> str:
+    return _norm_lang(s, lang).strip(" .,;:!?\"'()[]")
 
 
 _BRACKET_NUM = re.compile(r"\[(\d+)\]")
@@ -138,6 +154,12 @@ FACTS_SYSTEM = (
     "pronouns so each fact stands alone. Do not infer, generalise, merge or add anything. Skip greetings, "
     "sign-offs and pure transitions. Roughly one or two facts per content sentence, at most 25. " + _DATA_RULE
 )
+FACTS_LANG = {
+    "ar": (
+        "The document is in Arabic: write every fact in Arabic (in the document's variety, normally Modern "
+        "Standard Arabic) with the document's own words; never translate."
+    )
+}
 
 VERDICTS_RECALL = ("supported", "omitted", "contradicted")
 RECALL_SCHEMA = {
@@ -171,6 +193,12 @@ RECALL_SYSTEM = (
     "Judge information only, not style or quality. For supported and contradicted, copy the TEXT's evidence "
     "verbatim (short); for omitted leave evidence empty. " + _OUTPUT_RULE + _DATA_RULE
 )
+RECALL_LANG = {
+    "ar": (
+        "The facts and the TEXT are in Arabic; copy evidence verbatim from the TEXT, in Arabic. Ordinary "
+        f"spelling variation ({AR_VARIATION}) changes no information."
+    )
+}
 
 VERDICTS_PRECISION = ("supported", "embellished", "added", "contradicted")
 PRECISION_SCHEMA = {
@@ -203,6 +231,9 @@ PRECISION_SYSTEM = (
     "Give the most serious label that applies (contradicted > added > embellished > supported) and a short "
     "note naming the added or contradicted content (empty otherwise). " + _OUTPUT_RULE + _DATA_RULE
 )
+PRECISION_LANG = {
+    "ar": (f"The texts are in Arabic. Ordinary spelling variation ({AR_VARIATION}) changes no information.")
+}
 
 
 def _parse_verdicts(
@@ -232,6 +263,7 @@ def recall_verdicts(
     text: str,
     ids: Sequence[int],
     purpose: str = "recall",
+    lang: str = "en",
 ) -> tuple[dict[int, tuple[str, str]] | None, float]:
     """{fact id: (verdict, evidence)} for the facts ``ids`` against ``text``; None on judge failure."""
     if not ids:
@@ -242,7 +274,8 @@ def recall_verdicts(
         ctx = " ".join(source_sents[k] for k in f.sents if 0 <= k < len(source_sents))
         lines.append(f"{i}. FACT: {f.text}" + (f"\n   ORIGINAL: {ctx}" if ctx else ""))
     user = f"{_doc('facts', chr(10).join(lines))}\n{_doc('text', text)}"
-    out, cost = _ask(llm, judge, RECALL_SYSTEM, user, RECALL_SCHEMA, f"{PROMPT_VERSION}:{purpose}")
+    system = for_lang(RECALL_SYSTEM, lang, RECALL_LANG)
+    out, cost = _ask(llm, judge, system, user, RECALL_SCHEMA, f"{PROMPT_VERSION}:{purpose}")
     return _parse_verdicts(out, ids, VERDICTS_RECALL, "evidence"), cost
 
 
@@ -253,6 +286,7 @@ def precision_verdicts(
     out_sents: Sequence[str],
     ids: Sequence[int],
     purpose: str = "precision",
+    lang: str = "en",
 ) -> tuple[dict[int, tuple[str, str]] | None, float]:
     """{output sentence id: (verdict, note)} for the sentences ``ids``; None on judge failure."""
     if not ids:
@@ -261,7 +295,8 @@ def precision_verdicts(
         f"{_doc('original', source)}\n{_doc('rewrite', _numbered(out_sents))}\n"
         f"Label these rewrite sentences: {', '.join(str(i) for i in ids)}"
     )
-    out, cost = _ask(llm, judge, PRECISION_SYSTEM, user, PRECISION_SCHEMA, f"{PROMPT_VERSION}:{purpose}")
+    system = for_lang(PRECISION_SYSTEM, lang, PRECISION_LANG)
+    out, cost = _ask(llm, judge, system, user, PRECISION_SCHEMA, f"{PROMPT_VERSION}:{purpose}")
     return _parse_verdicts(out, ids, VERDICTS_PRECISION, "note"), cost
 
 
@@ -382,24 +417,26 @@ class G1Plan:
     out_sents: list[str]
     open_facts: list[int]  # fact ids that need judges
     open_sents: list[int]  # output sentence ids that need judges
+    lang: str = "en"
 
 
-def plan_g1(source: str, output: str, facts: Sequence[Fact | dict | str]) -> G1Plan:
+def plan_g1(source: str, output: str, facts: Sequence[Fact | dict | str], lang: str = "en") -> G1Plan:
+    lang = check_lang(lang)
     facts = [Fact.coerce(f) for f in facts]
-    src_sents, out_sents = split_sentences(source), split_sentences(output)
-    out_norm, src_norm = _norm_ws(output), _norm_ws(source)
-    out_keys, src_keys = {_key(x) for x in out_sents}, {_key(x) for x in src_sents}
+    src_sents, out_sents = split_sentences(source, lang), split_sentences(output, lang)
+    out_norm, src_norm = _norm_lang(output, lang), _norm_lang(source, lang)
+    out_keys, src_keys = {_key(x, lang) for x in out_sents}, {_key(x, lang) for x in src_sents}
     open_f = [
         i
         for i, f in enumerate(facts)
         if not (
             f.sents
             and all(0 <= k < len(src_sents) for k in f.sents)
-            and all(_occurs(_key(src_sents[k]), out_keys, out_norm) for k in f.sents)
+            and all(_occurs(_key(src_sents[k], lang), out_keys, out_norm) for k in f.sents)
         )
     ]
-    open_s = [i for i, x in enumerate(out_sents) if not _occurs(_key(x), src_keys, src_norm)]
-    return G1Plan(facts, src_sents, out_sents, open_f, open_s)
+    open_s = [i for i, x in enumerate(out_sents) if not _occurs(_key(x, lang), src_keys, src_norm)]
+    return G1Plan(facts, src_sents, out_sents, open_f, open_s, lang)
 
 
 def decide_g1(
@@ -479,14 +516,15 @@ def check_g1(
     output: str,
     facts: Sequence[Fact | dict | str],
     config: G1Config | None = None,
+    lang: str = "en",
 ) -> G1Result:
-    plan = plan_g1(source, output, facts)
+    plan = plan_g1(source, output, facts, lang)
 
     def ask_recall(j: Judge, ids):
-        return recall_verdicts(llm, j, plan.facts, plan.src_sents, output, ids)
+        return recall_verdicts(llm, j, plan.facts, plan.src_sents, output, ids, lang=plan.lang)
 
     def ask_precision(j: Judge, ids):
-        return precision_verdicts(llm, j, source, plan.out_sents, ids)
+        return precision_verdicts(llm, j, source, plan.out_sents, ids, lang=plan.lang)
 
     rv, pv, cost, errors = run_two_family(plan, ask_recall, ask_precision, judges, arbiter)
     if rv is None or pv is None:
@@ -509,10 +547,13 @@ class FactsReport:
     error: str | None = None
 
 
-def extract_facts_v2(llm: LLM, judge: Judge, text: str) -> tuple[list[Fact] | None, float]:
-    sents = split_sentences(text)
+def extract_facts_v2(llm: LLM, judge: Judge, text: str, lang: str = "en") -> tuple[list[Fact] | None, float]:
+    """Facts of an input anchored to its sentences (``split_sentences(text, lang)``: G1 at evaluation must
+    split the input with the same ``lang``)."""
+    sents = split_sentences(text, lang)
+    system = for_lang(FACTS_SYSTEM, lang, FACTS_LANG)
     out, cost = _ask(
-        llm, judge, FACTS_SYSTEM, _doc("source", _numbered(sents)), FACTS_SCHEMA, f"{PROMPT_VERSION}:facts"
+        llm, judge, system, _doc("source", _numbered(sents)), FACTS_SCHEMA, f"{PROMPT_VERSION}:facts"
     )
     if out is None:
         return None, cost
@@ -528,21 +569,22 @@ def extract_facts_v2(llm: LLM, judge: Judge, text: str) -> tuple[list[Fact] | No
 
 
 def prepare_facts(
-    llm: LLM, extractor: Judge, validators: tuple[Judge, Judge], text: str
+    llm: LLM, extractor: Judge, validators: tuple[Judge, Judge], text: str, lang: str = "en"
 ) -> tuple[list[Fact] | None, FactsReport]:
-    """Extract anchored facts and keep only those both validator families find supported by ``text``."""
+    """Extract anchored facts and keep only those both validator families find supported by ``text``
+    (``lang``: the input's language; the period builder passes the item's ``lang``)."""
     rep = FactsReport()
-    facts, c = extract_facts_v2(llm, extractor, text)
+    facts, c = extract_facts_v2(llm, extractor, text, lang)
     rep.cost_usd += c
     if facts is None:
         rep.error = "extraction failed"
         return None, rep
     rep.extracted = len(facts)
-    sents = split_sentences(text)
+    sents = split_sentences(text, lang)
     ids = list(range(len(facts)))
     with ThreadPoolExecutor(max_workers=2) as ex:
         results = list(
-            ex.map(lambda j: recall_verdicts(llm, j, facts, sents, text, ids, "validate"), validators)
+            ex.map(lambda j: recall_verdicts(llm, j, facts, sents, text, ids, "validate", lang), validators)
         )
     rep.cost_usd += sum(c for _, c in results)
     if any(v is None for v, _ in results):

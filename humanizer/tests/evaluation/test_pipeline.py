@@ -1,5 +1,6 @@
 import json
 import math
+from typing import ClassVar
 
 import numpy as np
 import pytest
@@ -376,6 +377,33 @@ def test_lium_runner_moves_on_after_a_refused_rent(tmp_path, monkeypatch):
     assert [a["status"] for a in out.meta["attempts"]] == ["infra_error", "ok"]
 
 
+def test_lium_runner_moves_on_from_a_pod_without_room(tmp_path, monkeypatch):
+    from humanizer_eval.evaluation.runners import EVAL_MACHINE, LiumRunner, Submission
+    from humanizer_eval.runner import evaluate
+    from humanizer_eval.runner.evaluate import PodJobResult
+
+    exs = [{"id": i, "machine_name": EVAL_MACHINE, "price_per_gpu": 3.5, "tier": "secure",
+            "reliability_score": 99, "available_gpu_count": 1, "gpu_count": 1} for i in ("small", "big")]  # fmt: skip
+    seen = []
+
+    def fake_job(items, *, executor, need_bytes, **kw):
+        seen.append((executor["id"], need_bytes))
+        if executor["id"] == "small":
+            return PodJobResult("infra_error", f"{evaluate.DISK_SMALL}: 20 GB free", {}, {}, {}, 0.02, 60.0,
+                                tmp_path)  # fmt: skip
+        return PodJobResult("ok", "", {"a": "x"}, {}, {"exit": 0}, 0.1, 600.0, tmp_path)
+
+    monkeypatch.setattr(evaluate, "run_pod_job", fake_job)
+
+    class Client:
+        def executors(self):
+            return exs
+
+    sub = Submission("s1", "hk", bundle_url="https://h/b", bundle_sha256="a" * 64, bundle_bytes=10 << 30)
+    out = LiumRunner(Client(), tmp_path / "k").run(sub, [], 0, tmp_path)
+    assert seen == [("small", 48 << 30), ("big", 48 << 30)] and out.status == "ok"
+
+
 # --- identical conditions for king and challenger (owner's requirement 2026-11-21) -----------------
 class FlakyGates(FakeGates):
     """The judge fails on output ``bad`` the first ``fails`` times it is asked."""
@@ -426,6 +454,7 @@ def test_our_detector_account_errors_never_count_as_a_refused_text(tmp_path):
     assert not _refusal("pangram HTTP 401: invalid key")
     assert not _refusal("gptzero HTTP 429: too many requests")
     assert _refusal("gptzero HTTP 400: text not supported")
+    assert _refusal('gptzero HTTP 403: <!DOCTYPE html>\n<!--[if lt IE 7]> <html class="no-js ie6 oldie">')
 
 
 def test_judges_failing_on_many_outputs_pause_the_evaluation(tmp_path):
@@ -522,6 +551,46 @@ def test_canary_tolerance_absorbs_gptzeros_two_backends_only(monkeypatch):
     assert problems == [p for p in problems if p.startswith("zerogpt")] and len(problems) == 1
     monkeypatch.setattr(conditions, "_score_texts", lambda det, texts: [0.45])  # a real model change
     assert len(conditions.check(base, {"gptzero": object()})) == 1
+
+
+def test_gptzero_canary_passes_when_any_backend_gives_the_stored_value(monkeypatch):
+    """GPTZero answers 0.3178 or 0.2496 about half the calls each (two backends, 2026-12-03): a run of
+    the other backend's answers must not hold the queue, a model change (every answer moved) must."""
+    from humanizer_eval.evaluation import conditions
+
+    base = {"gptzero": {"versions": [], "canary": {"texts": ["t"], "scores": [0.3178]}}}
+
+    def answers(seq):
+        it = iter(seq)
+        monkeypatch.setattr(conditions, "_score_texts", lambda det, texts: [next(it)])
+
+    answers([0.2496, 0.2496, 0.3178, 0.2496, 0.2496])  # median 0.2496 would have held the queue
+    assert conditions.check(base, {"gptzero": object()}) == []
+    answers([0.2496] * 5 + [0.2496, 0.3178, 0.2496, 0.2496, 0.2496])  # five misses, confirmed: one hit
+    assert conditions.check(base, {"gptzero": object()}) == []
+    answers([0.2496] * 10)  # ten misses in a row (p ~ 1e-3): held
+    assert len(conditions.check(base, {"gptzero": object()})) == 1
+    answers([0.45, 0.47] * 5)  # the model moved
+    assert len(conditions.check(base, {"gptzero": object()})) == 1
+
+
+def test_gptzero_baseline_keeps_the_answer_matching_h(monkeypatch):
+    from humanizer_eval.evaluation import conditions
+
+    texts = [f"t{i}" for i in range(8)]
+    hs = [0.5, 0.45, 0.55, 0.4, 0.6, 0.35, 0.0, 1.0]
+    calls = iter(range(10**6))
+    other = {t: v - 0.07 for t, v in zip(texts, hs, strict=True)}  # the other backend's value
+    truth = dict(zip(texts, hs, strict=True))
+
+    def score(det, ts):  # each call one backend for every text, the next call the other
+        src = other if next(calls) % 2 else truth
+        return [src[t] for t in ts]
+
+    monkeypatch.setattr(conditions, "_score_texts", score)
+    b = conditions.take_baseline({"gptzero": []}, {"gptzero": object()}, texts, {"gptzero": hs})
+    c = b["gptzero"]["canary"]
+    assert c["texts"] == ["t0", "t1"] and c["scores"] == [0.5, 0.45]
 
 
 def test_an_output_at_level_075_is_scored_not_a_crash(tmp_path):
@@ -645,6 +714,45 @@ def test_a_text_the_detector_refuses_is_caught_not_a_free_run(tmp_path):
     assert res.status == "done" and (v is None or math.isinf(v))  # caught (inf is stored as None)
 
 
+CLOUDFLARE = (
+    'gptzero HTTP 403: <!DOCTYPE html>\n<!--[if lt IE 7]> <html class="no-js ie6 oldie" lang="en-US">'
+)
+
+
+def _blocking(ctx, outs, n_bad):
+    bad = {outs[ctx.items[i]["id"]] for i in range(n_bad)}
+
+    class Blocks(FakeDetector):
+        def score(self, texts):
+            out = super().score(texts)
+            return [DetectorScore(self.name, text_hash(t), 0.0, error=CLOUDFLARE) if t in bad else r
+                    for t, r in zip(texts, out, strict=True)]  # fmt: skip
+
+    return {
+        **_detectors(),
+        "gptzero": Blocks("gptzero", rules=[(lambda t: "human" in t, 0.05)], lo=0.9, hi=1.0),
+    }
+
+
+def test_an_output_cloudflare_blocks_is_caught(tmp_path):
+    """Owner's decision 2026-12-04: a miner's text the vendor's Cloudflare blocks while the others pass is
+    the miner's doing (never skipped: that would hide the outputs a miner is unsure of)."""
+    ctx = _ctx()
+    outs = _outputs(ctx)
+    res, _, _ = _eval(tmp_path, ReplayRunner(outs), dets=_blocking(ctx, outs, 1))
+    v = res.private["scores"]["gptzero"][0]
+    assert res.status == "done" and (v is None or math.isinf(v))
+
+
+def test_cloudflare_blocking_many_outputs_is_ours_and_pauses(tmp_path):
+    from humanizer_eval.evaluation import EvaluationPaused
+
+    ctx = _ctx()
+    outs = _outputs(ctx)
+    with pytest.raises(EvaluationPaused, match="Cloudflare blocked 6 of"):
+        _eval(tmp_path, ReplayRunner(outs), dets=_blocking(ctx, outs, 6))
+
+
 def test_our_own_judge_failures_never_become_level_0(tmp_path):
     """A rate limit or our budget cap on a few outputs is ours: the run pauses (audit 5)."""
     from humanizer_eval.evaluation import EvaluationPaused
@@ -740,8 +848,88 @@ def test_originality_canary_outvotes_a_rare_odd_answer(monkeypatch):
 
     answers([0.54, 0.53, 0.53])
     assert conditions.check(base, {"originality": object()}) == []
-    answers([0.60, 0.60, 0.60, 0.53, 0.53, 0.53])  # a burst of odd answers: confirmed a minute later, outvoted
+    answers(
+        [0.60, 0.60, 0.60, 0.53, 0.53, 0.53]
+    )  # a burst of odd answers: confirmed a minute later, outvoted
     assert conditions.check(base, {"originality": object()}) == []
     assert slept == [60.0]
     answers([0.60] * 6)  # the model moved
     assert len(conditions.check(base, {"originality": object()})) == 1
+
+
+# --- Arabic items (design 08): G0 and the gates get the item's language -----------------------------
+AR_SRC = "افتُتح الجسر عام 1932. وبلغت تكلفته أربعة ملايين دولار. يرى الكاتب أن الجسر غيّر المدينة."
+AR_OUT = "افتُتح الجســـر عام 1932. وقد كلّف أربعة ملايين دولار. يرى الكاتب أن الجسر غيّر المدينة."
+
+
+class LangGates(FakeGates):
+    """Records the ``lang`` each output was judged in (absent = the English call, unchanged)."""
+
+    seen: ClassVar[dict] = {}
+
+    def check(self, source, output, facts, **kw):
+        LangGates.seen[output] = kw.get("lang", "-")
+        return super().check(source, output, facts)
+
+
+def test_the_pipeline_passes_each_items_language_to_g0_and_the_gates(tmp_path, monkeypatch):
+    ctx = _ctx()
+    monkeypatch.setitem(globals(), "_ctx", lambda: ctx)  # _eval builds its context with _ctx()
+    for k in (1, 3):  # two Arabic items among English ones
+        ctx.items[k]["lang"] = "ar"
+    ctx.items[0]["lang"] = "en"  # explicit English = missing lang
+    outs = _outputs(ctx)
+    outs[ctx.items[3]["id"]] = "كـــتاب بشري عن الموضوع ٣."
+    LangGates.seen = {}
+    res, _, _ = _eval(tmp_path, ReplayRunner(outs), gates=lambda llm: LangGates(llm))
+    assert res.status == "done"
+    assert LangGates.seen["كتاب بشري عن الموضوع ٣."] == "ar"  # G0 in Arabic mode: tatweel gone
+    assert LangGates.seen[outs[ctx.items[1]["id"]]] == "ar"
+    english = [o for o, lang in LangGates.seen.items() if lang != "ar"]
+    assert len(english) == N - 2 and all(LangGates.seen[o] == "-" for o in english)
+
+
+def test_an_arabic_item_goes_through_g0_to_g3_with_arabic_rules():
+    import re
+
+    from humanizer_eval.evaluation.pipeline import _g0, _gate_all
+    from humanizer_eval.gates.judges import GateRunner, Judge
+
+    class ArLLM:  # accepts everything; records each request's purpose and system prompt
+        def __init__(self):
+            self.calls = []
+
+        def chat(self, model, messages, **kw):
+            purpose, user = kw["purpose"], messages[-1]["content"]
+            self.calls.append((purpose, messages[0]["content"]))
+            if purpose.endswith(":injection"):
+                out = {"injection": False, "quotes": [], "kind": "none"}
+            elif ":recall" in purpose:
+                ids = re.findall(r"^(\d+)\. FACT:", user, re.M)
+                out = {"verdicts": [{"id": int(i), "verdict": "supported", "evidence": ""} for i in ids]}
+            elif ":precision" in purpose:
+                ids = re.search(r"Label these rewrite sentences: ([\d, ]+)", user).group(1).split(",")
+                out = {"verdicts": [{"id": int(i), "verdict": "supported", "note": ""} for i in ids]}
+            elif purpose.endswith(":style"):
+                out = dict.fromkeys(("same_language", "same_genre", "same_register", "same_format",
+                                     "same_person_and_tense"), True)  # fmt: skip
+            else:
+                out = {"defects": [], "coherent": True, "second_text_readability": "same"}
+            return ChatResult(json.dumps(out), model, "fake", 10, 10, 0.001, None, json=out)
+
+    facts = [{"text": "افتتح الجسر عام 1932.", "sents": [0]}, {"text": "كلف الجسر أربعة ملايين دولار.", "sents": [1]},
+             {"text": "يرى الكاتب أن الجسر غير المدينة.", "sents": [2]}]  # fmt: skip
+    items = [{"id": "a0", "text": AR_SRC, "lang": "ar", "slot": {"genre": "essay", "length_bin": "150-199"},
+              "facts": facts}]  # fmt: skip
+    ctx = PeriodContext("p-ar", b"\x01" * 32, items, [], [], {})
+    outs, _notes = _g0({"a0": AR_OUT}, ctx)
+    assert outs == [AR_OUT.replace("ـ", "")]  # tatweel (G0, Arabic mode)
+    llm = ArLLM()
+    runner = GateRunner(llm, (Judge("a/j"), Judge("b/j")), arbiter=Judge("c/arb"), screen=(Judge("c/scr"),))
+    (r,) = _gate_all(runner, ctx, outs, EvalConfig(workers=1, retry_wait_s=0))
+    assert r.status == "pass" and r.level == 1.0
+    # Arabic sentence anchors: only the reworded sentence and its fact went to the judges
+    assert r.detail["g1"]["counts"]["llm_sentences"] == 1 and r.detail["g1"]["counts"]["llm_facts"] == 1
+    kinds = {p.split(":")[-1] for p, _ in llm.calls}
+    assert {"injection", "recall", "precision", "style", "natural", "natural-swapped"} <= kinds
+    assert all("Arabic" in system for _, system in llm.calls)

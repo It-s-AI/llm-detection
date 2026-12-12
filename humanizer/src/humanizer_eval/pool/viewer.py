@@ -59,8 +59,9 @@ def render_samples_html(
     for c in clusters:
         cl_by_genre[c["genre"]].append(c)
     src_info = {s.id: s for s in SOURCES}
+    lang = str(stats.get("lang") or "en")
     out: list[str] = [
-        "<!doctype html><html lang='en'><head><meta charset='utf-8'>",
+        f"<!doctype html><html lang='{_esc(lang)}'><head><meta charset='utf-8'>",
         "<meta name='viewport' content='width=device-width, initial-scale=1'>",
         "<title>Human pool samples</title>",
         f"<style>{_CSS}</style></head><body><main>",
@@ -105,7 +106,8 @@ def render_samples_html(
         )
         for c in sorted(cl_by_genre[g], key=lambda c: c["id"]):
             out.append(
-                f"<tr><td>{_esc(c['id'])}</td><td>{_esc(c['label'])}</td><td class='num'>{c['size']}</td>"
+                f"<tr><td>{_esc(c['id'])}</td><td dir='auto'>{_esc(c['label'])}</td>"
+                f"<td class='num'>{c['size']}</td>"
                 f"<td class='meta'>{_esc(', '.join(c.get('top_terms', [])))}</td></tr>"
             )
         out.append("</table></div>")
@@ -121,11 +123,13 @@ def render_samples_html(
                 f"<span class='chip'>{_esc(r['length_bin'])} ({r['word_count']} w)</span>"
                 f"<span class='chip'>{_esc(r['register'])} {r['register_score']:+.1f}</span>"
                 f"<span class='chip'>{_esc(r['source_id'])}</span>"
-                f"<div class='preview'>{_esc(preview)}</div></summary>"
+                f"<div class='preview' dir='auto'>{_esc(preview)}</div></summary>"
                 f"<div class='meta'>id {_esc(r['text_id'])} · {_esc(r['cluster_id'])}"
                 f" · doc {_esc(r['source_doc_id'])}"
                 f"{_esc(date)} · {_esc(src.hf_id if src else '')}</div>"
-                "<div class='text'>" + "".join(f"<p>{_esc(p)}</p>" for p in paras) + "</div></details>"
+                "<div class='text' dir='auto'>"
+                + "".join(f"<p dir='auto'>{_esc(p)}</p>" for p in paras)
+                + "</div></details>"
             )
     out.append("</main></body></html>")
     return "\n".join(out)

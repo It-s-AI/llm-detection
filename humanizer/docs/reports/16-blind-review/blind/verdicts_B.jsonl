@@ -1,0 +1,240 @@
+{"id": "96564514", "ok": true, "issues": [], "note": "Expository school essay on teamwork, Egyptian spelling"}
+{"id": "f4142787", "ok": true, "issues": [], "note": "Essay praising the teacher, coherent"}
+{"id": "b2e6f8ed", "ok": false, "issues": ["fragment_start", "wrong_genre", "other"], "note": "Memoir/eulogy opening mid-dialogue; sentences garbled/missing"}
+{"id": "8c3afa31", "ok": true, "issues": [], "note": "Student essay, many spelling errors but native"}
+{"id": "8df74f16", "ok": false, "issues": ["other"], "note": "Aswan text says Alexandria; dangling ref to unmentioned island"}
+{"id": "733aa3f8", "ok": true, "issues": [], "note": "Thesis abstract on capital markets"}
+{"id": "378d6c6e", "ok": true, "issues": [], "note": "Scholarly intro on translation criticism"}
+{"id": "5df221d2", "ok": true, "issues": [], "note": "Student essay on social media, typos"}
+{"id": "5c570103", "ok": false, "issues": ["fragment_end"], "note": "Abstract ends on dangling list intro 'ومنها:'"}
+{"id": "4f35dc1f", "ok": true, "issues": [], "note": "Personal school essay about Eid"}
+{"id": "ab580cde", "ok": true, "issues": [], "note": "Study abstract on student teachers, minor typos"}
+{"id": "c691d18c", "ok": true, "issues": [], "note": "Expository piece on Women's Day"}
+{"id": "edc15917", "ok": true, "issues": [], "note": "Scholarly intro on distance education in Algeria"}
+{"id": "72dc30d2", "ok": true, "issues": [], "note": "Analytical column on Sudan-US relations"}
+{"id": "6a63843d", "ok": true, "issues": [], "note": "Student essay on UAE development, typos"}
+{"id": "e376f483", "ok": true, "issues": [], "note": "Libyan opinion column, sophisticated native prose"}
+{"id": "a64be651", "ok": false, "issues": ["other", "fragment_end"], "note": "Broken outline: list intros with items removed ('سابعاً' alone)"}
+{"id": "69cc2dbf", "ok": true, "issues": [], "note": "Scholarly paragraph on BOT infrastructure financing"}
+{"id": "34ea0c8b", "ok": false, "issues": ["chrome"], "note": "Footnote reference numbers glued in (بأنه2:)"}
+{"id": "3df80fa0", "ok": false, "issues": ["wrong_genre"], "note": "Event report on book launch, not scholarly prose"}
+{"id": "96887993", "ok": true, "issues": [], "note": "Scholarly essay on philosophy vs religious discourse"}
+{"id": "d638f74b", "ok": true, "issues": [], "note": "Opinion essay on religion and politics"}
+{"id": "b03474ed", "ok": false, "issues": ["fragment_end"], "note": "Research summary ends on 'ومنها:'"}
+{"id": "6e480ac4", "ok": true, "issues": [], "note": "Scholarly essay on history and memory"}
+{"id": "cb9fab30", "ok": false, "issues": ["fragment_start"], "note": "Opens with 'تصريح روحاني' referring to statement in removed text"}
+{"id": "5a976794", "ok": true, "issues": [], "note": "Expository essay about Egypt"}
+{"id": "cb27927c", "ok": true, "issues": [], "note": "Expository essay on the Nile"}
+{"id": "71e4b643", "ok": true, "issues": [], "note": "Descriptive school essay on countryside"}
+{"id": "be38c96d", "ok": true, "issues": [], "note": "Scholarly intro on religious imaginary"}
+{"id": "5cf2951a", "ok": false, "issues": ["chrome", "fragment_start"], "note": "Opens with pull-quote box (stray quote mark) before body"}
+{"id": "a6f07e19", "ok": false, "issues": ["wrong_genre"], "note": "Newspaper opinion column on Muslim Brotherhood, not scholarly prose"}
+{"id": "d11a5c22", "ok": true, "issues": [], "note": "Abstract and intro on conspiracy theory"}
+{"id": "f8ca2bff", "ok": false, "issues": ["fragment_start"], "note": "Opens 'وصوّرت الباحثة' referring to unnamed researcher in removed text"}
+{"id": "08bed54c", "ok": true, "issues": [], "note": "Short scholarly piece on quantitative vs qualitative methods"}
+{"id": "3a45a07d", "ok": false, "issues": ["chrome"], "note": "Abstract followed by three repeated citation lines"}
+{"id": "eece0a85", "ok": true, "issues": [], "note": "Analytical column on COVID in Arab towns"}
+{"id": "0d47242a", "ok": true, "issues": [], "note": "Opinion column defending education minister"}
+{"id": "6769547e", "ok": false, "issues": ["fragment_end", "glued_words"], "note": "Ends on 'التالية:' list intros; 'الهدفالأساسي' glued"}
+{"id": "fa052210", "ok": true, "issues": [], "note": "Biographical essay on Taha Hussein, Egyptian spelling"}
+{"id": "c74fcd08", "ok": false, "issues": ["compilation"], "note": "Several unrelated paper abstracts concatenated"}
+{"id": "8e2918ae", "ok": false, "issues": ["chrome"], "note": "Abstract with trailing quoted title/citation line; typos"}
+{"id": "ab112da8", "ok": true, "issues": [], "note": "Student essay on UAE, many typos"}
+{"id": "5909e712", "ok": true, "issues": [], "note": "Literary descriptive essay on autumn"}
+{"id": "1f05aeb6", "ok": true, "issues": [], "note": "Scholarly paper intro on Ghadhami and cultural criticism"}
+{"id": "ca6f1382", "ok": true, "issues": [], "note": "Sudanese thesis abstract on rural women"}
+{"id": "d8e1b5e3", "ok": true, "issues": [], "note": "Abstract on Arab investigative journalists"}
+{"id": "41b55b18", "ok": true, "issues": [], "note": "Thesis conclusion on local development in Algeria"}
+{"id": "5a64e4ff", "ok": true, "issues": [], "note": "Study summary on religious state of Egypt"}
+{"id": "c7dda0d6", "ok": false, "issues": ["chrome", "spam_seo"], "note": "Opens with website intro 'نعرض لطلاب مصر الكرام موضوعا تعبيريا'"}
+{"id": "eba19703", "ok": false, "issues": ["other", "glued_words"], "note": "Objectives list removed after 'التعرف على :'; glued words"}
+{"id": "df8d6061", "ok": true, "issues": [], "note": "Scholarly summary on Ennahda and Turkish model"}
+{"id": "55b9bb2a", "ok": true, "issues": [], "note": "Essay on cultural invasion"}
+{"id": "63696133", "ok": true, "issues": [], "note": "Essay on mother and Mother's Day"}
+{"id": "6f8a9b3e", "ok": true, "issues": [], "note": "Research intro on Arabic language teaching"}
+{"id": "773bd984", "ok": true, "issues": [], "note": "Essay on cooperation with Quran citation"}
+{"id": "1f2e0dad", "ok": true, "issues": [], "note": "Rhetorical essay praising knowledge"}
+{"id": "26fe020b", "ok": true, "issues": [], "note": "Study abstract on teacher standards; one glued phrase"}
+{"id": "167eb40d", "ok": false, "issues": ["other"], "note": "List of three points removed after colon; text jumps"}
+{"id": "654c648a", "ok": true, "issues": [], "note": "Research abstract on environmental costs"}
+{"id": "9f77b282", "ok": true, "issues": [], "note": "Student essay on social media, heavy typos"}
+{"id": "5811b9e2", "ok": true, "issues": [], "note": "Study abstract on social change in Saudi family"}
+{"id": "8b3cd0e8", "ok": true, "issues": [], "note": "Expository essay on teeth and wisdom teeth"}
+{"id": "8d1adc36", "ok": true, "issues": [], "note": "Iraqi thesis summary on tax assessors"}
+{"id": "ecd2c451", "ok": true, "issues": [], "note": "Scholarly intro on Sufi 'education through tarab'"}
+{"id": "3efa4063", "ok": true, "issues": [], "note": "Expository essay on brain drain"}
+{"id": "4c1145c5", "ok": true, "issues": [], "note": "Scholarly intro on concept of tawhid"}
+{"id": "ceb894b3", "ok": true, "issues": [], "note": "Opinion column on Salame resignation, Libya"}
+{"id": "fb7edf8b", "ok": true, "issues": [], "note": "Abstract on monetary policy shocks in Algeria"}
+{"id": "c2700fbc", "ok": false, "issues": ["fragment_start"], "note": "Opens mid-sentence 'عينة الدراسة من (135)'"}
+{"id": "c2c4889e", "ok": true, "issues": [], "note": "School essay on engineers, Egyptian spelling"}
+{"id": "f4129a55", "ok": true, "issues": [], "note": "Student essay on social media pros/cons"}
+{"id": "308a2bae", "ok": true, "issues": [], "note": "Expository essay on environmental protection"}
+{"id": "21fe17e4", "ok": true, "issues": [], "note": "Biographical essay on Saladin"}
+{"id": "597ab5d8", "ok": false, "issues": ["chrome"], "note": "Abstract ends with keywords metadata line"}
+{"id": "ef353ce9", "ok": false, "issues": ["chrome"], "note": "Opens with outline 'العناصر ١-...' glued into school essay"}
+{"id": "94d776e8", "ok": true, "issues": [], "note": "Opinion column on Arab crises; starts with 'ورغم' but complete"}
+{"id": "9d46d9df", "ok": true, "issues": [], "note": "Moroccan opinion essay on development model, typos"}
+{"id": "81a8c7c3", "ok": false, "issues": ["chrome"], "note": "Essay title glued into first sentence"}
+{"id": "41f0d848", "ok": false, "issues": ["wrong_genre"], "note": "Encyclopedia entry on tea (circa 'ح' abbreviations), not essay"}
+{"id": "ad93c0df", "ok": false, "issues": ["fragment_end", "compilation"], "note": "Jumps across three prompts; ends mid-sentence 'ومنها الاكثر'"}
+{"id": "0c8506cd", "ok": false, "issues": ["fragment_start"], "note": "Opens 'الاعمار المذكورة سابقاً' referring to removed text"}
+{"id": "1fe0c51e", "ok": true, "issues": [], "note": "Student essay on social media"}
+{"id": "4d44b52f", "ok": true, "issues": [], "note": "Sudanese abstract on money laundering, many typos but native"}
+{"id": "eb733f62", "ok": true, "issues": [], "note": "Repetitive school essay on reading"}
+{"id": "4646ea93", "ok": true, "issues": [], "note": "Essay on morals with hadith citations"}
+{"id": "5a1e892c", "ok": true, "issues": [], "note": "Student essay on social media, Gulf typos"}
+{"id": "470e7a68", "ok": false, "issues": ["chrome"], "note": "Empty footnote marker '( )' left in text"}
+{"id": "2efd1523", "ok": true, "issues": [], "note": "Scholarly essay on secular societies and complexity"}
+{"id": "93f66d8f", "ok": true, "issues": [], "note": "Expository essay on work"}
+{"id": "f1edc57b", "ok": false, "issues": ["chrome", "encoding"], "note": "'?' for alpha symbol; trailing keywords line"}
+{"id": "759d58bf", "ok": true, "issues": [], "note": "Expository essay on cooperation"}
+{"id": "a7a7646d", "ok": false, "issues": ["compilation", "encoding"], "note": "Two unrelated engineering abstracts; split words 'تحلي ل'"}
+{"id": "e3eeb7b9", "ok": true, "issues": [], "note": "Abstract on e-infidelity and family stability"}
+{"id": "ff034fd1", "ok": true, "issues": [], "note": "Student essay on social media, typos"}
+{"id": "d26c9cd9", "ok": true, "issues": [], "note": "Teacher's Day speech-style essay"}
+{"id": "c93fa837", "ok": false, "issues": ["compilation"], "note": "Jumble of unrelated thesis abstracts and citations"}
+{"id": "cfa0b330", "ok": true, "issues": [], "note": "Summary of research on creative accounting"}
+{"id": "710e108b", "ok": true, "issues": [], "note": "Economic analysis column on subprime crisis"}
+{"id": "d9904b18", "ok": true, "issues": [], "note": "Essay on friendship with Quran/hadith"}
+{"id": "eeac796e", "ok": true, "issues": [], "note": "Scholarly essay on revolution aftermath, Morocco"}
+{"id": "3dd7460f", "ok": true, "issues": [], "note": "School essay on success, Egyptian spelling"}
+{"id": "4f3d5992", "ok": true, "issues": [], "note": "Analysis of Algerian draft constitutional amendment"}
+{"id": "33493c5b", "ok": true, "issues": [], "note": "Student essay on social media in UAE, typos"}
+{"id": "64fbac2f", "ok": true, "issues": [], "note": "Iraqi abstract on marketing vigilance"}
+{"id": "dc7eaa24", "ok": false, "issues": ["spam_seo", "chrome"], "note": "SEO keyword list opening; listicle web article"}
+{"id": "36ab8c1f", "ok": false, "issues": ["chrome", "fragment_start"], "note": "Results section referencing removed tables; § bullets, section numbers"}
+{"id": "b6dd2d55", "ok": true, "issues": [], "note": "Expository essay on Palestine"}
+{"id": "80d736bf", "ok": false, "issues": ["fragment_start"], "note": "Opens 'أمّا على صعيد الفرد' continuing removed text"}
+{"id": "15f0eeef", "ok": true, "issues": [], "note": "Scholarly article on political Islam in Algeria"}
+{"id": "3c233e9c", "ok": false, "issues": ["chrome"], "note": "Student essay ending with signature including student's name"}
+{"id": "093fcd32", "ok": false, "issues": ["chrome"], "note": "Essay title glued into first sentence"}
+{"id": "2c846933", "ok": true, "issues": [], "note": "Essay on ambition and will"}
+{"id": "a3ddb725", "ok": false, "issues": ["compilation", "encoding"], "note": "Two unrelated agronomy abstracts; scrambled units/superscripts"}
+{"id": "70026e4a", "ok": true, "issues": [], "note": "Scholarly book summary on philosophy of religion"}
+{"id": "239149d0", "ok": true, "issues": [], "note": "Historical scholarly paragraph on Andalusian migration"}
+{"id": "8fc08658", "ok": true, "issues": [], "note": "Literary descriptive essay on sunset"}
+{"id": "98f653a1", "ok": true, "issues": [], "note": "Scholarly article intro on archives as punishment"}
+{"id": "027e5b50", "ok": false, "issues": ["wrong_genre", "other"], "note": "Conference event report; removed list after colon"}
+{"id": "fe745782", "ok": true, "issues": [], "note": "Scholarly comparison of Arkoun and Rifai"}
+{"id": "03a89fe3", "ok": false, "issues": ["fragment_end", "other"], "note": "Results list partly removed; ends on 'أبرزها :'"}
+{"id": "3bde4117", "ok": false, "issues": ["fragment_start"], "note": "Opens 'هذا التطور' referring to removed text; mentions Meta (late 2021+)"}
+{"id": "5fb61a7a", "ok": true, "issues": [], "note": "Student essay on social media"}
+{"id": "3303593a", "ok": false, "issues": ["chrome", "translated_foreign", "wrong_genre"], "note": "Press-review digest of Japanese editorial with paper-name headers"}
+{"id": "a997278a", "ok": true, "issues": [], "note": "Algerian abstract on ergonomics in civil protection"}
+{"id": "539fba20", "ok": true, "issues": [], "note": "Yemeni thesis abstract on M&E"}
+{"id": "4a9824f5", "ok": false, "issues": ["chrome", "other"], "note": "HTML '<!--' artifacts; definitions list removed after colon"}
+{"id": "06b516b7", "ok": true, "issues": [], "note": "Reflective essay on life"}
+{"id": "89da00e8", "ok": true, "issues": [], "note": "Patriotic school essay on homeland"}
+{"id": "600046d8", "ok": false, "issues": ["chrome"], "note": "'Read also' headline 'الطريق الوحيد لحل الأزمة الليبية!' inserted mid-text"}
+{"id": "12e02b4d", "ok": true, "issues": [], "note": "Essay on filial piety, religious framing"}
+{"id": "360e0ca9", "ok": true, "issues": [], "note": "Expository essay on money"}
+{"id": "551c69ae", "ok": true, "issues": [], "note": "Student essay on tolerance, typos"}
+{"id": "d1cc59f4", "ok": true, "issues": [], "note": "Scholarly paragraph on simplifying Arabic grammar"}
+{"id": "3b32d04c", "ok": true, "issues": [], "note": "Essay on terrorism, many human typos (one stray brace)"}
+{"id": "1b1bb59d", "ok": true, "issues": [], "note": "Student essay on social media"}
+{"id": "5767a583", "ok": true, "issues": [], "note": "Scholarly intro on knowledge society"}
+{"id": "ac885add", "ok": true, "issues": [], "note": "Expository essay on Haram expansions"}
+{"id": "0dfcb0c1", "ok": false, "issues": ["compilation", "chrome", "encoding"], "note": "Table of contents plus unrelated PDF snippets; broken presentation-form letters"}
+{"id": "e95dc543", "ok": true, "issues": [], "note": "School essay on Arabic language, Egyptian spelling"}
+{"id": "c7c7dedf", "ok": true, "issues": [], "note": "Essay on diligence"}
+{"id": "7dfb4c59", "ok": false, "issues": ["other"], "note": "List removed after 'من خلال ما يلي:'; text jumps"}
+{"id": "7c7c08af", "ok": false, "issues": ["fragment_start"], "note": "Opens 'أما سؤال مصادر تهديد' continuing removed discussion of a report"}
+{"id": "115af2a4", "ok": true, "issues": [], "note": "Abstract on money demand in Egypt"}
+{"id": "897410a7", "ok": true, "issues": [], "note": "Preface to study on religious state in Tunisia"}
+{"id": "327799d4", "ok": true, "issues": [], "note": "Structured abstract on physiotherapists' injuries"}
+{"id": "6d4976b9", "ok": true, "issues": [], "note": "Egyptian study abstract on intellectual capital"}
+{"id": "d445c016", "ok": true, "issues": [], "note": "Essay on importance of time"}
+{"id": "d5492cfb", "ok": false, "issues": ["chrome"], "note": "Bullet-list abstract ending with bibliographic metadata dump"}
+{"id": "76b2c388", "ok": false, "issues": ["chrome"], "note": "Essay title glued into first sentence"}
+{"id": "a8c3e213", "ok": true, "issues": [], "note": "Abstract/intro on media and national culture"}
+{"id": "54cbf9f4", "ok": true, "issues": [], "note": "Essay on cooperation with Quran citation"}
+{"id": "23cc1d84", "ok": false, "issues": ["compilation", "chrome", "encoding"], "note": "Two abstracts with 'published in' lines; broken letters (ىذه, خالل)"}
+{"id": "21ddeaaa", "ok": true, "issues": [], "note": "Scholarly book review of 'النبوة والسياسة'"}
+{"id": "8393cb30", "ok": true, "issues": [], "note": "Essay on the national flag"}
+{"id": "81119560", "ok": true, "issues": [], "note": "Opinion column on US protests 2020"}
+{"id": "93f30346", "ok": true, "issues": [], "note": "Abstract on marketing positioning"}
+{"id": "db7713e6", "ok": false, "issues": ["fragment_start"], "note": "Opens 'ترددت في بالي هذه الأبيات' — verses removed"}
+{"id": "67be0306", "ok": false, "issues": ["glued_words"], "note": "Multiple glued words (تغلبالآثارالإيجابية, لوسائلالتواصل)"}
+{"id": "40e39ea8", "ok": true, "issues": [], "note": "Abstract on decision-making waste, Gaza"}
+{"id": "9c0d43c9", "ok": true, "issues": [], "note": "Algerian study intro on speech therapy obstacles"}
+{"id": "51b8e9e0", "ok": true, "issues": [], "note": "Abstract on principals and parent councils"}
+{"id": "75f31e4a", "ok": false, "issues": ["fragment_start"], "note": "Opens with truncated sentence 'مشكلة الدراسة علي دور...'"}
+{"id": "c289343a", "ok": true, "issues": [], "note": "Scholarly essay on COVID and neoliberal narratives"}
+{"id": "d14c8e50", "ok": true, "issues": [], "note": "Conference paper intro on Ibn Khaldun demography"}
+{"id": "72cf27d3", "ok": true, "issues": [], "note": "Scholarly paragraph on Barthes' Mythologies"}
+{"id": "bb0a6b14", "ok": true, "issues": [], "note": "Student essay on social media, heavy typos"}
+{"id": "86f554f5", "ok": true, "issues": [], "note": "Student essay on social media"}
+{"id": "705e059f", "ok": false, "issues": ["fragment_start"], "note": "Opens 'وربما يكون هذا الشيء' referring to removed text"}
+{"id": "60cdc04d", "ok": false, "issues": ["chrome", "translated_foreign"], "note": "Duplicated pull-quote in pipes; translated Western op-ed on UK/NATO"}
+{"id": "948e3683", "ok": true, "issues": [], "note": "Expository essay on human rights"}
+{"id": "a12753d2", "ok": true, "issues": [], "note": "Algerian abstract on competency-based PE teaching"}
+{"id": "3881e9f2", "ok": false, "issues": ["fragment_start"], "note": "Opens 'ولذلك أعطى رئيس أركان الجيش' continuing removed text"}
+{"id": "c0766acb", "ok": false, "issues": ["chrome", "translated_foreign"], "note": "Translated syndicated op-ed on UNRWA; pull-quote in pipes"}
+{"id": "954b903a", "ok": true, "issues": [], "note": "Scholarly intro on Rahmaniya Sufi order"}
+{"id": "e446ec24", "ok": true, "issues": [], "note": "Student essay on social media"}
+{"id": "386674db", "ok": true, "issues": [], "note": "Expository essay on sport"}
+{"id": "e1765655", "ok": false, "issues": ["fragment_start", "other"], "note": "Opens mid-sentence; broken list fragments ') لا ترمي'"}
+{"id": "5326dadd", "ok": true, "issues": [], "note": "Legal scholarly text on resignation in Algerian law"}
+{"id": "39a1736d", "ok": false, "issues": ["chrome"], "note": "Section heading 'أولاً . المقدمة .' glued between abstract and intro"}
+{"id": "fdd954a7", "ok": true, "issues": [], "note": "Thesis summary on international economic law"}
+{"id": "641e2e47", "ok": false, "issues": ["other", "fragment_start"], "note": "Lecture notes with headings removed; dangling list intros, starts 'ويهدف'"}
+{"id": "f314a85c", "ok": true, "issues": [], "note": "Student essay on social media, typos"}
+{"id": "29abb65d", "ok": true, "issues": ["dialect"], "note": "Sudanese opinion column; dialect quotes"}
+{"id": "5b6f965f", "ok": false, "issues": ["fragment_start"], "note": "Opens 'كما تهدف الدراسة' continuing removed text"}
+{"id": "d59adef9", "ok": true, "issues": [], "note": "Essay on respecting the teacher"}
+{"id": "ba8dbe5d", "ok": true, "issues": [], "note": "Column on restaurant hygiene in Saudi"}
+{"id": "b0f15277", "ok": true, "issues": [], "note": "Essay on work and its mastery"}
+{"id": "243836f6", "ok": false, "issues": ["fragment_start", "other"], "note": "Opens mid-thought; two sentences spliced together incoherently"}
+{"id": "91fbc07b", "ok": false, "issues": ["wrong_genre", "chrome", "glued_words"], "note": "Wikipedia-style entry '(بالإنجليزية: ...)'; glued words"}
+{"id": "223a5ee2", "ok": true, "issues": [], "note": "Essay on cleanliness with epigraph"}
+{"id": "731f0756", "ok": true, "issues": [], "note": "Abstract on Nablus principals and ICT"}
+{"id": "e7a5f905", "ok": false, "issues": ["other"], "note": "List removed after 'في ثلاثة مستويات:'; text jumps"}
+{"id": "04f8b098", "ok": true, "issues": [], "note": "Scholarly text on currency redenomination, Algeria"}
+{"id": "24195f18", "ok": false, "issues": ["compilation", "encoding"], "note": "Four unrelated Homs kindergarten abstracts; split word 'الح لقة'"}
+{"id": "563595df", "ok": true, "issues": [], "note": "Personal nostalgic column on writing technologies"}
+{"id": "07abd5ab", "ok": true, "issues": [], "note": "Saudi legal study abstract on trademark cancellation"}
+{"id": "4181add3", "ok": true, "issues": [], "note": "Student essay on UAE development"}
+{"id": "1aa0a9ff", "ok": true, "issues": [], "note": "Egyptian thesis abstract with chapter outline"}
+{"id": "6e950c6e", "ok": true, "issues": [], "note": "Abstract on covert marketing in sports clubs"}
+{"id": "330a3727", "ok": false, "issues": ["fragment_end"], "note": "Ends on dangling list intro 'عبر عدة مسارات هي:'"}
+{"id": "3c5bb545", "ok": false, "issues": ["fragment_start", "other"], "note": "Opens 'و المقصود بالمحدود'; list headings removed, truncated items"}
+{"id": "422b72ca", "ok": false, "issues": ["fragment_start", "fragment_end"], "note": "Opens mid-sentence 'فرضيات البحثية على أن'; ends after first list item"}
+{"id": "cae637b9", "ok": false, "issues": ["chrome"], "note": "Ends with download link text 'للتحميل اضغط هنا'"}
+{"id": "1e1eb639", "ok": true, "issues": [], "note": "Column on renewing religious discourse"}
+{"id": "1bdd3db3", "ok": true, "issues": [], "note": "Polemical study intro on cultural human rights in Islam"}
+{"id": "398cd701", "ok": false, "issues": ["chrome"], "note": "Footnote number '(4)' at end; run-on but native"}
+{"id": "736eb602", "ok": true, "issues": [], "note": "Student essay on social media"}
+{"id": "83ada45e", "ok": true, "issues": [], "note": "Scholarly intro on EFT therapy"}
+{"id": "b57595da", "ok": false, "issues": ["fragment_start"], "note": "Opens 'من هؤلاء مدنيج ودامنيل' referring to removed text"}
+{"id": "17a4a364", "ok": false, "issues": ["wrong_genre"], "note": "Report of a lecture event, not scholarly prose"}
+{"id": "606d47d0", "ok": true, "issues": [], "note": "Abstract on qualitative interviews, Algeria migration"}
+{"id": "8196e146", "ok": true, "issues": [], "note": "Reflective personal essay on the self"}
+{"id": "ab9f6b21", "ok": true, "issues": [], "note": "Abstract on personal budgeting"}
+{"id": "0f0a441d", "ok": true, "issues": [], "note": "Egyptian school essay on tourism, poor style"}
+{"id": "5d361cdb", "ok": false, "issues": ["wrong_genre"], "note": "Media-coverage report of a conference, not scholarly prose"}
+{"id": "ee4e77c7", "ok": false, "issues": ["encoding"], "note": "Sample sizes missing ('بلغ عدد أفرادها طالباً') — dropped numbers"}
+{"id": "46f567dd", "ok": true, "issues": [], "note": "Student essay on social media"}
+{"id": "b7629a60", "ok": true, "issues": [], "note": "Student essay on social media, Gulf typos"}
+{"id": "3fa2222a", "ok": true, "issues": [], "note": "Egyptian school essay on honesty"}
+{"id": "78d9c3bb", "ok": true, "issues": [], "note": "Expository essay on the concept of system"}
+{"id": "b99589a8", "ok": true, "issues": [], "note": "Abstract on methodological issues in new media research"}
+{"id": "13c7a8dc", "ok": true, "issues": [], "note": "UAE opinion column responding to HRW report"}
+{"id": "060bf0fa", "ok": true, "issues": [], "note": "Essay on environmental harm"}
+{"id": "9462d58a", "ok": true, "issues": [], "note": "Biographical essay on Umar ibn al-Khattab"}
+{"id": "a53806ca", "ok": true, "issues": [], "note": "Algerian sports science abstract"}
+{"id": "4c8572d9", "ok": true, "issues": [], "note": "Iraqi abstract on human rights and strategic entrepreneurship"}
+{"id": "01e52579", "ok": true, "issues": [], "note": "Student essay on social media"}
+{"id": "7faa8827", "ok": false, "issues": ["chrome", "other"], "note": "Stray 'By' token, citation refs (1، ص2); results heading followed by intro"}
+{"id": "5d4f5a4f", "ok": true, "issues": [], "note": "Essay on peace with religious framing"}
+{"id": "2b804c34", "ok": true, "issues": [], "note": "Abstract on JIT production"}
+{"id": "b69128a7", "ok": false, "issues": ["fragment_start"], "note": "Opens 'أكثر من ذلك، لم تر السلطات في تلك المخترعات' — refers to removed text"}
+{"id": "189f3015", "ok": true, "issues": [], "note": "Scholarly text on al-Nazzam's hermeneutics"}
+{"id": "a6766dc7", "ok": true, "issues": [], "note": "Student essay on social media"}
+{"id": "071bd9db", "ok": false, "issues": ["fragment_start"], "note": "Opens 'على المستوى الأمني أنجز دايتون' continuing removed text"}
+{"id": "e062343b", "ok": false, "issues": ["compilation"], "note": "Two unrelated abstracts concatenated"}
+{"id": "2ed580cb", "ok": true, "issues": [], "note": "Scholarly paragraph on media and values"}
+{"id": "5f970ab0", "ok": true, "issues": [], "note": "Scholarly intro on adolescent depression and suicide"}
+{"id": "ea5b4701", "ok": true, "issues": [], "note": "Egyptian thesis summary on ERP, typos"}
+{"id": "a60a7fc1", "ok": false, "issues": ["chrome"], "note": "Essay title 'وسائل التواصل الاجتماعي.' prepended to text"}
+{"id": "f30c48a9", "ok": true, "issues": [], "note": "Scholarly intro on Arabic rhetoric and Jurjani"}

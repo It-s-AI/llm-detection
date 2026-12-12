@@ -13,6 +13,8 @@ from humanizer_eval.pool.store import (
     content_sha256,
     sample_reference,
     sample_slots,
+    slot_of,
+    with_defaults,
     write_pool,
 )
 
@@ -62,7 +64,7 @@ def test_allocate_missing_genre():
 # --------------------------------------------------------------------------- slots (D-51)
 def test_sample_slots_never_returns_text_or_ids():
     pool = make_pool()
-    meta = [{f: r[f] for f in PUBLIC_FIELDS} for r in pool]
+    meta = [{f: with_defaults(r)[f] for f in PUBLIC_FIELDS} for r in pool]
     slots = sample_slots(meta, 60, PROPS, seed=7)
     texts = {r["text"] for r in pool}
     ids = {r["text_id"] for r in pool}
@@ -90,7 +92,7 @@ def test_sample_slots_genre_counts_and_strata_follow_pool():
     # asking for the whole genre returns exactly the pool's strata histogram
     n_news = sum(r["genre"] == "news" for r in meta)
     full = sample_slots(meta, n_news, {"news": 1.0}, seed=1)
-    pool_hist = Counter(Slot(*(r[f] for f in SLOT_FIELDS)) for r in meta if r["genre"] == "news")
+    pool_hist = Counter(slot_of(r) for r in meta if r["genre"] == "news")
     assert Counter(full) == pool_hist
 
 
@@ -126,7 +128,7 @@ def test_sample_reference_is_deterministic_and_independent_of_slot_draw():
 def test_sample_reference_excludes_ids_and_relaxes_when_needed():
     pool = make_pool(per_stratum=2)
     slot = Slot("news", "news.c00", "topic, words, a", "150-199", "formal")
-    exact = [r for r in pool if Slot(*(r[f] for f in SLOT_FIELDS)) == slot]
+    exact = [r for r in pool if slot_of(r) == slot]
     assert len(exact) == 2
     refs = sample_reference(pool, {slot: 2}, seed=0, exclude_ids=[exact[0]["text_id"]])
     assert exact[0]["text_id"] not in {r.text_id for r in refs}
@@ -168,3 +170,92 @@ def test_write_and_load_roundtrip(tmp_path):
     slots = store.sample_slots(30, PROPS, seed=9)
     assert slots == sample_slots(pool, 30, PROPS, seed=9)
     assert Counter(r.slot for r in store.sample_reference(slots, seed=9)) == Counter(slots)
+
+
+# --------------------------------------------------------------------------- languages (design 08)
+# digest of sampling on ``make_pool()`` computed with the store of commit 66f8245 (before ``lang``): slots,
+# reference draws incl. relaxation and exclusion, and the content hash. An English pool must sample
+# byte-identically after the language field was added.
+_PRE_LANG_DIGEST = "7f240acb8a18db6a683d03212219ac6ad40ebfc23f1d4ba6b6e013859e6dfed2"
+
+
+def _sampling_digest(pool):
+    import hashlib
+
+    h = hashlib.sha256()
+    for seed in ("period-1", 7):
+        slots = sample_slots(pool, 60, PROPS, seed=seed)
+        for s in slots:
+            h.update(("|".join(tuple(s)[:5]) + "\n").encode())
+        refs = sample_reference(pool, slots + slots[:20], seed=seed, exclude_ids=[pool[0]["text_id"]])
+        for r in refs:
+            h.update(
+                f"{r.text_id}|{r.match}|{'|'.join(tuple(r.slot)[:5])}|{'|'.join(tuple(r.actual)[:5])}\n".encode()
+            )
+    h.update(content_sha256(pool).encode())
+    return h.hexdigest()
+
+
+def test_english_sampling_is_identical_to_the_pre_lang_store():
+    pool = make_pool()
+    assert _sampling_digest(pool) == _PRE_LANG_DIGEST  # old rows without ``lang``
+    assert _sampling_digest([{**r, "lang": "en"} for r in pool]) == _PRE_LANG_DIGEST
+    assert all(s.lang == "en" for s in sample_slots(pool, 60, PROPS, seed=1))
+
+
+def test_slot_lang_is_last_with_default():
+    assert SLOT_FIELDS[-1] == "lang"
+    s = Slot("news", "news.c00", "a, b, c", "150-199", "formal")  # 5-field positional code still works
+    assert s.lang == "en" and tuple(s)[:5] == ("news", "news.c00", "a, b, c", "150-199", "formal")
+    assert slot_of({**dict(zip(SLOT_FIELDS[:5], s, strict=False))}).lang == "en"
+    assert slot_of({**dict(zip(SLOT_FIELDS[:5], s, strict=False)), "lang": "ar"}).lang == "ar"
+
+
+def _arabic(rows):
+    return [{**r, "lang": "ar", "text_id": "ar" + r["text_id"][2:]} for r in rows]
+
+
+def test_arabic_pool_samples_arabic_slots():
+    pool = _arabic(make_pool())
+    slots = sample_slots(pool, 60, PROPS, seed=1)
+    assert all(s.lang == "ar" for s in slots)
+    refs = sample_reference(pool, slots, seed=1)
+    assert Counter(r.slot for r in refs) == Counter(slots) and all(r.actual.lang == "ar" for r in refs)
+
+
+def test_sample_slots_refuses_a_mixed_language_pool():
+    with pytest.raises(ValueError, match="single-language"):
+        sample_slots(make_pool() + _arabic(make_pool()), 60, PROPS, seed=1)
+
+
+def test_relaxation_never_crosses_languages():
+    en = make_pool(per_stratum=2)
+    ar = _arabic(make_pool(per_stratum=6))
+    slot = Slot("news", "news.c00", "topic, words, a", "150-199", "formal", "en")
+    # the English (genre, length) group has 2*2*(2+0..2) texts; Arabic has plenty, but must never be used
+    n_en = sum(1 for r in en if r["genre"] == "news" and r["length_bin"] == "150-199")
+    refs = sample_reference(en + ar, {slot: n_en}, seed=0)
+    assert all(r.actual.lang == "en" for r in refs)
+    with pytest.raises(ValueError):
+        sample_reference(en + ar, {slot: n_en + 1}, seed=0)
+    ar_slot = slot._replace(lang="ar")
+    assert all(r.actual.lang == "ar" for r in sample_reference(en + ar, {ar_slot: 30}, seed=0))
+
+
+def test_old_pool_files_read_as_english(tmp_path):
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    pool = make_pool()  # rows written before ``lang``: no column
+    out = tmp_path / "old"
+    out.mkdir()
+    pq.write_table(pa.Table.from_pylist(pool), out / "pool.parquet")
+    store = PoolStore.load(out)
+    assert store.langs() == ["en"] and all(m["lang"] == "en" for m in store.metadata())
+    assert store.sample_slots(30, PROPS, seed=9) == sample_slots(pool, 30, PROPS, seed=9)
+    paths = write_pool(tmp_path / "ar", _arabic(pool), [])
+    assert pq.read_table(paths["metadata"]).column("lang").to_pylist() == ["ar"] * len(pool)
+    assert PoolStore.load(tmp_path / "ar").langs() == ["ar"]
+    # the content hash ignores lang="en", so English pools keep their published hash
+    assert content_sha256(pool) == content_sha256([{**r, "lang": "en"} for r in pool])
+    assert content_sha256(pool) != content_sha256([{**r, "lang": "ar"} for r in pool])

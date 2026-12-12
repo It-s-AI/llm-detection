@@ -1,0 +1,150 @@
+{"id": "e8b4057d", "ok": true, "issues": [], "note": "Clean Egyptian business news on leasing company results."}
+{"id": "e1c6c708", "ok": true, "issues": [], "note": "Kuwaiti oil contracts business news, clean."}
+{"id": "011e10be", "ok": true, "issues": [], "note": "Coherent news report on Facebook as digital cemetery."}
+{"id": "5d100f5e", "ok": true, "issues": [], "note": "Bank Ramadan CSR press release, clean."}
+{"id": "6a152a03", "ok": true, "issues": [], "note": "News report on Russian clinic treating mercenaries."}
+{"id": "61e7db18", "ok": true, "issues": [], "note": "Business news, two related market items; acceptable."}
+{"id": "e03df70a", "ok": false, "issues": ["fragment_end"], "note": "Ends on dangling conditional quote fragment."}
+{"id": "2df5adf5", "ok": true, "issues": [], "note": "Tunisian politics news report, clean."}
+{"id": "bb36f775", "ok": true, "issues": [], "note": "Saudi bank earnings business news, clean."}
+{"id": "fab1bfde", "ok": false, "issues": ["chrome"], "note": "Related-article headline glued inside quote mid-text."}
+{"id": "2eb51a38", "ok": true, "issues": [], "note": "Egyptian regulator capital-increase business news, clean."}
+{"id": "9f504b8d", "ok": true, "issues": [], "note": "Algerian internet addiction center news report."}
+{"id": "50ba62a4", "ok": true, "issues": [], "note": "Saudi market close business news, clean."}
+{"id": "ec5f34e8", "ok": true, "issues": [], "note": "Textile company debts business news, clean."}
+{"id": "a04915ef", "ok": true, "issues": [], "note": "Gaza rockets news report, clean."}
+{"id": "06a20225", "ok": true, "issues": [], "note": "UAE health ministry seminar news, clean."}
+{"id": "72c00d53", "ok": false, "issues": ["chrome", "glued_words"], "note": "Subheading 'منافسة عادلة' glued into following sentence."}
+{"id": "3eaa0bc1", "ok": false, "issues": ["wrong_genre"], "note": "Opinion column comparing Mahfouz's futuwwa to Ahmadinejad, not news."}
+{"id": "b1895097", "ok": false, "issues": ["fragment_start", "other"], "note": "Opens mid-list ('second place'); stray misplaced sentence mid-text."}
+{"id": "ae228aad", "ok": true, "issues": [], "note": "Kazakh president UAE visit news, clean."}
+{"id": "cb6545f1", "ok": true, "issues": [], "note": "Libya oil fields closure news report."}
+{"id": "a41cb9dd", "ok": true, "issues": [], "note": "Dubai Judicial Institute graduation news."}
+{"id": "73498dc8", "ok": true, "issues": [], "note": "Saudi tourism statistics news, clean."}
+{"id": "1b8a8846", "ok": true, "issues": [], "note": "Optimism and heart failure study news."}
+{"id": "40d9c5d5", "ok": true, "issues": [], "note": "Insurance company digital transformation business news."}
+{"id": "aa832784", "ok": true, "issues": [], "note": "Teen obesity colon cancer study news."}
+{"id": "298be746", "ok": true, "issues": [], "note": "Egyptian Mohamed Ali retirement news report."}
+{"id": "e4a81a07", "ok": true, "issues": [], "note": "Yemeni telecom CSR scholarship press release."}
+{"id": "6ebdb835", "ok": true, "issues": [], "note": "Abu Dhabi DED delegation press release."}
+{"id": "93dc12c2", "ok": true, "issues": [], "note": "Obituary feature on Albert Cossery, native Arabic."}
+{"id": "c6b450c4", "ok": true, "issues": [], "note": "Doha tennis tournament sports news."}
+{"id": "dd076ea0", "ok": true, "issues": [], "note": "Iraqi PM on US strikes news report."}
+{"id": "192293d8", "ok": true, "issues": [], "note": "Al Rajhi teller program press release."}
+{"id": "b7fd3008", "ok": true, "issues": [], "note": "Iraqi women protests news; stray line break only."}
+{"id": "1aa4b6fc", "ok": false, "issues": ["chrome", "glued_words"], "note": "Subheading 'إغلاق حقل نفط' glued to next sentence."}
+{"id": "7e49d613", "ok": true, "issues": [], "note": "Arabia Investments board decisions and earnings news."}
+{"id": "5d82e68b", "ok": false, "issues": ["wrong_genre"], "note": "Rhymed-prose literary opinion column, not a news report."}
+{"id": "78afbbc1", "ok": true, "issues": [], "note": "La Liga match report, clean."}
+{"id": "ab060495", "ok": true, "issues": [], "note": "Delhi citizenship-law protests news."}
+{"id": "fe9bad31", "ok": true, "issues": [], "note": "Syrian medical facilities attacks news report."}
+{"id": "ada2c180", "ok": true, "issues": [], "note": "Dammam real estate symposium press news; minor typos."}
+{"id": "ec9a1d7e", "ok": true, "issues": [], "note": "Al Rajhi annual results press release."}
+{"id": "cef8208e", "ok": true, "issues": [], "note": "Young businesswomen forum session business news."}
+{"id": "55724242", "ok": true, "issues": [], "note": "Teeth whitening health feature; one in-article subheading, acceptable."}
+{"id": "fc73590c", "ok": true, "issues": [], "note": "Drug-resistant malaria news report."}
+{"id": "34284821", "ok": true, "issues": [], "note": "Arab banks union on Egyptian banking sector."}
+{"id": "42f98cbf", "ok": true, "issues": [], "note": "Egypt IMF loan news report."}
+{"id": "edb07c5c", "ok": true, "issues": [], "note": "Investment bank heads outlook business news."}
+{"id": "4162dfc6", "ok": true, "issues": [], "note": "Three-parent IVF FDA hearing news."}
+{"id": "8ca97fb2", "ok": true, "issues": [], "note": "Mogadishu bombing news report."}
+{"id": "bcc58169", "ok": true, "issues": [], "note": "Adelaide United Club World Cup sports news."}
+{"id": "e2d59276", "ok": true, "issues": [], "note": "Chamber newsletter on family business governance."}
+{"id": "920ebd24", "ok": false, "issues": ["compilation", "chrome", "glued_words"], "note": "Several QatarEnergy press-release headlines and blurbs glued together."}
+{"id": "de97ec6d", "ok": true, "issues": [], "note": "Palestinian bank savings-prize press release."}
+{"id": "02577a54", "ok": true, "issues": [], "note": "Saudi mortgage finance statistics business news."}
+{"id": "9c19e9dc", "ok": true, "issues": [], "note": "Thin women breast cancer study news; one subheading line."}
+{"id": "9f06a37e", "ok": true, "issues": [], "note": "Abu Dhabi salon regulation workshop press release."}
+{"id": "e5dca81d", "ok": true, "issues": [], "note": "Riyadh chamber AI marketing lecture news."}
+{"id": "9c4650df", "ok": true, "issues": [], "note": "Bani Yas promotion sports news, clean."}
+{"id": "01d2ac37", "ok": true, "issues": [], "note": "Saudi vs Iran WC qualifier preview."}
+{"id": "78af7bc5", "ok": true, "issues": [], "note": "UAE soft drink price dispute news."}
+{"id": "bc89ecfb", "ok": true, "issues": [], "note": "Madaya siege news report."}
+{"id": "a050f391", "ok": true, "issues": [], "note": "Lifelong exercise cognition study news."}
+{"id": "9f9a00de", "ok": true, "issues": [], "note": "EFG Hermes conference business news."}
+{"id": "8689b684", "ok": true, "issues": [], "note": "Benitez on Mascherano red card sports news."}
+{"id": "a9159b4f", "ok": true, "issues": [], "note": "Raya Contact Center IPO business news."}
+{"id": "26ebd771", "ok": true, "issues": [], "note": "Yemen economic crisis news, partisan tone but news."}
+{"id": "3a8d9c68", "ok": false, "issues": ["chrome", "glued_words"], "note": "Glued subheading 'جوائز الشباب' and embedded photo caption with credit."}
+{"id": "924bec88", "ok": true, "issues": [], "note": "Arabian Travel Market and Dubai police cars news."}
+{"id": "fba93fa4", "ok": true, "issues": [], "note": "Egyptian electricity distribution investments press news."}
+{"id": "d9f7154b", "ok": true, "issues": [], "note": "Guinea stadium massacre news report."}
+{"id": "0c776208", "ok": true, "issues": [], "note": "Al Rajhi new mortgage product press release."}
+{"id": "233b1f55", "ok": false, "issues": ["chrome", "glued_words"], "note": "Subheading 'غارات روسية' glued into next sentence."}
+{"id": "efd4fbcd", "ok": true, "issues": [], "note": "Riyadh chamber women investment guide news."}
+{"id": "08429ee5", "ok": true, "issues": [], "note": "Ittihad FIFA dispute sports news."}
+{"id": "7cf907e2", "ok": true, "issues": [], "note": "Taliban-US Doha talks news report."}
+{"id": "870bf4fe", "ok": true, "issues": [], "note": "Riyadh chamber Ukrainian delegation press news."}
+{"id": "5dcfc0de", "ok": true, "issues": [], "note": "Saudi Crown Prince Cup final match report."}
+{"id": "bcb54b11", "ok": true, "issues": [], "note": "Gezira Club membership expansion business news."}
+{"id": "9117899d", "ok": true, "issues": [], "note": "Dubai Metro red line progress news."}
+{"id": "8a9b34a7", "ok": false, "issues": ["wrong_genre"], "note": "General health article on sugar, no news element; article_blog not news."}
+{"id": "dbd6d23e", "ok": true, "issues": [], "note": "Samsung Galaxy Note 10.1 tech news."}
+{"id": "38d991b6", "ok": true, "issues": [], "note": "Al Dhafra camel festival news."}
+{"id": "78f3016e", "ok": false, "issues": ["chrome", "glued_words"], "note": "Subheading 'مزيد من المحميات' glued into following sentence."}
+{"id": "1ac70bc2", "ok": true, "issues": [], "note": "Eastern chamber event announcement press news."}
+{"id": "7a074c55", "ok": false, "issues": ["chrome"], "note": "Opens with photo caption line before article body."}
+{"id": "9284f7b8", "ok": true, "issues": [], "note": "Kenya crisis news report."}
+{"id": "5146a77a", "ok": true, "issues": [], "note": "Hamas delegation Egypt truce news; slightly stitched."}
+{"id": "4777897d", "ok": true, "issues": [], "note": "Riyadh chamber mortgage lecture announcement."}
+{"id": "0cfefcca", "ok": true, "issues": [], "note": "Houthi drone downing news report."}
+{"id": "d8296a00", "ok": false, "issues": ["chrome", "glued_words"], "note": "Subheading 'مسرحيات متنوعة' glued; stray mid-sentence line break."}
+{"id": "43fd3e63", "ok": true, "issues": [], "note": "Dubai counterfeit goods seizure business news."}
+{"id": "13e22bea", "ok": true, "issues": [], "note": "Currency market daily report, clean."}
+{"id": "36ac89a2", "ok": false, "issues": ["wrong_genre"], "note": "Literary review essay on a Palestinian novel, not news."}
+{"id": "951432c1", "ok": true, "issues": [], "note": "Eastern chamber entrepreneurs program press news."}
+{"id": "c9a7529f", "ok": true, "issues": [], "note": "Abu Dhabi e-licensing services press release."}
+{"id": "aaba94e4", "ok": false, "issues": ["chrome", "glued_words"], "note": "Press-release subtitle glued directly onto body opening."}
+{"id": "a8cc9165", "ok": true, "issues": [], "note": "Pakistan suicide bombing news report."}
+{"id": "627e90aa", "ok": true, "issues": [], "note": "Chamber head warns against Turkey investment."}
+{"id": "904f508f", "ok": true, "issues": [], "note": "Iraqi oil minister meetings business news."}
+{"id": "4a3f7687", "ok": true, "issues": [], "note": "UAE league match report with commentary; acceptable as sports news."}
+{"id": "db32820c", "ok": true, "issues": [], "note": "Head transplant claim news report."}
+{"id": "8e234a90", "ok": true, "issues": [], "note": "Badir incubator workshop business news."}
+{"id": "7b46dd67", "ok": true, "issues": [], "note": "Abu Dhabi airport traffic statistics news."}
+{"id": "077efa0d", "ok": true, "issues": [], "note": "US alcohol deaths study news."}
+{"id": "9c8b8913", "ok": false, "issues": ["wrong_genre", "chrome", "glued_words"], "note": "How-to home tips article, not news; glued subheading 'الحشرات والزواحف'."}
+{"id": "9dcef764", "ok": true, "issues": [], "note": "IRENA reception and UAE bid news."}
+{"id": "bc04f7d3", "ok": true, "issues": [], "note": "Depression genes/environment study news."}
+{"id": "4a01d3f7", "ok": true, "issues": [], "note": "Visa Egypt interview business piece, coherent."}
+{"id": "6053012d", "ok": true, "issues": [], "note": "Firstborn intelligence study news."}
+{"id": "232ea882", "ok": true, "issues": [], "note": "Buildex exhibition announcement business news."}
+{"id": "1bd43346", "ok": true, "issues": [], "note": "Egyptian housing land allocation business news."}
+{"id": "f35ddd55", "ok": true, "issues": [], "note": "Eto'o AFCON record sports news."}
+{"id": "06ed3c35", "ok": true, "issues": [], "note": "News on bestselling dietary fat book."}
+{"id": "609f94fe", "ok": true, "issues": [], "note": "Egyptian mortgage finance statistics news."}
+{"id": "a92241a2", "ok": false, "issues": ["chrome", "fragment_end"], "note": "Byline glued mid-text; ends on dangling subheading 'رماد آنجيلا'."}
+{"id": "5895671b", "ok": true, "issues": [], "note": "Twitter longer tweets tech news."}
+{"id": "2a6d2b39", "ok": true, "issues": [], "note": "Women business forum meeting news."}
+{"id": "dedb4366", "ok": true, "issues": [], "note": "Saudi company credit facility business news."}
+{"id": "211ed5c5", "ok": false, "issues": ["wrong_genre"], "note": "Generic heart-health information, no news event; article_blog-like."}
+{"id": "d8e3a233", "ok": true, "issues": [], "note": "Egyptian export bank protocol business news."}
+{"id": "75499dc8", "ok": false, "issues": ["compilation", "fragment_start"], "note": "Opens 'قد قام بتوقيع المذكرة' mid-story; then unrelated Qatar PMI text pasted."}
+{"id": "665e6029", "ok": true, "issues": [], "note": "iPhone 6 launch preview tech news."}
+{"id": "58a26c26", "ok": false, "issues": ["fragment_end"], "note": "Guardian editorial summary cut off mid-sentence at end."}
+{"id": "d51b66d4", "ok": false, "issues": ["chrome", "glued_words"], "note": "Subheading 'أسباب ونصائح' glued into next sentence."}
+{"id": "e8f80db3", "ok": true, "issues": [], "note": "Falcao Olympics interview sports news."}
+{"id": "baacf32a", "ok": true, "issues": [], "note": "Local insulation materials savings business news."}
+{"id": "cd0ea2b6", "ok": true, "issues": [], "note": "Egyptian athletes protest sports news."}
+{"id": "1a377123", "ok": false, "issues": ["fragment_start"], "note": "Opens with 'وقال المالكي' referring to removed preceding text."}
+{"id": "508bbbad", "ok": true, "issues": [], "note": "Second-skin polymer study news."}
+{"id": "c582a629", "ok": true, "issues": [], "note": "Syrian opposition accuses Russia news report."}
+{"id": "639a3c07", "ok": true, "issues": [], "note": "Bank quarterly results press release with highlights."}
+{"id": "4c2154aa", "ok": true, "issues": [], "note": "Agility ICSID arbitration business news."}
+{"id": "6706ba1c", "ok": true, "issues": [], "note": "Al-Ahram printing earnings business news."}
+{"id": "761b9303", "ok": true, "issues": [], "note": "Heritage club poetry evening news."}
+{"id": "379d36d2", "ok": true, "issues": [], "note": "German China espionage raids news."}
+{"id": "1c6cc0bb", "ok": true, "issues": [], "note": "Egyptian minister on rural industrial complexes."}
+{"id": "aa7cda54", "ok": false, "issues": ["wrong_genre"], "note": "Sports opinion column on coach turnover, not a news report."}
+{"id": "1b07202a", "ok": false, "issues": ["chrome", "glued_words", "fragment_end"], "note": "Glued subheading 'شقيق الرئيس هادي'; ends on dangling subheading."}
+{"id": "64feec24", "ok": true, "issues": [], "note": "School sports federation news, clean."}
+{"id": "d570f01e", "ok": false, "issues": ["chrome"], "note": "Ends with glued related-article headline links."}
+{"id": "1a3d3635", "ok": false, "issues": ["chrome", "glued_words"], "note": "Subheading 'تشديد على السحب والتحويلات' glued into next sentence."}
+{"id": "fbc275e8", "ok": true, "issues": [], "note": "Vodafone Egypt investment plans business news."}
+{"id": "28480a12", "ok": true, "issues": [], "note": "Kouchner Middle East interview news."}
+{"id": "5322d50d", "ok": true, "issues": [], "note": "Russia pardons Naama Issachar news; stray line break."}
+{"id": "b88cbc48", "ok": false, "issues": ["chrome"], "note": "Ends with site navigation 'الرجوع إلى الرئيسية الرجوع إلى المركز الإعلامي'."}
+{"id": "a8c6a7cd", "ok": false, "issues": ["chrome", "glued_words"], "note": "Subheading 'شهادة سمية' glued into next sentence."}
+{"id": "5c212a28", "ok": true, "issues": [], "note": "Law office management lecture business news."}
+{"id": "74cac820", "ok": true, "issues": [], "note": "Pentagon IG report on ISIS news."}
+{"id": "fa41f3ea", "ok": true, "issues": [], "note": "FairEmail app tech news."}

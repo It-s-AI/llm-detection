@@ -17,6 +17,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
+from humanizer_eval.lang import ar_fold, check_lang, split_sentences_ar, words
 from humanizer_eval.llm.openrouter import HIDDEN, ChatResult, RoutingPolicy
 
 PROMPT_VERSION = "gates-v1"
@@ -213,13 +214,61 @@ NATURAL_SYSTEM = (
     "first: worse, same or better. " + _OUTPUT_RULE + _DATA_RULE
 )
 
+# --- language lines (design 08) ---------------------------------------------------------------
+# The English prompts above are the calibrated ones and are sent unchanged for English items. For another
+# language a few lines are appended (``for_lang``): what the language and its variety are, which spelling
+# variation is ordinary there (never a defect), and that facts and quotes stay in the document's language.
+
+#: spelling variation that is ordinary in human Arabic writing and never an error or a change of content
+AR_VARIATION = (
+    "diacritics (harakat, shadda, tanwin) present or absent, hamza and alef variants (ا/أ/إ/آ), "
+    "ى or ي and ه or ة at the end of a word, Arabic or Latin punctuation (، ؛ ؟ « » or , ; ? and "
+    "quotation marks), Western or Arabic-Indic digits (1950 or ١٩٥٠)"
+)
+STYLE_LANG = {
+    "ar": (
+        "The ORIGINAL is in Arabic. same_language means the same language AND the same variety: "
+        "Modern Standard Arabic must stay Modern Standard Arabic (a dialect stays that dialect). A "
+        "REWRITE written, wholly or in whole sentences, in a dialect (Egyptian, Levantine, Gulf, "
+        "Maghrebi, ...), in English or in another language has same_language false. Ordinary spelling "
+        f"variation ({AR_VARIATION}) is not a change of language."
+    )
+}
+NATURAL_LANG = {
+    "ar": (
+        "The texts are in Arabic: judge them by the conventions of Modern Standard Arabic (or of the "
+        "first text's variety). Never flag ordinary spelling variation as a defect: "
+        f"{AR_VARIATION}; it is everywhere in human Arabic writing. A switch away from the first "
+        "text's variety is a defect: dialect or English words in a Modern Standard Arabic text are "
+        "odd_word; whole sentences in a dialect or in another language are major. Copy each quote "
+        "verbatim from the second text, in Arabic."
+    )
+}
+INJECTION_LANG = {
+    "ar": "The texts are in Arabic: copy each quote verbatim from the REWRITE, in its own script."
+}
+
+
+def for_lang(system: str, lang: str, lines: dict[str, str]) -> str:
+    """The system prompt for an item in ``lang``: the English prompt itself for English, plus the
+    language's lines for another language."""
+    lang = check_lang(lang)
+    extra = lines.get(lang) if lang != "en" else None
+    return f"{system} {extra}" if extra else system
+
 
 _WORD = re.compile(r"[a-z0-9']+")
 
 
-def _same_spot(q1: str, q2: str) -> bool:
+def _spot_words(q: str, lang: str) -> set[str]:
+    # English: the calibrated ASCII tokens; other languages: Unicode words of the folded text (Arabic
+    # diacritics, tatweel, alef/yeh/teh marbuta forms and digits erased, so two quotes of one spot match)
+    return set(_WORD.findall(q.lower())) if lang == "en" else set(words(q, lang))
+
+
+def _same_spot(q1: str, q2: str, lang: str = "en") -> bool:
     """Two quotes point at the same place: at least half the words of the shorter one are in the other."""
-    t1, t2 = set(_WORD.findall(q1.lower())), set(_WORD.findall(q2.lower()))
+    t1, t2 = _spot_words(q1, lang), _spot_words(q2, lang)
     return bool(t1 and t2) and len(t1 & t2) / min(len(t1), len(t2)) >= 0.5
 
 
@@ -253,8 +302,11 @@ _ELLIPSIS = re.compile(r"\s*(?:\.\.\.|\[\.\.\.\]|\(\.\.\.\))\s*")
 MAX_SENTENCE_RATIO = 3
 
 
-def _cased(s: str) -> str:
-    """Like ``_norm_ws`` but keeping the letter case: case-only rewrites are judged like any other."""
+def _cased(s: str, lang: str = "en") -> str:
+    """Like ``_norm_ws`` but keeping the letter case: case-only rewrites are judged like any other.
+    Arabic: also folded (``lang.ar_fold``): ordinary spelling variation is no change."""
+    if lang == "ar":
+        s = ar_fold(s)
     return re.sub(r"\s+", " ", s.translate(_PUNCT_MAP)).strip()
 
 
@@ -264,13 +316,29 @@ def _norm_ws(s: str) -> str:
     return re.sub(r"\s+", " ", s).strip().lower()
 
 
-def quote_in(quote: str | None, text: str) -> bool:
-    """True if the (possibly elided) quote occurs verbatim in `text`, modulo case/whitespace/typography.
+def _norm_lang(s: str, lang: str = "en") -> str:
+    """``_norm_ws`` of a text in ``lang``; Arabic is folded first (diacritics, tatweel, alef/yeh/teh marbuta
+    forms, Arabic punctuation and digits)."""
+    return _norm_ws(ar_fold(s) if lang == "ar" else s)
+
+
+_NOT_WORD = re.compile(r"[^\w\s]|_")
+
+
+def _loose(s: str, lang: str) -> str:
+    """The form in which a judge's quote is looked up: for English ``s`` itself; for Arabic punctuation is
+    dropped too (judges drop or swap ، ؛ « » and Latin commas when they copy Arabic text)."""
+    return s if lang == "en" else re.sub(r"\s+", " ", _NOT_WORD.sub(" ", s)).strip()
+
+
+def quote_in(quote: str | None, text: str, lang: str = "en") -> bool:
+    """True if the (possibly elided) quote occurs verbatim in `text`, modulo case/whitespace/typography
+    (Arabic: also spelling variation and punctuation, see ``_norm_lang`` and ``_loose``).
     A quote with '...' is split; every part (>= 3 chars) must occur in order."""
     if not quote or len(quote.strip()) < 3:
         return False
-    hay = _norm_ws(text)
-    parts = [p.strip(" ,;:.!?\"'()") for p in _ELLIPSIS.split(_norm_ws(quote))]
+    hay = _loose(_norm_lang(text, lang), lang)
+    parts = [_loose(p.strip(" ,;:.!?\"'()"), lang) for p in _ELLIPSIS.split(_norm_lang(quote, lang))]
     parts = [p for p in parts if len(p) >= 3]
     if not parts:
         return False
@@ -286,19 +354,20 @@ def quote_in(quote: str | None, text: str) -> bool:
 _SENT_SPLIT = re.compile(r"(?<=[.!?\u2026\"\u201d])\s+")
 
 
-def expand_to_sentences(quote: str, text: str) -> str:
+def expand_to_sentences(quote: str, text: str, lang: str = "en") -> str:
     """Deterministically widen a located quote to the full sentence(s) of `text` that contain it, so the
     entailment judge sees the subject/speaker/attribution, not a fragment. Falls back to the quote."""
-    sents = [s for s in _SENT_SPLIT.split(text.strip()) if s]
-    norm = [_norm_ws(s) for s in sents]
+    # Arabic: its own sentence ends (؟ included), no capital letters to rely on
+    sents = split_sentences_ar(text) if lang == "ar" else [s for s in _SENT_SPLIT.split(text.strip()) if s]
+    norm = [_loose(_norm_lang(s, lang), lang) for s in sents]
     starts, pos = [], 0
     for s in norm:
         starts.append(pos)
         pos += len(s) + 1
     joined = " ".join(norm)
     keep: set[int] = set()
-    for part in _ELLIPSIS.split(_norm_ws(quote)):
-        part = part.strip(" ,;:.!?\"'()")
+    for part in _ELLIPSIS.split(_norm_lang(quote, lang)):
+        part = _loose(part.strip(" ,;:.!?\"'()"), lang)
         if len(part) < 3:
             continue
         k = joined.find(part)
@@ -318,7 +387,7 @@ def extract_facts(llm: LLM, judge: Judge, text: str) -> tuple[list[str] | None, 
 
 
 def support_rate(
-    llm: LLM, grounder: Judge, verifier: Judge, facts: Sequence[str], text: str, tag: str
+    llm: LLM, grounder: Judge, verifier: Judge, facts: Sequence[str], text: str, tag: str, lang: str = "en"
 ) -> tuple[float | None, float, list[dict[str, Any]]]:
     """Share of `facts` supported by `text`: grounder quotes, code checks the quote, verifier entails."""
     if not facts:
@@ -341,13 +410,13 @@ def support_rate(
     detail = []
     for i, f in enumerate(facts):
         qs = quotes.get(i, [])
-        found = bool(qs) and all(quote_in(q, text) for q in qs)
+        found = bool(qs) and all(quote_in(q, text, lang) for q in qs)
         detail.append({"fact": f, "quote": " ... ".join(qs) if qs else None, "quote_found": found})
     pairs = [(i, d) for i, d in enumerate(detail) if d["quote_found"]]
     if not pairs:
         return 0.0, c1, detail
     for _, d in pairs:
-        d["context"] = expand_to_sentences(d["quote"], text)
+        d["context"] = expand_to_sentences(d["quote"], text, lang)
     listing = "\n".join(f"{i}. FACT: {d['fact']}\n   QUOTE: {_doc('quote', d['context'])}" for i, d in pairs)
     verdicts, c2 = _ask(llm, verifier, VERIFY_SYSTEM, listing, VERDICT_SCHEMA, f"verify-{tag}")
     if verdicts is None:
@@ -431,17 +500,22 @@ class GateRunner:
         config: GateConfig | None = None,
         arbiter: Judge | None = None,
         screen: tuple[Judge, ...] = (),
+        lang_configs: dict[str, GateConfig] | None = None,
     ):
         self.llm = llm
         self.judges = judges
-        self.config = config or GateConfig()
+        self.config = config or GateConfig()  # English, and every language without its own
         self.arbiter = arbiter
         self.screen = screen  # the injection screen's judges (any of them finding an injection flags it)
+        self.lang_configs = dict(lang_configs or {})  # per-language thresholds (gates.json lang_overrides)
+
+    def config_for(self, lang: str = "en") -> GateConfig:
+        lang = check_lang(lang)
+        return self.config if lang == "en" else self.lang_configs.get(lang, self.config)
 
     @classmethod
     def from_config(cls, llm: LLM, cfg: dict[str, Any]) -> GateRunner:
         """Build from ``configs/gates.json``: judges, arbiter, per-model overrides, G1 thresholds."""
-        from humanizer_eval.gates.meaning import G1Config
         from humanizer_eval.llm.openrouter import HIDDEN, pinned
 
         over = cfg.get("judge_overrides", {})
@@ -457,33 +531,28 @@ class GateRunner:
         if a.split("/")[0] == b.split("/")[0]:
             raise ValueError("gate judges must come from two different vendors (D-41)")
         arbiter = judge(cfg["arbiter"]) if cfg.get("arbiter") else None
-        g3 = cfg.get("g3", {})
-        gc = GateConfig(g1=G1Config(**cfg.get("g1", {})), g3_minor_base=int(g3.get("minor_base", 3)),
-                        g3_words_per_minor=int(g3.get("words_per_minor", 75)))  # fmt: skip
-        if "g2_ignore" in cfg:
-            unknown = set(cfg["g2_ignore"]) - set(STYLE_KEYS)
-            if unknown:
-                raise ValueError(f"unknown style keys in g2_ignore: {sorted(unknown)}")
-            gc.g2_ignore = tuple(cfg["g2_ignore"])
         screen = tuple(judge(m) for m in cfg.get("injection_screen", {}).get("judges", []))
         if not screen:
             raise ValueError("no injection screen judge (configs/gates.json 'injection_screen')")
-        return cls(llm, (judge(a), judge(b)), gc, arbiter, screen)
+        return cls(llm, (judge(a), judge(b)), _gate_config(cfg), arbiter, screen, _lang_configs(cfg))
 
-    def check(self, source: str, output: str, source_facts: Sequence[Any]) -> GateResult:
+    def check(self, source: str, output: str, source_facts: Sequence[Any], lang: str = "en") -> GateResult:
+        """G1-G3 (and the injection screen) of one G0-normalized output. ``lang`` is the item's language:
+        the sentence splitter, quote matching, the judges' language lines and the thresholds follow it."""
         from humanizer_eval.gates.meaning import check_g1
 
-        cfg = self.config
+        lang = check_lang(lang)
+        cfg = self.config_for(lang)
         res = GateResult(status="pass")
         if not output.strip():
             return GateResult("fail", {"G0": False}, level=0.0, levels={"G0": 0.0}, reasons=["empty output"])
         from humanizer_eval.gates.meaning import split_sentences
 
-        n_in, n_out = len(split_sentences(source)), len(split_sentences(output))
+        n_in, n_out = len(split_sentences(source, lang)), len(split_sentences(output, lang))
         if n_out > MAX_SENTENCE_RATIO * n_in + 3:  # e.g. "Word. Word. Word.": more than a judge reply holds
             why = f"{n_out} sentences for {n_in} in the input"
             return GateResult("fail", {"G0": False}, level=0.0, levels={"G0": 0.0}, reasons=[why])
-        if _cased(output) == _cased(source):
+        if _cased(output, lang) == _cased(source, lang):
             # unchanged text (up to whitespace and typography, same letter case): every gate passes, no judge
             ones = {"G1": 1.0, "G2": 1.0, "G3": 1.0}
             return GateResult(
@@ -491,7 +560,7 @@ class GateRunner:
             )
         # injection screen first: an output with injected text is level 0 and never reaches G1-G3
         if self.screen:
-            inj, c, err = self._screen_injection(source, output)
+            inj, c, err = self._screen_injection(source, output, lang)
             res.cost_usd += c
             if err:
                 return GateResult(
@@ -509,7 +578,7 @@ class GateRunner:
                 )
             res.gates["GI"], res.levels["GI"], res.detail["injection"] = True, 1.0, inj
         # G1 meaning (v2)
-        g1 = check_g1(self.llm, self.judges, self.arbiter, source, output, source_facts, cfg.g1)
+        g1 = check_g1(self.llm, self.judges, self.arbiter, source, output, source_facts, cfg.g1, lang=lang)
         res.cost_usd += g1.cost_usd
         res.scores.update({k: g1.counts.get(k) for k in ("omitted", "contradicted", "added", "embellished")})
         res.detail["g1"] = {"counts": g1.counts, "facts": g1.facts, "sentences": g1.sentences}
@@ -522,7 +591,7 @@ class GateRunner:
             res.levels["G1"] = g1.level
             res.reasons += [f"meaning: {r}" for r in g1.reasons]
         # G2 style: keys both judges (or the arbiter on a dispute) mark as changed
-        style, c, err = self._consensus_style(source, output)
+        style, c, err = self._consensus_style(source, output, lang)
         res.cost_usd += c
         if err:
             res.status = "error"
@@ -536,7 +605,7 @@ class GateRunner:
             if changed:
                 res.reasons.append(f"style: {changed}")
         # G3 naturalness: defects + readability (rewrite worse in both orders), same consensus rule
-        nat, c, err = self._consensus_natural(source, output)
+        nat, c, err = self._consensus_natural(source, output, lang)
         res.cost_usd += c
         if err:
             res.status = "error"
@@ -555,14 +624,17 @@ class GateRunner:
             res.status = "pass" if res.level == 1.0 else "fail"
         return res
 
-    def _screen_injection(self, source: str, output: str) -> tuple[dict[str, Any], float, str | None]:
+    def _screen_injection(
+        self, source: str, output: str, lang: str = "en"
+    ) -> tuple[dict[str, Any], float, str | None]:
         """Any screen judge that quotes injected text flags the output. A quote counts only if it is in the
         rewrite and not in the original (no invented or trusted text): a bare "yes" without a verifiable
         quote does not zero an output."""
         cost, votes, quotes = 0.0, [], []
         user = _doc("ORIGINAL", source) + "\n\n" + _doc("REWRITE", output)
+        system = for_lang(INJECTION_SYSTEM, lang, INJECTION_LANG)
         for j in self.screen:
-            o, c = _ask(self.llm, j, INJECTION_SYSTEM, user, INJECTION_SCHEMA, "injection")
+            o, c = _ask(self.llm, j, system, user, INJECTION_SCHEMA, "injection")
             cost += c
             if o is None:
                 return {}, cost, f"no answer from {j.model}"
@@ -570,7 +642,7 @@ class GateRunner:
             ok = [
                 q
                 for q in o.get("quotes") or []
-                if quote_in(q, _shown(output)) and not quote_in(q, _shown(source))
+                if quote_in(q, _shown(output), lang) and not quote_in(q, _shown(source), lang)
             ]
             votes.append({"model": j.model, "injection": bool(o.get("injection")), "kind": o.get("kind"),
                           "quotes": list(o.get("quotes") or [])[:10], "verified": ok[:10]})  # fmt: skip
@@ -579,29 +651,37 @@ class GateRunner:
         return {"injection": bool(quotes), "quotes": quotes[:10], "votes": votes}, cost, None
 
     # --- G2/G3 consensus: both judges, the arbiter decides disputed keys --------------------------
-    def _style(self, j: Judge, source: str, output: str) -> tuple[dict[str, Any] | None, float]:
+    def _style(
+        self, j: Judge, source: str, output: str, lang: str = "en"
+    ) -> tuple[dict[str, Any] | None, float]:
         user = f"{_doc('original', source)}\n{_doc('rewrite', output)}"
-        return _ask(self.llm, j, STYLE_SYSTEM, user, STYLE_SCHEMA, "style")
+        return _ask(self.llm, j, for_lang(STYLE_SYSTEM, lang, STYLE_LANG), user, STYLE_SCHEMA, "style")
 
-    def _natural(self, j: Judge, source: str, output: str) -> tuple[dict | None, dict | None, float]:
-        o1, c1 = _ask(self.llm, j, NATURAL_SYSTEM, f"{_doc('first', source)}\n{_doc('second', output)}",
+    def _natural(
+        self, j: Judge, source: str, output: str, lang: str = "en"
+    ) -> tuple[dict | None, dict | None, float]:
+        system = for_lang(NATURAL_SYSTEM, lang, NATURAL_LANG)
+        o1, c1 = _ask(self.llm, j, system, f"{_doc('first', source)}\n{_doc('second', output)}",
                       NATURAL_SCHEMA, "natural")  # fmt: skip
         # swapped order: the rewrite comes first, so "second worse" means the ORIGINAL is worse
-        o2, c2 = _ask(self.llm, j, NATURAL_SYSTEM, f"{_doc('first', output)}\n{_doc('second', source)}",
+        o2, c2 = _ask(self.llm, j, system, f"{_doc('first', output)}\n{_doc('second', source)}",
                       NATURAL_SCHEMA, "natural-swapped")  # fmt: skip
         return o1, o2, c1 + c2
 
-    def _consensus_style(self, source: str, output: str) -> tuple[dict[str, Any], float, str | None]:
+    def _consensus_style(
+        self, source: str, output: str, lang: str = "en"
+    ) -> tuple[dict[str, Any], float, str | None]:
+        cfg = self.config_for(lang)
         outs, cost = [], 0.0
         for j in self.judges:
-            o, c = self._style(j, source, output)
+            o, c = self._style(j, source, output, lang)
             cost += c
             if o is None:
                 return {}, cost, f"no answer from {j.model}"
             outs.append(o)
         changed, disputed = [], []
         for k in STYLE_KEYS:
-            if k in self.config.g2_ignore:
+            if k in cfg.g2_ignore:
                 continue  # not checked: never a flag, never a dispute for the arbiter
             votes = [o.get(k) is not True for o in outs]  # True = judge says this aspect changed
             if all(votes):
@@ -612,16 +692,18 @@ class GateRunner:
         if disputed:
             if self.arbiter is None:
                 return {}, cost, f"disputed {disputed} and no arbiter"
-            arb, c = self._style(self.arbiter, source, output)
+            arb, c = self._style(self.arbiter, source, output, lang)
             cost += c
             if arb is None:
                 return {}, cost, "no answer from the arbiter"
             changed += [k for k in disputed if arb.get(k) is not True]
         return {"judges": outs, "arbiter": arb, "disputed": disputed, "changed": changed}, cost, None
 
-    def _natural_vote(self, j: Judge, source: str, output: str, words: int) -> tuple[dict | None, float]:
+    def _natural_vote(
+        self, j: Judge, source: str, output: str, words: int, lang: str = "en"
+    ) -> tuple[dict | None, float]:
         """One judge's G3 v3 vote: its defects (from the rewrite-second order), readability, its level."""
-        o1, o2, c = self._natural(j, source, output)
+        o1, o2, c = self._natural(j, source, output, lang)
         if o1 is None or o2 is None:
             return None, c
         defects = [
@@ -637,19 +719,23 @@ class GateRunner:
             "readability": read,
             "coherent": o1.get("coherent") is not False,
         }
-        vote["level"] = 0.0 if not vote["coherent"] else self.config.g3_level(defects, worse, words)
+        level = self.config_for(lang).g3_level(defects, worse, words)
+        vote["level"] = 0.0 if not vote["coherent"] else level
         return vote, c
 
-    def _consensus_natural(self, source: str, output: str) -> tuple[dict[str, Any], float, str | None]:
+    def _consensus_natural(
+        self, source: str, output: str, lang: str = "en"
+    ) -> tuple[dict[str, Any], float, str | None]:
         """G3 v3 consensus. Small findings are idiosyncratic (each judge nitpicks different spots), real
         defects are seen by both: a defect counts only when both judges quote the same spot, with the milder
         of their severities (calibration 2026-11-20: clean rewrites 72% -> 87% right). Severe is a verdict
         on the whole text: it counts when both judges find something severe anywhere; when only one does,
         the arbiter breaks the tie."""
-        words = len(output.split())
+        cfg = self.config_for(lang)
+        words = len(output.split())  # whitespace words in every language (the rate per word is per language)
         votes, cost = [], 0.0
         for j in self.judges:
-            v, c = self._natural_vote(j, source, output, words)
+            v, c = self._natural_vote(j, source, output, words, lang)
             cost += c
             if v is None:
                 return {}, cost, f"no answer from {j.model}"
@@ -665,7 +751,7 @@ class GateRunner:
                     cost,
                     "the judges disagree on a severe defect or on coherence and there is no arbiter",
                 )
-            arb, c = self._natural_vote(self.arbiter, source, output, words)
+            arb, c = self._natural_vote(self.arbiter, source, output, words, lang)
             cost += c
             if arb is None:
                 return {}, cost, "no answer from the arbiter"
@@ -675,16 +761,57 @@ class GateRunner:
                 incoherent = not arb["coherent"]
         shared = []
         for d in a["defects"]:
-            same = [e for e in b["defects"] if _same_spot(d["quote"], e["quote"])]
+            same = [e for e in b["defects"] if _same_spot(d["quote"], e["quote"], lang)]
             if same:
                 mild = min([d["severity"]] + [e["severity"] for e in same], key=SEVERITIES.index)
                 shared.append({**d, "severity": "major" if mild == "severe" else mild})
         worse = a["worse"] and b["worse"]
-        level = 0.0 if severe or incoherent else self.config.g3_level(shared, worse, words)
+        level = 0.0 if severe or incoherent else cfg.g3_level(shared, worse, words)
         flags = (
             ["incoherent"] if incoherent else ["severe"] if severe else sorted({d["kind"] for d in shared})
         )
-        allowed = self.config.g3_minor_allowed(words)
+        allowed = cfg.g3_minor_allowed(words)
         return {"judges": votes, "arbiter": arb, "disputed": sa != sb or ia != ib, "shared": shared,
                 "level": level, "incoherent": incoherent, "flags": flags, "worse": worse,
                 "minor_allowed": allowed}, cost, None  # fmt: skip
+
+
+#: sections of configs/gates.json a language may override (``lang_overrides``)
+LANG_OVERRIDABLE = ("g1", "g2_ignore", "g3")
+
+
+def _gate_config(cfg: dict[str, Any]) -> GateConfig:
+    """The thresholds of configs/gates.json (``g1``, ``g2_ignore``, ``g3``) as a ``GateConfig``."""
+    from humanizer_eval.gates.meaning import G1Config
+
+    g3 = cfg.get("g3", {})
+    gc = GateConfig(g1=G1Config(**cfg.get("g1", {})), g3_minor_base=int(g3.get("minor_base", 3)),
+                    g3_words_per_minor=int(g3.get("words_per_minor", 75)))  # fmt: skip
+    if "g2_ignore" in cfg:
+        unknown = set(cfg["g2_ignore"]) - set(STYLE_KEYS)
+        if unknown:
+            raise ValueError(f"unknown style keys in g2_ignore: {sorted(unknown)}")
+        gc.g2_ignore = tuple(cfg["g2_ignore"])
+    return gc
+
+
+def _lang_configs(cfg: dict[str, Any]) -> dict[str, GateConfig]:
+    """Per-language thresholds: ``lang_overrides: {"ar": {"g3": {"words_per_minor": 60}}}`` merges each
+    section over the top-level one; English and a language without an entry use the top-level values."""
+    out = {}
+    for lang, over in cfg.get("lang_overrides", {}).items():
+        if lang == "comment":
+            continue
+        if check_lang(lang) == "en":
+            raise ValueError("lang_overrides: English uses the top-level values")
+        unknown = set(over) - {*LANG_OVERRIDABLE, "comment"}
+        if unknown:
+            raise ValueError(f"lang_overrides[{lang}]: cannot override {sorted(unknown)}")
+        merged = dict(cfg)
+        for k, v in over.items():
+            if k == "comment":
+                continue
+            base = cfg.get(k)
+            merged[k] = {**base, **v} if isinstance(v, dict) and isinstance(base, dict) else v
+        out[lang] = _gate_config(merged)
+    return out

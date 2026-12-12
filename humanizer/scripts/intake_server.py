@@ -50,6 +50,7 @@ from humanizer_eval.llm.openrouter import ModelPricing, OpenRouter
 from humanizer_eval.llm.ratelimit import limited
 from humanizer_eval.paths import var_dir
 from humanizer_eval.period.crypto import decrypt_at_rest, load_or_create_key
+from humanizer_eval.period.pool_adapter import reference_pool_names
 from humanizer_eval.pool.store import PoolStore
 from humanizer_eval.publish import HFMirror, KingPublisher, build_payload, load_or_create_signing_key, sign
 from humanizer_eval.runner.lium import LiumClient, Registry
@@ -155,7 +156,9 @@ def main() -> int:
     # the same detectors without a cache: canaries that catch a silent vendor model change (conditions.py)
     watch = {d: build_detector(d, ledger=led, use_cache=False) for d in dets}
     tag = "-".join(sorted(dets))
-    pools = [PoolStore.load(var_dir() / p) for p in args.pool.split(",")]
+    # H texts: the --pool dirs and every language pool of configs/period.json that exists (design 08)
+    period_cfg = json.loads(Path("configs/period.json").read_text())
+    pools = [PoolStore.load(var_dir() / p) for p in reference_pool_names(period_cfg, args.pool, var_dir())]
 
     def loader(pdir: Path):
         data = json.loads(decrypt_at_rest(key, (pdir / "dataset.enc").read_bytes()))
@@ -211,7 +214,10 @@ def main() -> int:
         with contextlib.suppress(Exception):
             snap.registration("")  # link the owners now (a stale snapshot is refused later, per call)
         registration, is_registered = snap.registration, snap.is_registered
-    hub = HubClient()
+    # our read account: miners may keep the repo private and share it with it (intake/hf.py)
+    hub = HubClient(read_token=s.hf_read_token or None, read_account=s.hf_read_account or None)
+    if bool(s.hf_read_token) != bool(s.hf_read_account):
+        raise SystemExit("HF_READ_TOKEN and HF_READ_ACCOUNT go together")
     commitment = None if args.metagraph is None else snap.commitment
     secret_key = load_or_create_key(var_dir() / "keys" / "intake_secrets.key")
     limits = IntakeLimits(allow_raw_urls=bool(args.replay_map),  # raw URLs only with the dev replay map

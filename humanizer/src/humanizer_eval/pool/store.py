@@ -1,7 +1,7 @@
 """Pool storage (parquet + JSON sidecars) and deterministic stratified sampling.
 
 D-51: ``sample_slots`` returns *only* public metadata tuples ``(genre, cluster_id, cluster_label,
-length_bin, register)`` -- never a text and never a text id -- so AI-input generation cannot depend on
+length_bin, register, lang)`` -- never a text and never a text id -- so AI-input generation cannot depend on
 any specific human text.
 
 D-54: ``sample_reference`` draws human texts with exactly the requested count per stratum (slot), from
@@ -10,6 +10,11 @@ an independent hash stream, optionally excluding ids (e.g. texts already used in
 Determinism without numpy: every choice ranks candidates by ``sha256(seed | tag | text_id)``, so anyone
 holding the published seed and pool metadata can recompute the draw with a few lines of any language.
 Genre counts use the largest-remainder method (ties broken by genre name).
+
+Languages (design 08): every row has a ``lang`` (rows of pools built before the Arabic track have none and
+read as ``"en"``). ``lang`` is the last ``Slot`` field and part of every relaxation level, so a reference
+draw never crosses languages. A pool directory holds one language; the rank keys do not include ``lang``,
+so an English pool samples exactly as before.
 """
 
 from __future__ import annotations
@@ -23,6 +28,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, NamedTuple
 
+from humanizer_eval.lang import DEFAULT_LANG
 from humanizer_eval.pool.metadata import DEFAULT_GENRE_PROPORTIONS, PUBLIC_FIELDS, RECORD_FIELDS
 
 POOL_FILE = "pool.parquet"
@@ -39,13 +45,30 @@ class Slot(NamedTuple):
     cluster_label: str
     length_bin: str
     register: str
+    lang: str = DEFAULT_LANG  # last, with a default: 5-field positional code keeps working
 
 
 SLOT_FIELDS: tuple[str, ...] = Slot._fields
+#: values of fields that rows written before they existed do not carry
+FIELD_DEFAULTS: dict[str, object] = {"lang": DEFAULT_LANG}
+
+
+def field_of(row: Mapping, f: str) -> str:
+    """``row[f]`` as a string; a field added later (``lang``) falls back to its default."""
+    return str(row[f]) if f not in FIELD_DEFAULTS else str(row.get(f) or FIELD_DEFAULTS[f])
 
 
 def slot_of(row: Mapping) -> Slot:
-    return Slot(*(str(row[f]) for f in SLOT_FIELDS))
+    return Slot(*(field_of(row, f) for f in SLOT_FIELDS))
+
+
+def with_defaults(row: Mapping) -> dict:
+    """A row with the fields added after it was written filled with their defaults."""
+    out = dict(row)
+    for f, v in FIELD_DEFAULTS.items():
+        if not out.get(f):
+            out[f] = v
+    return out
 
 
 @dataclass(frozen=True)
@@ -109,8 +132,12 @@ def sample_slots(
     proportion to their size in the pool (a hash-ranked draw of pool rows, of which only the stratum is
     kept). Returned sorted, as a multiset of strata -- no text, no text id."""
     by_genre: dict[str, list[Mapping]] = defaultdict(list)
+    langs: set[str] = set()
     for r in meta:
         by_genre[str(r["genre"])].append(r)
+        langs.add(field_of(r, "lang"))
+    if len(langs) > 1:  # genre shares are per language: split the pool and call once per language
+        raise ValueError(f"sample_slots needs a single-language pool; got {sorted(langs)}")
     alloc = allocate(n, genre_proportions or DEFAULT_GENRE_PROPORTIONS, by_genre, missing)
     sb = seed_bytes(seed)
     slots: list[Slot] = []
@@ -123,10 +150,11 @@ def sample_slots(
     return sorted(slots)
 
 
+# every level keeps ``lang``: relaxation never crosses languages
 _LEVELS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("exact", SLOT_FIELDS),
-    ("any_register", ("genre", "cluster_id", "length_bin")),
-    ("genre_length", ("genre", "length_bin")),  # the scoring group of D-20
+    ("any_register", ("genre", "cluster_id", "length_bin", "lang")),
+    ("genre_length", ("genre", "length_bin", "lang")),  # the scoring group of D-20 (per language)
 )
 
 
@@ -149,7 +177,7 @@ def sample_reference(
     index: dict[str, dict[tuple, list[Mapping]]] = {name: defaultdict(list) for name, _ in levels}
     for r in pool:
         for name, fields in levels:
-            index[name][tuple(str(r[f]) for f in fields)].append(r)
+            index[name][tuple(field_of(r, f) for f in fields)].append(r)
     for name in index:
         for rows in index[name].values():
             rows.sort(key=lambda r: rank_key(sb, "reference", str(r["text_id"])))
@@ -191,12 +219,23 @@ def sample_reference(
 
 # --------------------------------------------------------------------------- storage
 def content_sha256(rows: Iterable[Mapping]) -> str:
-    """Hash over sorted (text_id + public metadata) lines; independent of parquet encoding."""
-    lines = sorted(json.dumps({f: r[f] for f in PUBLIC_FIELDS}, sort_keys=True, default=str) for r in rows)
+    """Hash over sorted (text_id + public metadata) lines; independent of parquet encoding.
+
+    ``lang`` enters a line only when it is not English, so an English pool hashes as before the field
+    existed."""
+    lines = sorted(json.dumps(_hash_fields(r), sort_keys=True, default=str) for r in rows)
     h = hashlib.sha256()
     for ln in lines:
         h.update(ln.encode("utf-8") + b"\n")
     return h.hexdigest()
+
+
+def _hash_fields(r: Mapping) -> dict:
+    out = {f: r[f] for f in PUBLIC_FIELDS if f not in FIELD_DEFAULTS}
+    for f, default in FIELD_DEFAULTS.items():
+        if (r.get(f) or default) != default:
+            out[f] = r[f]
+    return out
 
 
 def write_pool(
@@ -210,7 +249,9 @@ def write_pool(
 
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
-    ordered = sorted(rows, key=lambda r: (r["genre"], r["cluster_id"], r["text_id"]))
+    ordered = sorted(
+        (with_defaults(r) for r in rows), key=lambda r: (r["genre"], r["cluster_id"], r["text_id"])
+    )
     full = [{f: r[f] for f in RECORD_FIELDS} for r in ordered]
     public = [{f: r[f] for f in PUBLIC_FIELDS} for r in ordered]
     pq.write_table(pa.Table.from_pylist(full), out / POOL_FILE, compression="zstd")
@@ -234,7 +275,7 @@ class PoolStore:
     def __init__(
         self, rows: Sequence[Mapping], clusters: Sequence[Mapping] = (), manifest: Mapping | None = None
     ):
-        self.rows = [dict(r) for r in rows]
+        self.rows = [with_defaults(r) for r in rows]  # pools built before ``lang`` read as English
         self.clusters = [dict(c) for c in clusters]
         self.manifest = dict(manifest or {})
 
@@ -254,6 +295,9 @@ class PoolStore:
     def metadata(self) -> list[dict]:
         """Public metadata rows (no text)."""
         return [{f: r[f] for f in PUBLIC_FIELDS} for r in self.rows]
+
+    def langs(self) -> list[str]:
+        return sorted({str(r["lang"]) for r in self.rows})
 
     def genres(self) -> list[str]:
         return sorted({r["genre"] for r in self.rows})

@@ -35,7 +35,9 @@ IsRegistered = Callable[[str, "int | None"], bool]
 #: Shares of the current king and the two previous distinct kings, in basis points (sum 10000).
 PAYOUT_SHARES_BP: tuple[int, ...] = (8500, 1000, 500)
 DEFAULT_MIN_GATE_PASS = 0.0  # D-22: quality is per output now; aggregate floor off
-DEFAULT_DELTA_MIN = 0.0  # D-25 / Q-4: 0 until the first periods' data
+#: D-25 / Q-4 (owner's decision 2026-12-02): a copy of the king (dS ~ 0, se ~ 0.014 on the first period)
+#: clears q_0.05(dS*) > 0.02 only by a ~3-se fluke; a real gain needs a point dS of ~0.03-0.05
+DEFAULT_DELTA_MIN = 0.02
 
 
 @dataclass(frozen=True)

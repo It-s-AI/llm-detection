@@ -10,9 +10,13 @@ pins the file through git (the LFS pointer in the commit holds the file's sha256
 recorded at submission and checked again on the pod and when the king's bundle is archived. Changing
 the repo afterwards changes nothing for an evaluation; deleting it before the archive voids a crown.
 
-Private repos: the miner may give a fine-grained token that can only read that repo. It stays on our
-server (encrypted), turns into a short-lived signed CDN link for the pod, and is deleted after the
-evaluation (the king's bundle lives on in our archive).
+Private repos (owner's decision 2026-12-02): the miner keeps the repo private (or gated) and gives read
+access to our own Hugging Face account (``HF_READ_ACCOUNT``: a collaborator on a user repo, a member of an
+org, or an approved access request on a gated repo). We read the bundle with that account's token
+(``HF_READ_TOKEN``), which never leaves our server: the pod gets the short-lived signed CDN link the Hub
+redirects to. Other miners cannot see the bundle before it is published (the king's, 12 h after the crown,
+from our archive or mirror; the Lium node running the pod can, as for any bundle). The repo must list the
+submitting hotkey in ``HOTKEYS_PATH`` at the pinned commit. Miners' own tokens are still refused.
 """
 
 from __future__ import annotations
@@ -29,6 +33,11 @@ COMMITMENT_MAX_BYTES = 128
 _REPO = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}/[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$")
 _COMMIT = re.compile(r"^[0-9a-f]{40}$")
 SMALL_FILE_BYTES = 50 * 1024**2  # a non-LFS bundle (tiny) is hashed on our side
+#: a private (gated) repo names the hotkeys that may submit it, one per line, at the pinned commit: only the
+#: repo's owner can write it, so nobody can submit a private repo after copying its public commitment
+#: (our account reads every repo shared with it, whoever commits it on chain)
+HOTKEYS_PATH = "sn32_hotkeys.txt"
+HOTKEYS_MAX_BYTES = 16 * 1024
 
 
 class HubError(ValueError):
@@ -72,11 +81,18 @@ class HubClient:
     """The few Hub API calls we need, over plain HTTPS (no huggingface_hub dependency)."""
 
     def __init__(self, endpoint: str = "https://huggingface.co", http: httpx.Client | None = None,
-                 timeout: float = 30.0):  # fmt: skip
+                 timeout: float = 30.0, read_token: str | None = None,
+                 read_account: str | None = None):  # fmt: skip
         self.endpoint = endpoint.rstrip("/")
         self.http = http or httpx.Client(timeout=timeout, headers={"User-Agent": "sn32-humanizer-eval"})
+        self.read_token = read_token or None  # our account's: reads repos shared with it (never sent to pods)
+        self.read_account = read_account or None
+
+    def __repr__(self) -> str:  # never the token
+        return f"HubClient({self.endpoint!r}, read_account={self.read_account!r})"
 
     def _get(self, path: str, token: str | None) -> Any:
+        token = token or self.read_token
         h = {"Authorization": f"Bearer {token}"} if token else {}
         r = self.http.get(self.endpoint + path, headers=h)
         if r.status_code in (401, 403, 404):
@@ -117,6 +133,7 @@ class HubClient:
     def _sha256_small(self, repo: str, commit: str, token: str | None, path: str = BUNDLE_PATH) -> str:
         import hashlib
 
+        token = token or self.read_token
         h = {"Authorization": f"Bearer {token}"} if token else {}
         url = self.resolve_url(repo, commit, path)
         with self.http.stream("GET", url, headers=h, follow_redirects=True) as r:
@@ -128,6 +145,23 @@ class HubClient:
                     raise HubError("bundle larger than its metadata says")
                 d.update(chunk)
         return d.hexdigest()
+
+    def bound_hotkeys(self, repo: str, commit: str) -> set[str]:
+        """The hotkeys listed in ``HOTKEYS_PATH`` at the pinned commit (empty if the file is missing or not
+        readable), read with our account's token. A server error raises (not an answer)."""
+        h = {"Authorization": f"Bearer {self.read_token}"} if self.read_token else {}
+        url = self.resolve_url(repo, commit, HOTKEYS_PATH)
+        with self.http.stream("GET", url, headers=h, follow_redirects=True) as r:
+            if r.status_code in (401, 403, 404):
+                return set()
+            r.raise_for_status()
+            buf = b""
+            for chunk in r.iter_bytes():
+                buf += chunk
+                if len(buf) > HOTKEYS_MAX_BYTES:
+                    raise HubError(f"{HOTKEYS_PATH} is larger than {HOTKEYS_MAX_BYTES} bytes")
+        lines = buf.decode("utf-8", "replace").splitlines()
+        return {k for k in (ln.split("#", 1)[0].strip() for ln in lines) if k}
 
     def public_download_ok(self, repo: str, commit: str, path: str = BUNDLE_PATH) -> bool:
         """Can anyone download the bundle at this commit, with no token? (HEAD, redirects not followed;
@@ -141,12 +175,30 @@ class HubClient:
 
     def download_url(self, repo: str, commit: str, token: str | None = None) -> str:
         """What the pod downloads: the pinned resolve URL, or for a private repo the short-lived signed
-        link the Hub redirects to (so no token ever reaches the pod)."""
+        link the Hub redirects to (so no token ever reaches the pod). Without a token, a bundle anyone can
+        download keeps the plain URL; one only our account can read gets a link signed with ours."""
         url = self.resolve_url(repo, commit)
         if not token:
-            return url
+            if not self.read_token or self.public_download_ok(repo, commit):
+                return url
+            token = self.read_token
         r = self.http.head(url, headers={"Authorization": f"Bearer {token}"}, follow_redirects=False)
+        if r.status_code >= 500:  # the Hub's trouble, not an answer about access
+            r.raise_for_status()
         loc = r.headers.get("location", "")
         if r.status_code not in (301, 302, 303, 307, 308) or urlsplit(loc).scheme != "https":
             raise HubError(f"no signed download link for the private bundle ({r.status_code})")
         return loc
+
+    def can_download(self, repo: str, commit: str) -> bool:
+        """Can the pod get the bundle: anyone can download it, or our account can (a signed link)?
+        A server error raises (not an answer)."""
+        if self.public_download_ok(repo, commit):
+            return True
+        if not self.read_token:
+            return False
+        try:
+            self.download_url(repo, commit, self.read_token)
+            return True
+        except HubError:
+            return False

@@ -2,6 +2,11 @@
 
 Runs as an unprivileged user with no network. Paths can be overridden for tests:
 HUMEVAL_SUB (bundle, read-only), HUMEVAL_IN (items.jsonl), HUMEVAL_OUT (outputs dir).
+
+Contract (spec D-60): the entrypoint receives batches of items ``{"text", "lang", "genre"}`` and returns one
+string per item, in order. ``lang`` is the item's language: ``"en"`` (English) or ``"ar"`` (Modern Standard
+Arabic); a period mixes both, in batches that may hold both. A bundle may route by ``lang`` (one model for
+both languages, or one per language); the output must be in the item's language.
 """
 
 import importlib

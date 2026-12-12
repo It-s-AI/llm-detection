@@ -161,3 +161,66 @@ def test_canaries_are_mid_range_h_texts_checked_without_the_cache(tmp_path):
     ctx = load_period(tmp_path, KEY, human_texts=texts, detectors={"zg": Graded("zg")},
                       watch={"zg": Graded("zg", shift=4e-5)})  # fmt: skip
     assert conditions.check(ctx.meta["detector_baseline"], None) == []
+
+
+CLOUDFLARE = 'gz HTTP 403: <!DOCTYPE html>\n<!--[if lt IE 7]> <html class="no-js ie6 oldie" lang="en-US">'
+
+
+class Refusing:
+    """Refuses the listed texts with ``error`` every time (Cloudflare's block page in front of GPTZero)."""
+
+    def __init__(self, name, bad, error=CLOUDFLARE, score=0.1):
+        self.name, self.bad, self.error, self.s, self.calls = name, set(bad), error, score, []
+
+    def score(self, texts):
+        self.calls.append(list(texts))
+        return [DetectorScore(self.name, "x", 0.0, error=self.error) if t in self.bad
+                else DetectorScore(self.name, "x", self.s) for t in texts]  # fmt: skip
+
+
+def _big_period(tmp_path, n):
+    _period(tmp_path)
+    human = [{"id": f"h{i}", "genre": "essay", "length_bin": "m"} for i in range(n)]
+    items = [{"id": "i0", "text": "ai text 0", "facts": None, "slot": {"genre": "essay", "length_bin": "m"}}]
+    (tmp_path / "dataset.enc").write_bytes(
+        encrypt_at_rest(KEY, json.dumps({"items": items, "human_ref": human}).encode())
+    )
+    return {f"h{i}": f"human text {i}" for i in range(n)}
+
+
+def test_a_human_text_the_vendor_refuses_leaves_h_for_every_detector(tmp_path):
+    texts = _big_period(tmp_path, 200)
+    first = Refusing("aa", set(), score=0.2)  # scored before the refusal: its score of h7 goes too
+    gz = Refusing("gz", {"human text 7"})
+    cache = tmp_path / "human_scores.enc"
+    ctx = load_period(tmp_path, KEY, human_texts=texts, detectors={"aa": first, "gz": gz}, retry_wait_s=0,
+                      human_cache=cache)  # fmt: skip
+    assert "h7" not in ctx.human_ids and len(ctx.human_ids) == 199 == len(ctx.human_strata)
+    assert {d: len(v) for d, v in ctx.human_scores.items()} == {"aa": 199, "gz": 199}
+    assert ctx.meta["dropped_human"] == ["h7"]
+    from humanizer_eval.evaluation.context import load_human_scores
+
+    saved = load_human_scores(cache, KEY)  # what the reveal publishes
+    assert (
+        saved["dropped"] == ["h7"] and saved["ids"] == ctx.human_ids and saved["scores"] == ctx.human_scores
+    )
+    n_calls = (len(first.calls), len(gz.calls))
+    again = load_period(
+        tmp_path, KEY, human_texts=texts, detectors={"aa": first, "gz": gz}, human_cache=cache
+    )
+    assert (len(first.calls), len(gz.calls)) == n_calls  # from the file: nobody is asked again
+    assert again.h_id == ctx.h_id and again.human_ids == ctx.human_ids
+
+
+def test_a_vendor_refusing_many_human_texts_stops_the_load(tmp_path):
+    texts = _big_period(tmp_path, 200)  # at most 2 of 200 may leave H
+    gz = Refusing("gz", {"human text 1", "human text 2", "human text 3"})
+    with pytest.raises(RuntimeError, match="3 human texts could not be scored"):
+        load_period(tmp_path, KEY, human_texts=texts, detectors={"gz": gz}, retry_wait_s=0)
+
+
+def test_a_json_403_is_our_account_and_stops_the_load(tmp_path):
+    texts = _big_period(tmp_path, 200)
+    gz = Refusing("gz", {"human text 1"}, error='gz HTTP 403: {"error": "API key invalid"}')
+    with pytest.raises(RuntimeError, match="1 human texts could not be scored"):
+        load_period(tmp_path, KEY, human_texts=texts, detectors={"gz": gz}, retry_wait_s=0)

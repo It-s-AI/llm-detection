@@ -63,6 +63,16 @@
       }
     }
   ],
+  "languages": {
+    "en": {
+      "share": 0.5,
+      "pool": "pool-full-v2"
+    },
+    "ar": {
+      "share": 0.5,
+      "pool": "pool-ar-v8"
+    }
+  },
   "genre_proportions": {
     "academic": 39,
     "essay": 15,

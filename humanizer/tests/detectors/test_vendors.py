@@ -345,3 +345,17 @@ def test_originality_answer_by_another_model_is_an_error(tmp_path):
     h = HttpClient("", transport=httpx.MockTransport(handler), sleep=lambda _s: None)
     s = Originality(h, ledger=ledger(tmp_path), cost_fn=originality_cost).score(TEXTS[:1])[0]
     assert not s.ok and "model-5.1" in s.error
+
+
+def test_winston_names_the_language_and_refuses_arabic():
+    """Winston has no Arabic (design 08): an Arabic text is not sent and is an error, never a score."""
+    import json as _json
+
+    seen = []
+    led = ledger(__import__("pathlib").Path(__import__("tempfile").mkdtemp()))
+    det = Winston(_spy("winston", seen), ledger=led, cost_fn=winston_cost)
+    s = det.score([TEXTS[0] * 2])[0]
+    assert s.ok and _json.loads(seen[0].content)["language"] == "en"
+    arabic = "يعد التعليم من أهم ركائز التنمية في المجتمعات الحديثة، إذ يسهم في بناء الإنسان. " * 8
+    a = det.score([arabic])[0]
+    assert len(seen) == 1 and not a.ok and "'ar' is not supported" in a.error and a.cost_usd == 0.0

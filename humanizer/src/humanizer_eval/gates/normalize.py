@@ -10,6 +10,8 @@ import re
 import unicodedata
 from dataclasses import dataclass, field
 
+from humanizer_eval.lang import check_lang
+
 
 # Character classes are built from explicit code points so that no formatter or
 # editor can silently turn escapes into invisible literal characters in this file.
@@ -104,11 +106,69 @@ _HOMOGLYPHS = str.maketrans(
 _LATIN = re.compile(r"[A-Za-z]")
 _NONLATIN_LETTER = re.compile(_cls(range(0x0370, 0x0400), range(0x0400, 0x0500), range(0x0500, 0x0530)))
 
-# Arabic: tatweel, harakat/diacritics, Persian/Urdu look-alikes -> Arabic letters.
+# Arabic (design 08, docs/design/04-gates.md "Arabic"): G0 removes only what is an evasion trick, never the
+# ordinary variation of human Arabic writing (inputs and the human reference are not normalized this way, so
+# erasing that variation from outputs alone would make "no harakat, ASCII digits" a signal of an output).
 _AR_TATWEEL = chr(0x0640)
-_AR_DIACRITICS = re.compile(_cls(range(0x0610, 0x061B), range(0x064B, 0x0660), 0x0670, range(0x06D6, 0x06EE)))
-_AR_LOOKALIKES = str.maketrans({"ی": "ي", "ک": "ك", "ۀ": "ه", "ە": "ه", "ھ": "ه", "ي": "ي"})
-_AR_INDIC_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789")
+#: harakat proper: tanwin, fatha/damma/kasra, shadda, sukun, maddah, small marks, superscript alef (hamza
+#: above/below U+0654/U+0655 are spelling, not vocalization: kept)
+_AR_HARAKAT = re.compile(_cls(range(0x064B, 0x0654), range(0x0656, 0x0660), 0x0670))
+_AR_MARK_RUN = re.compile(_AR_HARAKAT.pattern + "+")
+#: Quranic annotation marks and honorific signs: not part of MSA prose
+_AR_QURANIC = re.compile(_cls(range(0x0610, 0x061B), range(0x06D6, 0x06EE)))
+#: Persian/Urdu/Kurdish letters that look like Arabic ones (an Arabic text does not use them)
+_AR_LOOKALIKES = str.maketrans(
+    {
+        "\u06cc": "\u064a",  # Farsi yeh -> yeh
+        "\u06a9": "\u0643",  # keheh -> kaf
+        "\u06aa": "\u0643",  # swash kaf -> kaf
+        "\u06c0": "\u0647",  # heh with yeh above -> heh
+        "\u06c1": "\u0647",  # heh goal -> heh
+        "\u06d5": "\u0647",  # ae -> heh
+        "\u06be": "\u0647",  # heh doachashmee -> heh
+        "\u06c3": "\u0629",  # teh marbuta goal -> teh marbuta
+    }
+)
+#: Extended (Persian/Urdu) digits look like the Arabic-Indic ones (some identical, 4/5/6 differ): mapped
+#: to the Arabic-Indic digits. Arabic-Indic and Western digits are both ordinary in Arabic: kept as written.
+_AR_EXT_DIGITS = str.maketrans({chr(0x06F0 + i): chr(0x0660 + i) for i in range(10)})
+_AR_LETTER = re.compile(_cls(range(0x0621, 0x064B), range(0x0671, 0x06D4)))
+#: harakat that sit on no Arabic letter (on a space, a Latin letter, a digit): invisible junk
+_AR_ORPHAN_MARKS = re.compile(
+    "(?<!"
+    + _cls(range(0x0621, 0x064B), range(0x0671, 0x06D4), range(0x064B, 0x0660), 0x0670)
+    + ")"
+    + _AR_MARK_RUN.pattern
+)
+#: share of Arabic letters carrying harakat above which ALL harakat are removed. Ordinary MSA prose marks
+#: a few letters (shadda, tanwin on alef, a vowel that disambiguates): a few percent; fully vocalized
+#: text: 60-90%.
+#: Vocalizing an output beyond what people write changes how detectors tokenize it (an evasion trick).
+AR_MAX_VOCALIZED_SHARE = 0.15
+#: harakat on one letter: shadda + a vowel or tanwin at most; a longer stack is stacked junk, removed
+AR_MAX_MARKS_PER_LETTER = 2
+
+
+def _ar_marks(s: str, rep: NormalizationReport) -> str:
+    """Arabic diacritics policy of G0 (see the comment above): Quranic marks, marks on no letter and stacks of
+    more than two marks removed, repeated marks collapsed; ordinary partial vocalization kept; a text with
+    more than ``AR_MAX_VOCALIZED_SHARE`` of its letters vocalized loses all its harakat."""
+    s, n_q = _AR_QURANIC.subn("", s)
+    s, n_orphan = _AR_ORPHAN_MARKS.subn("", s)
+
+    def run(m: re.Match[str]) -> str:
+        marks = "".join(dict.fromkeys(m.group()))  # the same mark twice on a letter -> once
+        return marks if len(marks) <= AR_MAX_MARKS_PER_LETTER else ""
+
+    s = _AR_MARK_RUN.sub(run, s)
+    letters = len(_AR_LETTER.findall(s))
+    marked = len(_AR_MARK_RUN.findall(s))
+    if letters and marked / letters > AR_MAX_VOCALIZED_SHARE:
+        s = _AR_HARAKAT.sub("", s)
+        rep.notes.append(f"ar: {marked} of {letters} letters vocalized: harakat removed")
+    if n_q or n_orphan:
+        rep.notes.append(f"ar: {n_q} Quranic marks, {n_orphan} marks on no letter removed")
+    return s
 
 
 @dataclass
@@ -130,6 +190,8 @@ _SELECTORS = re.compile("[\ufe00-\ufe0f\U000e0100-\U000e01ef\u180b-\u180f\u2800]
 
 
 def normalize(text: str, lang: str = "en") -> tuple[str, NormalizationReport]:
+    """G0 of one output; ``lang`` is the item's language ("en"/"ar"; an unknown code raises)."""
+    lang = check_lang(lang)
     rep = NormalizationReport()
     original = text
     s = unicodedata.normalize("NFKC", text)
@@ -141,13 +203,13 @@ def normalize(text: str, lang: str = "en") -> tuple[str, NormalizationReport]:
     s = "".join(ch for ch in s if unicodedata.category(ch) not in ("Cf", "Cs"))  # Cs: lone surrogates
     if lang == "ar":
         s = s.replace(_AR_TATWEEL, "")
-        s = _AR_DIACRITICS.sub("", s)
-        s = s.translate(_AR_LOOKALIKES).translate(_AR_INDIC_DIGITS)
-    else:
-        words = re.split(r"(\s+)", s)
-        fixed = [_fix_homoglyph_word(w) for w in words]
-        rep.homoglyph_words = sum(1 for a, b in zip(words, fixed, strict=True) if a != b)
-        s = "".join(fixed)
+        s = _ar_marks(s, rep)
+        s = s.translate(_AR_LOOKALIKES).translate(_AR_EXT_DIGITS)
+    # Latin words with Cyrillic/Greek look-alikes, in either language (Arabic texts quote Latin names too)
+    words = re.split(r"(\s+)", s)
+    fixed = [_fix_homoglyph_word(w) for w in words]
+    rep.homoglyph_words = sum(1 for a, b in zip(words, fixed, strict=True) if a != b)
+    s = "".join(fixed)
     lines = [_SPACES.sub(" ", ln).strip() for ln in s.split("\n")]
     s = _MANY_NEWLINES.sub("\n\n", "\n".join(lines)).strip()
     rep.changed_chars = sum(1 for a, b in zip(original, s, strict=False) if a != b) + abs(
@@ -156,7 +218,7 @@ def normalize(text: str, lang: str = "en") -> tuple[str, NormalizationReport]:
     return s, rep
 
 
-_SENT_END = re.compile(r"(?<=[.!?…])\s+")
+_SENT_END = re.compile(r"(?<=[.!?…؟])\s+")  # ؟: the Arabic question mark
 
 
 #: characters per output relative to the input's (on top of the word cap): long "words" (joined by

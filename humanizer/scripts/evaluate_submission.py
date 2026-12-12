@@ -42,6 +42,7 @@ from humanizer_eval.llm.cache import CachedLLM
 from humanizer_eval.llm.openrouter import ModelPricing, OpenRouter
 from humanizer_eval.paths import var_dir
 from humanizer_eval.period.crypto import decrypt_at_rest, load_or_create_key
+from humanizer_eval.period.pool_adapter import reference_pool_names
 from humanizer_eval.pool.store import PoolStore
 from humanizer_eval.runner.lium import LiumClient, Registry
 
@@ -97,7 +98,8 @@ def main() -> int:
     data = json.loads(decrypt_at_rest(key, (pdir / "dataset.enc").read_bytes()))
     want = {h["id"] for h in data["human_ref"]}
     texts: dict[str, str] = {}
-    for pool in args.pool.split(","):
+    period_cfg = json.loads(Path("configs/period.json").read_text())
+    for pool in reference_pool_names(period_cfg, args.pool, var_dir()):  # + the Arabic pool (design 08)
         rows = PoolStore.load(var_dir() / pool).rows
         texts.update({r["text_id"]: r["text"] for r in rows if r["text_id"] in want})
     ctx = load_period(pdir, key, human_texts=texts, detectors=detectors, facts_llm=llm, workers=args.workers,

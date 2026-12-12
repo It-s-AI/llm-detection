@@ -16,13 +16,37 @@ python src/humanizer_eval/runner/bundle.py bundle.tar        # format check, pri
 HUMEVAL_SUB=bundle HUMEVAL_IN=items_dir HUMEVAL_OUT=out python harness/run.py   # a real run
 ```
 
+### Languages: English and Arabic
+
+Every period holds **English and Arabic** texts (Arabic = **Modern Standard Arabic**, no dialect), and both count
+in your one score S. The share of each language is set per period in the evaluator's `configs/period.json`
+(`languages`; it starts at **50 % English / 50 % Arabic** and may be tuned later). The period's manifest shows
+the actual counts (`lang_counts`). Both languages use the same genre mix and the same crown detectors
+(GPTZero, Pangram, Originality.ai), and your Arabic outputs are compared only with Arabic human texts, your
+English outputs only with English ones.
+
+Every item your entrypoint receives names its language:
+
+```
+{"text": "...", "lang": "en", "genre": "academic"}
+{"text": "...", "lang": "ar", "genre": "essay"}
+```
+
+* `lang` is `"en"` or `"ar"`. A batch can hold both languages.
+* Route by `lang` as you like: **one model for both languages**, or **one model per language** in the same
+  bundle (e.g. load both and send each item to its own).
+* Return the text **in the item's language**: an output in another language fails the quality gates (level 0).
+  Keep Arabic in Modern Standard Arabic; a dialect rewrite counts as a change of style.
+* The languages weigh in S by their share of the items: a bundle that handles only English (e.g. returns
+  the Arabic texts unchanged) is judged on the Arabic half as it is.
+
 ## 2. What you need
 
 * **A hotkey registered on SN32.** Each registration of a hotkey can make **one** submission; to submit
   again, register a new hotkey (or the same one again after it was deregistered). Keep the hotkey
   registered while you hold a crown: a king whose hotkey loses its registration drops out of the payouts.
-* **A Hugging Face account** with a model repo for the bundle: it may be private while you pay, it must be
-  **public** when the evaluation starts.
+* **A Hugging Face account** with a model repo for the bundle: **public**, or **private and shared with our
+  read account** (see below) when the evaluation starts.
 * **TAO** for the evaluation hold. Your balance is kept in USDC and shared by all hotkeys of your coldkey
   (what is left after a run pays for the next one from a new hotkey); a typical quote is about 110–150 USDC,
   depending on the period's number of texts (`miner_submit.py --api <evaluator> info`). You are charged the metered cost (usually less) and the rest stays on your balance.
@@ -83,13 +107,37 @@ refused too. The bundle's sha256 is read from that commit's metadata when you su
 when the pod downloads it, so **pushing to the repo after submitting changes nothing**: to evaluate a new
 version, register a new hotkey, commit the new sha and submit again.
 
-### Private while you pay, public when evaluated
+### Private repos: share them with our read account
 
-You may keep the repo private while you submit and pay (a few minutes), so nobody can copy it meanwhile.
-Make it public right after paying (`miner_submit.py publish --send` does it as soon as the TAO is sent):
-the bundle is read when the evaluation starts. A repo still private then waits up to 15 minutes from the
-moment your payment was credited; if it is still private (or gated) after that, it is refused: nothing is
-charged, but the registration counts as used. No tokens are taken. An identical copy from another hotkey counts only for whoever committed it on chain
+Your repo may stay **private** the whole time, so other miners cannot see or copy your bundle (the
+commitment on chain names the repo). Two things are needed:
+
+1. **List your hotkey** in a file `sn32_hotkeys.txt` at the root of the repo, in the commit you pin (one
+   hotkey ss58 address per line; `#` starts a comment). Only hotkeys listed there may submit that commit
+   while the repo is private: our account reads every repo shared with it, so without this anyone could
+   copy your public commitment string and submit your model as theirs.
+2. **Give read access** to our Hugging Face account, named in `GET <evaluator>/v1/info` →
+   `private_repos.share_with`:
+
+* a repo under your user: *Settings → Collaborators*, add the account (read);
+* a repo under an organization: add the account to the organization (read role);
+* a **gated** repo works only once that account has been granted access; a private repo is simpler.
+
+`miner_submit.py publish --keep-private ...` does the first step for you (the upload commit carries
+`sn32_hotkeys.txt` with your hotkey, keeping the hotkeys already listed), never makes the repo public and
+prints the account to share it with; the second step is yours. Without the flag the script also lists your
+hotkey, but makes the repo public once you have paid.
+
+We read the bundle with that account; the pod gets only the Hub's short-lived signed download link, never
+a token. Share it before you submit: then the sha256 and the hotkey list are read and checked at once. We
+take no tokens from miners. Like every bundle, it runs on a rented GPU server (Lium), whose operator can in
+principle see what runs there.
+
+Or keep it public. You may also keep the repo private while you submit and pay and make it public right
+after (what `miner_submit.py publish` does by default; with `--send` as soon as the TAO is sent). Either way the bundle is read
+when the evaluation starts. A repo we cannot read then waits up to 15 minutes from the moment your payment
+was credited; if we still cannot read it after that, it is refused: nothing is charged, but the
+registration counts as used. An identical copy from another hotkey counts only for whoever committed it on chain
 first (a later copy is refused or dropped, nothing charged).
 
 ## 4. What happens next
@@ -111,7 +159,7 @@ downloadable until then). Re-runs of the king on later periods use our copy.
 
 **Publication.** 12 hours after the coronation `GET /v1/kings` links the king's bundle. The link is your
 repo at the pinned commit (`huggingface.co/<you>/<repo>/tree/<sha>`), but only if anyone can download that
-commit without a token. We check the link every 6 hours. If the repo became private, gated, deleted, or has a branch named like the commit, we publish our archived copy in a
+commit without a token. We check the link every 6 hours. If the repo is (or became) private, gated, deleted, or has a branch named like the commit, we publish our archived copy in a
 public repo of ours instead, and that copy stays.
 
 ## 5. Money

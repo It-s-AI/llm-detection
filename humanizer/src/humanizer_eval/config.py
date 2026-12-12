@@ -40,6 +40,10 @@ class Settings(BaseSettings):
     openrouter_api_key: str = ""
     hf_api_key: str = ""
     hf_mirror_token: str = ""  # write token of our HF org: public copies of king bundles (D-70)
+    # read token of our own HF account that miners add to a private repo (or approve on a gated one):
+    # the bundle is read with it, the pod gets a short-lived signed link, never the token (D-60)
+    hf_read_token: str = ""
+    hf_read_account: str = ""  # that account's name, shown to miners in /v1/info
     alarmer_key: str = ""  # Telegram alerts via @alarmer_bot (ops/alerts.py)
     lium_api_key: str = ""
     tao_rpc: str = ""  # Bittensor EVM JSON-RPC for payments (default: billing/evm.py RouteConfig)

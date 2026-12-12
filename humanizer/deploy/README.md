@@ -86,6 +86,7 @@ One server: the API for miners, the queue and the worker (`scripts/intake_server
   - The watchdog monitors the balance: `--notary <address>`, threshold τ0.01.
   - Without the commitment written on chain the period is not built; without the Merkle root written the server does not prepare the period and does not switch to it.
   - If the commitment did not make it before block B: `rotate_period.py --recommit "<reason>"`. A cancelled commitment stays in the schedule.
+  - A built next period that must be redone before it starts (e.g. p4 built English-only, Arabic added): `rotate_period.py --abandon-built "<reason>" --inherit en --reuse-king-outputs`; the rebuild keeps the English part. Runbook: `docs/periods/README.md`, "Rebuilding a built, not started period".
 - **The bundle archive** is cleaned in the publication loop. Bundles of kings with a live registration are kept: they can regain the crown. The bundle of a king without a registration is deleted only after a public copy exists in the mirror. Without `--mirror-repo`, nothing is deleted.
 
 ## Moving to the production server

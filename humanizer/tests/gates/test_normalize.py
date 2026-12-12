@@ -28,7 +28,7 @@ def test_fullwidth_and_ligatures_via_nfkc():
 
 def test_arabic_tatweel_and_lookalikes():
     s, _ = normalize("كـــتاب ی ک ١٢٣", lang="ar")
-    assert s == "كتاب ي ك 123"
+    assert s == "كتاب ي ك ١٢٣"  # Arabic-Indic digits are ordinary Arabic: kept (tests/gates/test_arabic.py)
 
 
 def test_length_limit():

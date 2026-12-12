@@ -9,6 +9,11 @@ Two length windows: candidates are collected and cached in a wide window (``cach
 that fits), and the pool window (``min_words`` .. ``max_words``, default 150-350, D-55) is applied at
 assembly by ``clean.fit_window``. Changing the pool window inside the cache window therefore only needs
 ``--reuse-candidates``, not a new pass over the Hub.
+
+Languages (design 08): a build is for one language (``BuildConfig.lang``) and writes its own pool
+directory; it uses the enabled sources of that language, cleans with that language's rules, and records
+``lang`` on every text. Sources read from a local *prescan* (``Source.prescan``: rows selected once from a
+huge crawl such as FineWeb-2, see ``pool/sources_ar.py``) stream from ``BuildConfig.prescan_dir``.
 """
 
 from __future__ import annotations
@@ -38,6 +43,8 @@ from humanizer_eval.pool.clean import (
     word_count,
 )
 from humanizer_eval.pool.cluster import (
+    PROPER_RATIO,
+    ar_generic_ratios,
     capitalization_ratios,
     check_clusters,
     cluster_genre,
@@ -50,6 +57,7 @@ from humanizer_eval.pool.metadata import (
     REGISTERS,
     LengthBins,
     TextRecord,
+    dialect_tag,
     make_length_bins,
 )
 from humanizer_eval.pool.sources import CUTOFF, GENRES, SOURCES, Source, enabled_sources, get_source
@@ -82,8 +90,13 @@ class BuildConfig:
     per_genre_overrides: dict[str, int] = field(default_factory=dict)
     # quality/PII/language/dedupe thresholds; its min/max/target words are replaced by the windows above
     filters: FilterConfig = field(default_factory=lambda: DEFAULT_FILTERS)
+    lang: str = "en"  # one language per build / pool directory
+    # local directory of prescan buckets (``<bucket>.jsonl``) for sources with ``Source.prescan``
+    prescan_dir: Path | None = None
 
     def __post_init__(self) -> None:
+        if self.filters.lang != self.lang:
+            self.filters = replace(self.filters, lang=self.lang)
         if not self.cache_min_words <= self.min_words < self.max_words <= self.cache_max_words:
             raise ValueError(
                 f"pool window {self.min_words}-{self.max_words} must lie inside the cache window "
@@ -140,9 +153,35 @@ class SourceReport:
     window: list[int] = field(default_factory=list)  # cache window [min_words, max_words] of the candidates
 
 
+def build_sources(cfg: BuildConfig) -> list[Source]:
+    """Sources of a build: the requested ids, or every enabled source of the build's language."""
+    return enabled_sources(list(cfg.source_ids) if cfg.source_ids else None, lang=cfg.lang)
+
+
 # --------------------------------------------------------------------------- streaming
-def iter_rows(source: Source, token: str | None) -> Iterator[dict]:
+def iter_prescan(source: Source, prescan_dir: Path | str) -> Iterator[dict]:
+    """Rows of a prescan bucket (JSON lines written by the prescan of ``source.hf_id``), in file order. A
+    bucket named ``<dir>/<bucket>`` lives in a sibling prescan directory (``prescan-content/academic_text``
+    next to ``prescan``)."""
+    path = Path(prescan_dir) / f"{source.prescan}.jsonl"
+    if "/" in source.prescan:
+        path = Path(prescan_dir).parent / f"{source.prescan}.jsonl"
+    if not path.exists():
+        raise FileNotFoundError(f"prescan bucket {path} missing: run the prescan first")
+    with path.open(encoding="utf-8") as f:
+        for line in f:
+            if line.strip():
+                yield json.loads(line)
+
+
+def iter_rows(source: Source, token: str | None, prescan_dir: Path | str | None = None) -> Iterator[dict]:
     import datasets
+
+    if source.prescan:
+        if prescan_dir is None:
+            raise ValueError(f"source {source.id} reads a prescan bucket: set BuildConfig.prescan_dir")
+        yield from iter_prescan(source, prescan_dir)
+        return
 
     def load(files):
         if source.builder:  # raw files of a repo whose loading script datasets>=4 refuses to run
@@ -205,6 +244,7 @@ def collect_source(
     stride_divisor: float = 1.0,
     data_files: tuple[str, ...] | None = None,
     count_min_words: int = 0,
+    prescan_dir: str | None = None,
 ) -> tuple[SourceReport, list[Candidate]]:
     """Stream one source (or one slice of its ``data_files``) until ``quota`` excerpts of at least
     ``count_min_words`` words pass all per-text filters (runs in a worker). Shorter candidates inside the
@@ -215,6 +255,7 @@ def collect_source(
     if data_files is not None:
         src = replace(src, data_files=tuple(data_files))
     stride = effective_stride(src.stride, stride_divisor)
+    filters = replace(filters, lang=src.lang)  # cleaning rules follow the source's language
     rep = SourceReport(
         source_id=src.id, genre=src.genre, quota=quota, window=[filters.min_words, filters.max_words]
     )
@@ -223,7 +264,9 @@ def collect_source(
     t0 = time.time()
     try:
         exhausted = True
-        for idx, row in enumerate(iter_rows(src, get_settings().hf_api_key or None)):
+        token = get_settings().hf_api_key or None
+        rows = iter_rows(src, token, prescan_dir) if src.prescan else iter_rows(src, token)
+        for idx, row in enumerate(rows):
             if rep.rows_scanned >= max_rows or rep.usable >= quota:
                 exhausted = False
                 break
@@ -378,7 +421,7 @@ def _load_cache(
 
 
 def collect_all(cfg: BuildConfig, log=print) -> tuple[dict[str, SourceReport], dict[str, list[Candidate]]]:
-    sources = enabled_sources(list(cfg.source_ids) if cfg.source_ids else None)
+    sources = build_sources(cfg)
     by_id = {s.id: s for s in sources}
     quotas = {
         sid: math.ceil(q * cfg.oversample * by_id[sid].oversample)
@@ -415,7 +458,15 @@ def collect_all(cfg: BuildConfig, log=print) -> tuple[dict[str, SourceReport], d
         ):
             futs = {
                 ex.submit(
-                    collect_source, s.id, q, cache_filters, rows, cfg.stride_divisor, files, cfg.min_words
+                    collect_source,
+                    s.id,
+                    q,
+                    cache_filters,
+                    rows,
+                    cfg.stride_divisor,
+                    files,
+                    cfg.min_words,
+                    **({"prescan_dir": str(cfg.prescan_dir)} if cfg.prescan_dir else {}),
                 ): (s, i)
                 for s in todo
                 for i, (files, q, rows) in enumerate(jobs[s.id])
@@ -442,7 +493,7 @@ def assemble(
 ) -> list[TextRecord]:
     """Fit candidates to the pool window, global dedupe (registry order, first occurrence wins), then
     per-genre selection by source weight."""
-    sources = [s for s in enabled_sources(list(cfg.source_ids) if cfg.source_ids else None) if s.id in cands]
+    sources = [s for s in build_sources(cfg) if s.id in cands]
     pool_filters = cfg.pool_filters()
     dedup = Deduplicator(pool_filters)
     kept: dict[str, list[Candidate]] = {}
@@ -450,7 +501,8 @@ def assemble(
         rej: Counter[str] = Counter(reports[s.id].rejected)
         kept[s.id] = []
         for c in cands[s.id]:
-            text, reason = fit_window(c.text, f"{c.source_id}:{c.source_doc_id}:window", pool_filters)
+            fwin = replace(pool_filters, ar_edges=c.genre not in ("creative", "review"))
+            text, reason = fit_window(c.text, f"{c.source_id}:{c.source_doc_id}:window", fwin)
             if text is not None:
                 reason = dedup.check_and_add(text) or ""
             if reason:
@@ -483,6 +535,7 @@ def assemble(
             date=c.date,
             date_evidence=c.date_evidence,
             bins=bins,
+            lang=cfg.lang,
         )
         for c in chosen
     ]
@@ -493,9 +546,14 @@ def cluster_records(cfg: BuildConfig, records: list[TextRecord], log=print) -> t
     for r in records:
         by_genre[r.genre].append(r)
     clusters: list[dict] = []
-    # capitalization evidence from the whole pool: a name that is rare in one genre is common elsewhere
-    caps = capitalization_ratios(r.text for r in records)
-    proper = proper_from_ratios(caps)
+    if cfg.lang == "ar":
+        # no capital letters: gazetteer + spread over the pool's genres (cluster.ar_generic_ratios)
+        caps = ar_generic_ratios({g: [r.text for r in recs] for g, recs in sorted(by_genre.items())})
+        proper = {k for k, v in caps.items() if v >= PROPER_RATIO}
+    else:
+        # capitalization evidence from the whole pool: a name that is rare in one genre is common elsewhere
+        caps = capitalization_ratios(r.text for r in records)
+        proper = proper_from_ratios(caps)
     for genre in GENRES:
         recs = by_genre.get(genre)
         if not recs:
@@ -508,6 +566,7 @@ def cluster_records(cfg: BuildConfig, records: list[TextRecord], log=print) -> t
             size_factor=cfg.cluster_size_factor,
             seed=cfg.seed,
             caps=caps,
+            lang=cfg.lang,
         )
         info = {c.id: c for c in res.clusters}
         for r, cid in zip(recs, res.assignments, strict=True):
@@ -559,7 +618,10 @@ def compute_stats(
             },
             "date_evidence": dict(Counter(r.date_evidence for r in recs)),
         }
+        if cfg.lang == "ar":
+            genres[genre]["dialect_tagged"] = sum(dialect_tag(r.text) for r in recs)
     return {
+        "lang": cfg.lang,
         "total": len(records),
         "per_genre_target": cfg.per_genre,
         "window": [cfg.min_words, cfg.max_words],
@@ -630,8 +692,9 @@ def build_pool(cfg: BuildConfig, log=print) -> dict:
     records = assemble(cfg, reports, cands)
     clusters, problems = cluster_records(cfg, records, log)
     stats = compute_stats(cfg, records, reports, clusters, problems)
-    sources = enabled_sources(list(cfg.source_ids) if cfg.source_ids else None)
+    sources = build_sources(cfg)
     manifest = {
+        "lang": cfg.lang,
         "built_at": datetime.now(UTC).isoformat(timespec="seconds"),
         "cutoff": CUTOFF.date().isoformat(),
         "config": {k: (str(v) if isinstance(v, Path) else v) for k, v in asdict(cfg).items()},
@@ -650,6 +713,8 @@ def build_pool(cfg: BuildConfig, log=print) -> dict:
                 "date_field": s.date_field,
                 "weight": s.weight,
                 "subtype": s.subtype,
+                "lang": s.lang,
+                "prescan": s.prescan,
             }
             for s in sources
         ],
