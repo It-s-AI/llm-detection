@@ -217,9 +217,14 @@ def _chunks(text: str, lo: int = 150, hi: int = 350, soft: bool = False) -> list
 def arstories() -> list[dict]:
     from datasets import load_dataset
 
+    from humanizer_eval.pool.revisions import revision
+
     rng = random.Random(32)
     out = []
-    for i, r in enumerate(load_dataset("arbml/Arabic_Stories_Corpus", split="train")):
+    stories = load_dataset(
+        "arbml/Arabic_Stories_Corpus", split="train", revision=revision("arbml/Arabic_Stories_Corpus")
+    )
+    for i, r in enumerate(stories):
         if "ترجمة" in (r["author"] or ""):
             continue
         cs = _chunks(r["body"], soft=True)
@@ -261,15 +266,21 @@ HINDAWI_NOVEL_AUTHORS = frozenset(
 def hindawi_novels() -> list[dict]:
     from datasets import load_dataset
 
+    from humanizer_eval.pool.revisions import revision
+
+    BOOKS_REV = revision("Bayanat-Labs/open-arabic-books")
+
     rng = random.Random(32)
     keep = {}
-    for r in load_dataset("Bayanat-Labs/open-arabic-books", "metadata", split="train"):
+    for r in load_dataset("Bayanat-Labs/open-arabic-books", "metadata", split="train", revision=BOOKS_REV):
         if r["is_translation"] or r["original_author"] or "novels" not in (r["categories"] or []):
             continue
         if len(r["authors"] or []) == 1 and r["authors"][0] in HINDAWI_NOVEL_AUTHORS:
             keep[r["book_id"]] = (r["authors"][0], r.get("original_year"))
     out = []
-    for r in load_dataset("Bayanat-Labs/open-arabic-books", "chapters", split="train", streaming=True):
+    for r in load_dataset(
+        "Bayanat-Labs/open-arabic-books", "chapters", split="train", streaming=True, revision=BOOKS_REV
+    ):
         if r["book_id"] not in keep:
             continue
         cs = _chunks(r.get("text") or r.get("text_raw") or "")

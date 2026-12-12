@@ -366,6 +366,8 @@ def prescan_file(path_in_repo: str, out_dir: str, token: str | None = None) -> P
     import pyarrow.parquet as pq
     from huggingface_hub import HfFileSystem
 
+    from humanizer_eval.pool.revisions import hf_path
+
     t0 = time.time()
     name = Path(path_in_repo).stem
     rep = PrescanReport(file=name)
@@ -377,7 +379,7 @@ def prescan_file(path_in_repo: str, out_dir: str, token: str | None = None) -> P
     outs = {b: (parts / f"{b}.{name}.jsonl").open("w", encoding="utf-8") for b in BUCKETS}
     try:
         fs = HfFileSystem(token=token)
-        with fs.open(f"datasets/{FINEWEB_ID}/{path_in_repo}", "rb", block_size=64 * 2**20) as fh:
+        with fs.open(f"{hf_path(FINEWEB_ID)}/{path_in_repo}", "rb", block_size=64 * 2**20) as fh:
             pf = pq.ParquetFile(fh)
             for rg in range(pf.metadata.num_row_groups):
                 meta = pf.read_row_group(rg, columns=["id", "url", "date"]).to_pydict()
@@ -535,6 +537,8 @@ def prescan_content_file(path_in_repo: str, out_dir: str, token: str | None = No
     import pyarrow.parquet as pq
     from huggingface_hub import HfFileSystem
 
+    from humanizer_eval.pool.revisions import hf_path
+
     t0 = time.time()
     name = Path(path_in_repo).stem
     rep = PrescanReport(file=name)
@@ -546,7 +550,7 @@ def prescan_content_file(path_in_repo: str, out_dir: str, token: str | None = No
     outs = {b: (parts / f"{b}.{name}.jsonl").open("w", encoding="utf-8") for b in CONTENT_BUCKETS}
     try:
         fs = HfFileSystem(token=token)
-        with fs.open(f"datasets/{FINEWEB_ID}/{path_in_repo}", "rb", block_size=64 * 2**20) as fh:
+        with fs.open(f"{hf_path(FINEWEB_ID)}/{path_in_repo}", "rb", block_size=64 * 2**20) as fh:
             pf = pq.ParquetFile(fh)
             for rg in range(pf.metadata.num_row_groups):
                 tab = pf.read_row_group(rg, columns=["id", "url", "date", "text"]).to_pydict()
