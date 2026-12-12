@@ -1,4 +1,4 @@
-# 16. Arabic human pool — report (current: v5)
+# 16. Arabic human pool — report (current: v8)
 
 Design: [`docs/design/08-arabic.md`](../design/08-arabic.md); research: [`15-arabic-sources.md`](15-arabic-sources.md),
 [`15b-arabic-pipeline.md`](15b-arabic-pipeline.md) part 2.1 (rows P1–P20). Code: `src/humanizer_eval/pool/`
@@ -6,7 +6,30 @@ Design: [`docs/design/08-arabic.md`](../design/08-arabic.md); research: [`15-ara
 build: `scripts/build_pool_ar.py`, tests: `tests/pool/test_pool_arabic.py` (+ the store regression test). No paid API
 was called: Hugging Face streaming and local TF-IDF/SVD only. Branch `arabic-pool` (not pushed).
 
-## Current pool: `pool-ar-v5` (2026-12-11) — what the period config uses
+## Current pool: `pool-ar-v8` (2026-12-11) — what the period config uses
+
+**126,394 texts in 8 genres** (no Arabic source for `article_blog`; a period renormalises the genre mix over the
+genres a pool has). Composition per genre and source, the rebuild recipe from public data at pinned revisions and
+the fingerprints (`content_sha256` `0b059dcc…87294e`): [`docs/pools.md`](../pools.md).
+
+v8 is v5 with the translation rule of 2026-12-11 applied (owner: translated texts make the target wrong; a source
+may hold at most 3% confirmed translations in a blind review of 200 texts, two confirming reviewers per flag):
+
+- dropped for translations: Abu El-Khair (10/200), mawdoo3 and its research pages (14/200, 11/200), Hindawi native
+  prose (8/200), SANAD (15/30 retold foreign wire stories in the earlier review);
+- dropped after the adequacy review: KALIMAT economy desk, Hindawi non-fiction (essay and academic);
+- added (native sources, ≤ 3% translations each): Hespress local sections (5/200, retold agency items),
+  SaudiNewsNet staff bylines (3/200), OpenAlex Arabic abstracts of Egyptian, Kuwaiti and Iraqi university journals
+  (1/200, 3/200, 4/196), the Arabic Stories Corpus (5/178) and Hindawi original novels of allowlisted Arab authors
+  (4/200);
+- a translation guard (foreign outlet credits, an asker abroad) and a scrape-residue filter (dangling list intros,
+  `( )`, word counts, keyword lines, photo/source credits) on every source.
+
+Blind adequacy review: v7 754/1000 texts adequate; v8, weighted by the production genre mix, ~78% (academic 75%,
+essay 66%, business 93%, forum 98%, homework 90%, creative 80%, review 79%, news 84%). Verdicts and keys:
+[`16-blind-review/`](16-blind-review/).
+
+## Previous: `pool-ar-v5` (2026-12-11)
 
 **149,414 texts, all 9 genres of the English mix filled, 161 clusters (all ≥ 300), cluster check OK.** The Arabic half
 of a period therefore has exactly the English genre distribution (500-slot check: 250 en / 250 ar, identical per-genre

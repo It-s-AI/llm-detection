@@ -177,6 +177,8 @@ def iter_prescan(source: Source, prescan_dir: Path | str) -> Iterator[dict]:
 def iter_rows(source: Source, token: str | None, prescan_dir: Path | str | None = None) -> Iterator[dict]:
     import datasets
 
+    from humanizer_eval.pool.revisions import hf_path, revision
+
     if source.prescan:
         if prescan_dir is None:
             raise ValueError(f"source {source.id} reads a prescan bucket: set BuildConfig.prescan_dir")
@@ -188,13 +190,15 @@ def iter_rows(source: Source, token: str | None, prescan_dir: Path | str | None 
             names = list(files) if isinstance(files, tuple | list) else [files]
             return datasets.load_dataset(
                 source.builder,
-                data_files=[f"hf://datasets/{source.hf_id}/{f}" for f in names],
+                data_files=[f"hf://{hf_path(source.hf_id)}/{f}" for f in names],
                 split="train",
                 streaming=True,
                 token=token,
                 **dict(source.builder_kwargs),
             )
         kw = {"data_files": list(files) if isinstance(files, tuple | list) else files} if files else {}
+        if revision(source.hf_id):
+            kw["revision"] = revision(source.hf_id)
         return datasets.load_dataset(
             source.hf_id, source.config, split=source.split, streaming=True, token=token, **kw
         )
