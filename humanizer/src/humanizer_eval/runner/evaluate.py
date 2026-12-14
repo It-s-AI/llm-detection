@@ -111,18 +111,9 @@ DOCKER_BUILDKIT=0 docker build -q -t {IMAGE} /work/harness >/work/build.log 2>&1
 # our pod must start a container and see its GPU before any miner code runs
 docker run --rm --network none {gpu}--entrypoint {"nvidia-smi" if gpus else "true"} {IMAGE} {"-L" if gpus else ""} \\
   >/work/probe.log 2>&1 || infra gpu
-rm -rf /work/sub /work/out && mkdir -p /work/sub /work/out /work/result
-size=$(stat -c %s /work/bundle.tar)
-# room to unpack: the size the inspection summed from the headers (3x the archive if it did not run here)
-need=$(python3 -c 'import json; print(int(json.load(open("/work/bundle_info.json"))["unpacked"]))' 2>/dev/null \
-  || echo $(( size * 3 )))
-if [ "$(df --output=avail -B1 /work | tail -1)" -lt $(( need + 1073741824 )) ]; then infra disk; fi
-# the miner's archive: bounded in time, a stall in it is the miner's (never a missing DONE, never ours)
-echo miner_extract > /work/STAGE
-timeout {EXTRACT_S} tar -xf /work/bundle.tar -C /work/sub --no-same-owner --no-same-permissions || {{
-  rm -f /work/.reserve; echo '{{"error": "extract"}}' > /work/bundle_error.json; exit 0; }}
-timeout {EXTRACT_S} chmod -R a+rX /work/sub /work/in || {{
-  rm -f /work/.reserve; echo '{{"error": "extract"}}' > /work/bundle_error.json; exit 0; }}
+# /work/sub: unpacked and checked by the download stage, every file readable by the run's user
+rm -rf /work/out && mkdir -p /work/out /work/result
+chmod -R a+rX /work/in
 chown 65534:65534 /work/out
 # inodes for the report files now: the miner's code could use them all up
 : > /work/pod.json; : > /work/result/outputs.jsonl; : > /work/result/meta.json; : > /work/result/run.log
@@ -242,8 +233,6 @@ def _ssh_target(pod: dict[str, Any]) -> tuple[str, str]:
 
 BUNDLE_PY = Path(__file__).resolve().parent / "bundle.py"  # stdlib only: runs on the pod as a script
 POLL_SECONDS = 30
-#: the longest the miner's archive may take to check or unpack on the pod (50 GB at ~100 MB/s is ~9 min)
-EXTRACT_S = 1500
 #: /work on the pod's largest filesystem: on Lium the root overlay holds ~26 GB, the pod's volume at /root
 #: ~100-260 GB; a 30 GB bundle filled the root and stalled a miner's run (2026-12-01). The volume is a FUSE
 #: (gocryptfs) mount that docker cannot bind into a container (runc: "change mount propagation through
@@ -264,39 +253,80 @@ WORKDIR_SETUP = (
 SETUP_SECONDS = 3600  # download (up to 50 GB), checks, image build, extraction; within the 3 h pod lifetime
 
 
+#: what the pod-side checker's exit codes mean (runner/bundle.py, ``EXIT_*``): its verdict follows the HTTP
+#: status (a 4xx is the miner's, anything else that failed is the network's) and, for the verdicts made
+#: only at the end (sha256, incomplete), whether the download completed
+_UNPACK_VERDICT = """case "$prc" in
+  0) ;;
+  1) fail invalid ;;
+  5) fail too_big ;;
+  3) infra disk "$code/curl$rc" ;;
+  2) [ "$rc" -eq 0 ] || infra download "$code/curl$rc"; fail sha256 ;;
+  *) [ "$rc" -eq 0 ] || infra download "$code/curl$rc"; fail invalid ;;
+esac"""
+
+
+def _unpack_head() -> str:
+    return """set -u
+echo ours_download > /work/STAGE
+# the bundle is unpacked as it streams in (checked member by member, its sha256 compared at the end), so a
+# failure removes what was unpacked first: a part that filled the disk would keep the error report out
+fail() { rm -rf /work/sub; printf '{"error": "%s"}\\n' "$1" > /work/bundle_error.json; exit 0; }
+# a 4xx (the file is gone, no access) is the miner's; no answer, DNS or a 5xx is the network's or the host's
+infra() { rm -rf /work/sub; printf '{"error": "%s", "http": "%s"}\\n' "$1" "$2" > /work/infra_error.json; exit 0; }
+rm -rf /work/sub && mkdir -p /work/sub
+"""
+
+
 def fetch_script(url: str, sha256: str, max_bytes: int = MAX_BUNDLE_BYTES) -> str:
-    """Pod side: download a remote bundle, check its sha256 and headers before anything is extracted.
+    """Pod side: download a remote bundle and unpack it in ONE pass: curl streams into the checker
+    (runner/bundle.py), which hashes the bytes, checks every header before its member is written and
+    compares the sha256 at the end. Nothing in /work/sub runs before that; a mismatch removes it.
 
     A miner-side problem (unreachable URL, wrong hash, invalid bundle) writes /work/bundle_error.json and
     ends the job without running anything; the orchestrator reports it to the miner as a failed bundle.
+    The archive itself is never stored on the pod. Measured 2026-12-14 on Lium: a 93 GB archive took
+    ~78 min to download, hash twice and untar (four passes over a ~110 MB/s disk); one pass takes the
+    download's time, 30.4 GB in 5.5 min.
     """
     if not (
         url.startswith("https://") and len(sha256) == 64 and all(c in "0123456789abcdef" for c in sha256)
     ):
         raise ValueError("bundle_url must be https and bundle_sha256 a lowercase hex sha256")
-    return f"""set -u
-echo ours_download > /work/STAGE
-# a failed download is removed first: a part that filled the disk would keep the error report out
-fail() {{ rm -f /work/bundle.tar; printf '{{"error": "%s"}}\\n' "$1" > /work/bundle_error.json; exit 0; }}
-# a 4xx (the file is gone, no access) is the miner's; no answer, DNS or a 5xx is the network's or the host's
-infra() {{ rm -f /work/bundle.tar; printf '{{"error": "%s", "http": "%s"}}\\n' "$1" "$2" > /work/infra_error.json; exit 0; }}
-code=$(curl -sSL --proto =https --proto-redir =https --retry 3 --connect-timeout 30 --max-filesize {int(max_bytes)} \\
-  -o /work/bundle.tar -w '%{{http_code}}' \\
-  {shlex.quote(url)} 2> /work/fetch.log)
-rc=$?
+    return (
+        _unpack_head()
+        + f"""# -f: an HTTP error writes nothing into the stream (only then can --retry start over cleanly)
+curl -fsSL --proto =https --proto-redir =https --retry 3 --connect-timeout 30 --max-filesize {int(max_bytes)} \\
+  -o /dev/fd/3 -w '%{{http_code}}' {shlex.quote(url)} 3>&1 >/work/http_code 2>/work/fetch.log \\
+  | python3 /work/inspect_bundle.py - --extract /work/sub --sha256 {sha256} --max-bytes {int(max_bytes)} \\
+    > /work/bundle_info.json 2>/work/inspect.log
+ps=("${{PIPESTATUS[@]}}"); rc=${{ps[0]}}; prc=${{ps[1]}}
+code=$(cat /work/http_code 2>/dev/null); code=${{code:-000}}
 case "$code" in
-  2??) if [ "$rc" -eq 63 ]; then fail too_big; fi  # over --max-filesize: the miner's bundle is too big
-       if [ "$rc" -eq 23 ]; then infra disk "$code/curl$rc"; fi  # our pod's disk is full: ours
-       [ "$rc" -eq 0 ] || infra download "$code/curl$rc" ;;  # cut off mid-download: ours, not a bad hash
+  2??) if [ "$rc" -eq 63 ]; then fail too_big; fi ;;  # over --max-filesize: the miner's bundle is too big
   408|425|429) infra download "$code" ;;
   4??) fail download ;;
   *) infra download "$code" ;;
 esac
-echo "{sha256}  /work/bundle.tar" | sha256sum -c --status - || fail sha256
-echo miner_inspect > /work/STAGE
-timeout {EXTRACT_S} python3 /work/inspect_bundle.py /work/bundle.tar > /work/bundle_info.json 2>/work/inspect.log \
-  || fail invalid
+{_UNPACK_VERDICT}
 """
+    )
+
+
+def local_unpack_script(sha256: str) -> str:
+    """Pod side: the same one-pass check and unpack for a bundle copied to /work/bundle.tar (scp), which is
+    removed after."""
+    if not (len(sha256) == 64 and all(c in "0123456789abcdef" for c in sha256)):
+        raise ValueError("sha256 must be lowercase hex")
+    return (
+        _unpack_head()
+        + f"""python3 /work/inspect_bundle.py - --extract /work/sub --sha256 {sha256} < /work/bundle.tar \\
+  > /work/bundle_info.json 2>/work/inspect.log
+prc=$?; rc=0; code=local
+rm -f /work/bundle.tar
+{_UNPACK_VERDICT}
+"""
+    )
 
 
 @dataclass
@@ -350,16 +380,18 @@ class _DiskTooSmall(RuntimeError):
 
 #: the reason of a pod dropped because its disk cannot hold the bundle (the runner rents the next executor)
 DISK_SMALL = "pod disk too small"
-#: room besides the bundle: the base image's download, the harness build, the miner's outputs
-DISK_SLACK_BYTES = 8 << 30
+#: room besides the bundle: the base image's download and its loaded copy (~16 GB at the peak), the
+#: harness build, the miner's outputs
+DISK_SLACK_BYTES = 16 << 30
 
 
-def disk_needed(bundle_bytes: int | None) -> int | None:
-    """Free bytes /work needs for a bundle of this size: the archive, its unpacked copy (the pod's own check
-    allows 3x the archive) and slack; None when the size is unknown (no early check)."""
+def disk_needed(bundle_bytes: int | None, *, stored: bool = False) -> int | None:
+    """Free bytes /work needs for a bundle of this size: its unpacked copy (up to 2x the archive: a gzip
+    one inflates), the archive itself only when it is ``stored`` on the pod first (one copied with scp; a
+    download streams straight into the unpacked copy) and slack; None when the size is unknown."""
     if not bundle_bytes or bundle_bytes <= 0:
         return None
-    return 4 * int(bundle_bytes) + DISK_SLACK_BYTES
+    return (3 if stored else 2) * int(bundle_bytes) + DISK_SLACK_BYTES
 
 
 def run_pod_job(
@@ -388,9 +420,10 @@ def run_pod_job(
     """
     if (bundle is None) == (bundle_url is None):
         raise ValueError("give exactly one of bundle, bundle_url")
-    fetch = fetch_script(bundle_url, bundle_sha256 or "") if bundle_url else ""
     if bundle is not None:
-        inspect_bundle(bundle)  # never extract on the orchestrator
+        fetch = local_unpack_script(inspect_bundle(bundle).sha256)  # never extract on the orchestrator
+    else:
+        fetch = fetch_script(bundle_url, bundle_sha256 or "")
     workdir.mkdir(parents=True, exist_ok=True)
     for stale in ("result", "pod.json", "bundle_error.json", "infra_error.json", "build.log"):
         p = workdir / stale  # left by an earlier run in this workdir (a king re-runs in the same one)
@@ -435,8 +468,7 @@ def run_pod_job(
         sess.put(workdir / "in", "/work/in")
         if bundle is not None:
             sess.put(bundle, "/work/bundle.tar", timeout=7200)
-        else:
-            sess.put(BUNDLE_PY, "/work/inspect_bundle.py")
+        sess.put(BUNDLE_PY, "/work/inspect_bundle.py")
         script = fetch + pod_script(seed, time_limit_s, gpus)
         launch = (f"cat > /work/run.sh <<'EOF_JOB'\n{script}\nEOF_JOB\n"
                   # DONE exists before the job: writing it after needs no new inode (the miner's code
@@ -446,10 +478,9 @@ def run_pod_job(
                   ">/dev/null 2>&1 &")  # fmt: skip
         sess.run(launch, timeout=120)
         done, ssh_failures = None, 0
-        # our setup, the miner's bounded stages (inspect, unpack: EXTRACT_S each; the run: its limit plus the
-        # kill grace) and slack: a miner's stage can never run past it, so missing it is always ours
-        job_deadline = (time.time() + time_limit_s + KILL_GRACE_S + OVER_LIMIT_SLACK_S + 2 * EXTRACT_S
-                        + SETUP_SECONDS)  # fmt: skip
+        # our setup (download and unpack included), the miner's run (its limit plus the kill grace) and
+        # slack: the run can never go past it, so missing it is always ours
+        job_deadline = time.time() + time_limit_s + KILL_GRACE_S + OVER_LIMIT_SLACK_S + SETUP_SECONDS
         while time.time() < job_deadline:
             time.sleep(poll_seconds)
             try:

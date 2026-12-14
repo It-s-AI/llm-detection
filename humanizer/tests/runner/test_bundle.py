@@ -89,3 +89,74 @@ def test_pack_bundle_refuses_symlinks(tmp_path):
     (d / "src" / "ln").symlink_to("/etc/passwd")
     with pytest.raises(BundleError, match="symlink"):
         pack_bundle(d, tmp_path / "bad.tar.gz")
+
+
+def _scan_cli(tmp_path, data: bytes, *args):
+    import subprocess
+    import sys
+
+    from humanizer_eval.runner import bundle
+
+    r = subprocess.run([sys.executable, "-I", bundle.__file__, "-", "--extract", str(tmp_path / "x"), *args],
+                       input=data, capture_output=True, timeout=60)  # fmt: skip
+    return r.returncode
+
+
+def test_scan_unpacks_a_gzip_bundle_with_readable_modes(tmp_path):
+    import hashlib
+
+    from humanizer_eval.runner.bundle import scan_bundle
+
+    exe = tarfile.TarInfo("src/run.sh")
+    exe.size, exe.mode = 2, 0o700
+    p = make_tar(tmp_path, [file_member("submission.json", json.dumps(MANIFEST).encode()),
+                            (exe, io.BytesIO(b"hi")), file_member("weights/a.bin", b"w" * 5000)])  # fmt: skip
+    with p.open("rb") as f:
+        info = scan_bundle(f, extract_to=tmp_path / "x")
+    assert info.sha256 == hashlib.sha256(p.read_bytes()).hexdigest() and info.size == p.stat().st_size
+    assert (tmp_path / "x" / "weights" / "a.bin").read_bytes() == b"w" * 5000
+    assert (tmp_path / "x" / "src" / "run.sh").stat().st_mode & 0o777 == 0o755
+    assert (tmp_path / "x" / "weights" / "a.bin").stat().st_mode & 0o777 == 0o644
+
+
+def test_scan_never_writes_an_unsafe_member(tmp_path):
+    p = make_tar(tmp_path, [file_member("submission.json", json.dumps(MANIFEST).encode()),
+                            file_member("../evil.py", b"x")], "b.tar")  # fmt: skip
+    assert _scan_cli(tmp_path, p.read_bytes()) == 1
+    assert not (tmp_path / "evil.py").exists()
+
+
+def test_scan_exit_codes(tmp_path):
+    """What the pod script decides by: 1 invalid, 2 sha256, 4 incomplete (ended early: a cut-off download
+    looks the same), 5 too big; 0 with the matching sha256."""
+    import hashlib
+    import os
+
+    p = make_tar(
+        tmp_path,
+        [
+            file_member("submission.json", json.dumps(MANIFEST).encode()),
+            file_member("weights/a.bin", os.urandom(100_000)),
+        ],
+    )  # fmt: skip (incompressible)
+    data = p.read_bytes()
+    sha = hashlib.sha256(data).hexdigest()
+    assert _scan_cli(tmp_path, data, "--sha256", sha) == 0
+    assert _scan_cli(tmp_path, data, "--sha256", "0" * 64) == 2
+    assert _scan_cli(tmp_path, data[:50_000]) == 4  # inside a member
+    assert _scan_cli(tmp_path, data[:100]) == 4  # inside the first header
+    assert _scan_cli(tmp_path, data, "--max-bytes", "60000") == 5
+    assert _scan_cli(tmp_path, b"PK\x03\x04" + b"\0" * 2000) == 1  # a zip
+    no_manifest = make_tar(tmp_path, [file_member("src/a.py", b"x")], "c.tar").read_bytes()
+    assert _scan_cli(tmp_path, no_manifest) == 4  # only known at the end
+
+
+def test_inspect_reads_the_file_once_and_agrees_with_scan(tmp_path):
+    import hashlib
+
+    p = make_tar(tmp_path, [file_member("submission.json", json.dumps(MANIFEST).encode())])
+    assert inspect_bundle(p).sha256 == hashlib.sha256(p.read_bytes()).hexdigest()
+    cut = tmp_path / "cut.tar.gz"
+    cut.write_bytes(p.read_bytes()[:40])
+    with pytest.raises(BundleError):
+        inspect_bundle(cut)

@@ -13,6 +13,7 @@ from humanizer_eval.pool.build import (
     source_quotas,
 )
 from humanizer_eval.pool.clean import DEFAULT_FILTERS
+from humanizer_eval.pool.revisions import revision
 from humanizer_eval.pool.sources import get_source
 from humanizer_eval.pool.viewer import render_samples_html
 
@@ -163,7 +164,9 @@ def test_iter_rows_reads_raw_files_with_a_builder(monkeypatch):
     assert rows == [{"premises": []}]
     path, args, kwargs = calls[0]
     assert path == "json" and not args
-    assert kwargs["data_files"] == ["hf://datasets/webis/args_me/args-me.jsonl"]
+    # read at the commit the pool was built from (pool/revisions.py)
+    rev = revision("webis/args_me")
+    assert kwargs["data_files"] == [f"hf://datasets/webis/args_me@{rev}/args-me.jsonl"]
     assert kwargs["streaming"] is True
 
 

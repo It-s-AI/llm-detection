@@ -401,7 +401,7 @@ def test_lium_runner_moves_on_from_a_pod_without_room(tmp_path, monkeypatch):
 
     sub = Submission("s1", "hk", bundle_url="https://h/b", bundle_sha256="a" * 64, bundle_bytes=10 << 30)
     out = LiumRunner(Client(), tmp_path / "k").run(sub, [], 0, tmp_path)
-    assert seen == [("small", 48 << 30), ("big", 48 << 30)] and out.status == "ok"
+    assert seen == [("small", 36 << 30), ("big", 36 << 30)] and out.status == "ok"  # a download: 2x + slack
 
 
 # --- identical conditions for king and challenger (owner's requirement 2026-11-21) -----------------

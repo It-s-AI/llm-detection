@@ -237,7 +237,7 @@ class LiumRunner:
                 bundle=sub.bundle,
                 bundle_url=sub.bundle_url,
                 bundle_sha256=sub.bundle_sha256,
-                need_bytes=disk_needed(size),
+                need_bytes=disk_needed(size, stored=sub.bundle is not None),
                 seed=seed,
                 time_limit_s=self.time_limit_s,
                 max_hours=self.max_hours,

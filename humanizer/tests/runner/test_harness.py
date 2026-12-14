@@ -164,26 +164,122 @@ def test_a_failed_download_is_the_miners_only_for_a_4xx(tmp_path, http, who):
     assert not (work / ("infra_error.json" if who == "bundle_error" else "bundle_error.json")).exists()
 
 
-def test_a_download_that_fills_our_disk_is_ours_and_leaves_room_for_the_report(tmp_path):
-    """curl 23 (cannot write: the pod's disk is full) is our failure, reported at once: the partial file is
-    removed first, else the error report itself cannot be written and the run waits for its deadline."""
+def _fetch(tmp_path, curl_body: str, sha: str = "a" * 64):
+    """Run fetch_script with a fake curl (``curl_body``: bash, its output goes to "$OUT") and the real
+    pod-side checker; returns the work dir."""
     import os
 
-    from humanizer_eval.runner.evaluate import fetch_script
+    from humanizer_eval.runner.evaluate import BUNDLE_PY, fetch_script
 
     work, bin_ = tmp_path / "work", tmp_path / "bin"
     work.mkdir()
     bin_.mkdir()
+    (work / "inspect_bundle.py").write_bytes(BUNDLE_PY.read_bytes())
     (bin_ / "curl").write_text(
-        f"#!/bin/bash\nhead -c 1000 /dev/zero > {work}/bundle.tar\nprintf 200\nexit 23\n"
+        '#!/bin/bash\nwhile [ $# -gt 0 ]; do [ "$1" = -o ] && OUT=$2; shift; done\n' + curl_body + "\n"
     )
     (bin_ / "curl").chmod(0o755)
-    s = fetch_script("https://huggingface.co/a/b/resolve/" + "c" * 40 + "/bundle.tar", "a" * 64)
+    s = fetch_script("https://huggingface.co/a/b/resolve/" + "c" * 40 + "/bundle.tar", sha)
     env = {**os.environ, "PATH": f"{bin_}:{os.environ['PATH']}"}
-    subprocess.run(["bash", "-c", s.replace("/work", str(work))], env=env, timeout=30, check=True)
+    subprocess.run(["bash", "-c", s.replace("/work", str(work))], env=env, timeout=60, check=True)
+    return work
+
+
+def _bundle(tmp_path, extra: bytes = b"") -> tuple[Path, str]:
+    import hashlib
+    import io
+    import tarfile
+
+    p = tmp_path / "b.tar"
+    with tarfile.open(p, "w") as tf:
+        for name, data in (("submission.json", json.dumps({"name": "t", "license": "MIT"}).encode()),
+                           ("src/humanize.py", b"def humanize(x): return x\n"),
+                           ("weights/w.bin", b"w" * 300_000 + extra)):  # fmt: skip
+            ti = tarfile.TarInfo(name)
+            ti.size = len(data)
+            tf.addfile(ti, io.BytesIO(data))
+    return p, hashlib.sha256(p.read_bytes()).hexdigest()
+
+
+def test_a_downloaded_bundle_is_checked_and_unpacked_in_one_pass(tmp_path):
+    b, sha = _bundle(tmp_path)
+    work = _fetch(tmp_path, f'cat {b} > "$OUT"; printf 200', sha)
+    assert not (work / "bundle_error.json").exists() and not (work / "infra_error.json").exists()
+    assert (work / "sub" / "src" / "humanize.py").read_text().startswith("def humanize")
+    assert json.loads((work / "bundle_info.json").read_text())["sha256"] == sha
+    assert not (work / "bundle.tar").exists()  # the archive itself is never stored
+
+
+def test_a_wrong_sha256_is_the_miners_and_nothing_unpacked_stays(tmp_path):
+    b, _ = _bundle(tmp_path)
+    work = _fetch(tmp_path, f'cat {b} > "$OUT"; printf 200', "b" * 64)
+    assert json.loads((work / "bundle_error.json").read_text())["error"] == "sha256"
+    assert not (work / "sub").exists()
+
+
+@pytest.mark.parametrize("cut", [512 * 3, 100_000])  # at a member's boundary, inside a member
+def test_a_download_cut_off_midway_is_ours_not_a_bad_hash(tmp_path, cut):
+    """curl 18/56 after part of the archive: the checker sees a short archive (or one that ends cleanly at
+    a member, with a wrong sha256); either way the download failed, not the miner's bundle."""
+    b, sha = _bundle(tmp_path)
+    work = _fetch(tmp_path, f'head -c {cut} {b} > "$OUT"; printf 200; exit 18', sha)
     err = json.loads((work / "infra_error.json").read_text())
-    assert err["error"] == "disk" and not (work / "bundle.tar").exists()
+    assert err["error"] == "download" and err["http"] == "200/curl18"
+    assert not (work / "bundle_error.json").exists() and not (work / "sub").exists()
+
+
+def test_an_invalid_archive_is_the_miners_even_when_the_checker_stops_the_download(tmp_path):
+    """The checker rejects a bad member at once and exits: curl then fails to write (23), which must not
+    turn the miner's invalid bundle into our disk or download failure."""
+    import io
+    import tarfile
+
+    p = tmp_path / "bad.tar"
+    with tarfile.open(p, "w") as tf:
+        ti = tarfile.TarInfo("../evil.py")
+        ti.size = 1
+        tf.addfile(ti, io.BytesIO(b"x"))
+        big = tarfile.TarInfo("weights/w.bin")
+        big.size = 2_000_000
+        tf.addfile(big, io.BytesIO(b"w" * 2_000_000))
+    work = _fetch(tmp_path, f'cat {p} > "$OUT"; r=$?; printf 200; [ $r -eq 0 ] || exit 23', "a" * 64)
+    assert json.loads((work / "bundle_error.json").read_text())["error"] == "invalid"
+    assert not (tmp_path / "work" / "evil.py").exists() and not (work / "sub").exists()
+
+
+def test_a_download_that_fills_our_disk_is_ours_and_leaves_room_for_the_report(tmp_path):
+    """No space left while unpacking is our failure, reported at once: what was unpacked is removed first,
+    else the error report itself cannot be written and the run waits for its deadline."""
+    b, sha = _bundle(tmp_path)
+    work = _fetch(tmp_path, f'cat {b} > "$OUT"; printf 200', sha)
+    (work / "inspect_bundle.py").write_text("import sys; sys.stdin.buffer.read(1); raise SystemExit(3)\n")
+    for f in ("bundle_info.json",):
+        (work / f).unlink()
+    import os
+
+    from humanizer_eval.runner.evaluate import fetch_script
+
+    s = fetch_script("https://huggingface.co/a/b/resolve/" + "c" * 40 + "/bundle.tar", sha)
+    env = {**os.environ, "PATH": f"{tmp_path / 'bin'}:{os.environ['PATH']}"}
+    subprocess.run(["bash", "-c", s.replace("/work", str(work))], env=env, timeout=60, check=True)
+    err = json.loads((work / "infra_error.json").read_text())
+    assert err["error"] == "disk" and not (work / "sub").exists()
     assert not (work / "bundle_error.json").exists()
+
+
+def test_a_copied_bundle_is_unpacked_the_same_way(tmp_path):
+    from humanizer_eval.runner.evaluate import BUNDLE_PY, local_unpack_script
+
+    b, sha = _bundle(tmp_path)
+    work = tmp_path / "work"
+    work.mkdir()
+    (work / "inspect_bundle.py").write_bytes(BUNDLE_PY.read_bytes())
+    (work / "bundle.tar").write_bytes(b.read_bytes())
+    subprocess.run(
+        ["bash", "-c", local_unpack_script(sha).replace("/work", str(work))], timeout=60, check=True
+    )
+    assert (work / "sub" / "weights" / "w.bin").stat().st_size == 300_000
+    assert not (work / "bundle.tar").exists() and not (work / "bundle_error.json").exists()
 
 
 def test_workdir_goes_to_the_larger_filesystem():
@@ -206,7 +302,8 @@ def test_a_pod_without_room_for_the_bundle_is_deleted_before_the_download(tmp_pa
     from humanizer_eval.runner import evaluate
 
     assert evaluate.disk_needed(None) is None and evaluate.disk_needed(0) is None
-    assert evaluate.disk_needed(10 << 30) == (48 << 30)
+    assert evaluate.disk_needed(10 << 30) == (36 << 30)  # a download: the unpacked copy only
+    assert evaluate.disk_needed(10 << 30, stored=True) == (46 << 30)
     ran, deleted = [], []
 
     class Sess:
@@ -239,7 +336,7 @@ def test_a_pod_without_room_for_the_bundle_is_deleted_before_the_download(tmp_pa
                              purpose="eval-x", bundle_url="https://h/b.tar", bundle_sha256="a" * 64,
                              need_bytes=evaluate.disk_needed(10 << 30))  # fmt: skip
     assert r.status == "infra_error" and r.reason.startswith(evaluate.DISK_SMALL), r.reason
-    assert "30 GB free, 48 GB needed" in r.reason
+    assert "30 GB free, 36 GB needed" in r.reason
     assert ran == [evaluate.WORKDIR_SETUP] and deleted == ["p1"]
     ran.clear()
     r = evaluate.run_pod_job([], client=Client(), executor={"id": "e"}, ssh_key=key, workdir=tmp_path / "w",
