@@ -85,6 +85,7 @@ def main() -> int:
     ap.add_argument("--max-price", type=float, default=4.5)
     ap.add_argument("--gpu", default="H100", help="machine-name substring of the pod's GPU")
     ap.add_argument("--ssh-key", default=str(Path.home() / ".ssh" / "lium_sn124"))
+    ap.add_argument("--exclude-executor", default="", help="comma-separated executor ids to skip (bad network)")
     ap.add_argument("--yes", action="store_true")
     a = ap.parse_args()
 
@@ -127,6 +128,8 @@ def main() -> int:
     exs, ranked = client.executors(), []
     for g in a.gpu.split(","):
         ranked += [e for e in rank_executors(exs, a.max_price, gpus=(g.strip(),)) if e not in ranked]
+    bad = {x.strip() for x in a.exclude_executor.split(",") if x.strip()}
+    ranked = [e for e in ranked if str(e.get("id")) not in bad]
     if not ranked:
         print("no suitable executor")
         return 1
@@ -158,7 +161,7 @@ def main() -> int:
             srv.shutdown()
         print("no executor rented")
         return 1
-    print("rented:", ex["machine_name"], ex["price_per_gpu"], "$/h", flush=True)
+    print("rented:", ex["machine_name"], ex["price_per_gpu"], "$/h", "executor", ex.get("id"), flush=True)
     tun = None
     sess = None
     t0 = time.time()

@@ -8,8 +8,10 @@ trap 'echo "SETUP_FAILED at line $LINENO: $BASH_COMMAND"; tail -20 /work/ollama_
 WITH_OLLAMA=${1:-1}
 cd /work/repo
 export DEBIAN_FRONTEND=noninteractive TAR_OPTIONS=--no-same-owner PIP_ROOT_USER_ACTION=ignore
-apt-get update -qq >/dev/null
-apt-get install -y -qq build-essential cmake libboost-system-dev libboost-thread-dev \
+# pods lose their network for minutes now and then (2026-12-16): network steps get a few tries
+retry() { local k; for k in 1 2 3 4; do "$@" && return 0; sleep $((20 * k)); done; "$@"; }
+retry apt-get update -qq >/dev/null
+retry apt-get install -y -qq build-essential cmake libboost-system-dev libboost-thread-dev \
   libboost-program-options-dev libboost-test-dev zlib1g-dev libbz2-dev liblzma-dev zip unzip wget curl lshw zstd pciutils \
   >/dev/null
 # a venv of our own (Python 3.11, uv): the template's Python and its preinstalled packages do not matter
