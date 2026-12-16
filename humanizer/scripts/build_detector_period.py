@@ -224,25 +224,31 @@ def main() -> int:
                 print("out of pod time: fetching what there is")
                 break
     finally:
-        if sess is not None:  # whatever ended the run (done, out of time, an interrupt): keep the rows made so far
-            for f in ("rows.jsonl", "rows.jsonl.report.json", "gen.log"):
-                try:
-                    tmp = out_dir / (f + ".fetch")
-                    sess.get(f"/work/{f}", tmp, timeout=1800)
-                    old = out_dir / f
-                    # never replace the rows with fewer (a pod that lost its file must not erase what we have)
-                    if f != "rows.jsonl" or not old.exists() or tmp.stat().st_size >= old.stat().st_size:
-                        tmp.replace(old)
-                except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError):
-                    print("could not fetch", f)
-        if tun:
-            tun.terminate()
-        client.delete(pod.pod_id)
-        print(f"pod deleted after {(time.time() - t0) / 60:.0f} min")
-        if proxy:
-            (out_dir / "proxy_stats.json").write_text(json.dumps(proxy.stats(), indent=1))
-            srv.shutdown()
-            print("OpenRouter:", json.dumps(proxy.stats())[:2000])
+        try:
+            if tun:
+                tun.terminate()
+            if sess is not None:  # whatever ended the run (done, out of time, an interrupt): keep the rows so far
+                # the jobs stop first: a pod at its memory limit answers too slowly to copy anything off it
+                sess.run("pkill -f period_generator; pkill -f llama-server; true", timeout=60)
+                for f in ("rows.jsonl", "rows.jsonl.report.json", "gen.log"):
+                    try:
+                        tmp = out_dir / (f + ".fetch")
+                        sess.get(f"/work/{f}", tmp, timeout=900)
+                        old = out_dir / f
+                        # never replace the rows with fewer (a pod that lost its file must not erase what we have)
+                        if f != "rows.jsonl" or not old.exists() or tmp.stat().st_size >= old.stat().st_size:
+                            tmp.replace(old)
+                    except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError):
+                        print("could not fetch", f)
+        except BaseException as e:  # a second interrupt or a dead ssh: the pod is deleted all the same
+            print("fetch interrupted:", type(e).__name__)
+        finally:
+            client.delete(pod.pod_id)
+            print(f"pod deleted after {(time.time() - t0) / 60:.0f} min")
+            if proxy:
+                (out_dir / "proxy_stats.json").write_text(json.dumps(proxy.stats(), indent=1))
+                srv.shutdown()
+                print("OpenRouter:", json.dumps(proxy.stats())[:2000])
     return 0
 
 

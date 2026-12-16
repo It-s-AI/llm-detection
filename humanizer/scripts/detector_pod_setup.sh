@@ -28,9 +28,11 @@ EOF2
   && make lang=en dl_lm >>/work/ccnet_install.log 2>&1 )
 if [ "$WITH_OLLAMA" = "1" ]; then
   curl -fsSL https://ollama.com/install.sh | sh >/work/ollama_install.log 2>&1
-  # models live on the pod's largest disk; OLLAMA_NUM_PARALLEL lets one model serve a few requests at once
+  # models live on the pod's largest disk; OLLAMA_NUM_PARALLEL lets one model serve a few requests at once;
+  # current Ollama loads a model with its full context (llama3.1: 131k tokens, a 214 GB KV cache, 2026-12-16):
+  # 8k is plenty for a 1500-char prompt and 900 tokens out
   mkdir -p /work/ollama
-  OLLAMA_MODELS=/work/ollama OLLAMA_NUM_PARALLEL=4 OLLAMA_MAX_LOADED_MODELS=1 nohup ollama serve >/work/ollama.log 2>&1 &
+  OLLAMA_MODELS=/work/ollama OLLAMA_NUM_PARALLEL=4 OLLAMA_MAX_LOADED_MODELS=1 OLLAMA_CONTEXT_LENGTH=8192 nohup ollama serve >/work/ollama.log 2>&1 &
   for i in $(seq 1 30); do curl -fs http://127.0.0.1:11434/api/tags >/dev/null && break; sleep 2; done
 fi
 echo SETUP_OK
