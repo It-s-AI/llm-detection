@@ -1,61 +1,298 @@
 {
-  "comment": "Detector competition (v5) period: texts and the models that write them. Shares are of all texts; the open-source models are the validator's (neurons/validator.py), run by Ollama on the builder pod; the proprietary ones are called through the evaluator's proxy (detector_eval/or_proxy.py). Within a tier every model gets the same number of texts. 'extra' is sent with every call of the model (reasoning off where the model allows it: its tokens would be paid and would eat max_tokens).",
-  "n_texts": 10000,
-  "human_share": 0.25,
-  "in_the_middle_frac": 0.1333,
-  "ai_split": {"open_source": 0.5, "proprietary": 0.5},
-  "open_source": [
-    {"name": "llama2:13b", "in_the_middle": true},
-    {"name": "llama3:text"},
-    {"name": "llama3:70b", "in_the_middle": true},
-    {"name": "llama3.1:70b-text-q4_0", "in_the_middle": true},
-    {"name": "llama3.2", "in_the_middle": true},
-    {"name": "llama3.3:70b"},
-    {"name": "qwen:32b-text-v1.5-q4_0"},
-    {"name": "qwen2.5:14b", "in_the_middle": true},
-    {"name": "qwen2.5-coder:32b", "in_the_middle": true},
-    {"name": "qwen2.5:72b", "in_the_middle": true},
-    {"name": "qwen3:32b", "in_the_middle": true},
-    {"name": "command-r", "in_the_middle": true, "weight": 2},
-    {"name": "command-r-plus:104b", "in_the_middle": true, "weight": 3},
-    {"name": "gemma2:27b-text-q4_0"},
-    {"name": "mistral-nemo:12b", "in_the_middle": true},
-    {"name": "mistral-small:22b", "in_the_middle": true},
-    {"name": "mistral-large:123b", "in_the_middle": true},
-    {"name": "internlm2:7b"},
-    {"name": "internlm2:20b"},
-    {"name": "internlm/internlm2.5:20b-chat", "in_the_middle": true, "weight": 2},
-    {"name": "internlm/internlm2.5:latest", "in_the_middle": true},
-    {"name": "deepseek-v2:16b"},
-    {"name": "deepseek-r1:14b"},
-    {"name": "phi4:14b"},
-    {"name": "aya-expanse:32b"},
-    {"name": "yi:34b-chat"},
-    {"name": "athene-v2:72b"}
-  ],
-  "proprietary_tiers": {
-    "frontier": {"share": 0.35, "models": [
-      {"name": "openai/gpt-6.3-astra", "in_the_middle": true, "extra": {"reasoning": {"effort": "low"}}, "max_tokens": 4000},
-      {"name": "anthropic/claude-fable-5.2", "in_the_middle": true, "extra": {"reasoning": {"enabled": false}}},
-      {"name": "anthropic/claude-opus-5.5", "in_the_middle": true, "extra": {"reasoning": {"enabled": false}}},
-      {"name": "google/gemini-4-carbon", "in_the_middle": true, "extra": {"reasoning": {"effort": "low"}}, "max_tokens": 4000},
-      {"name": "x-ai/grok-4.7", "in_the_middle": true, "extra": {"reasoning": {"enabled": false}}}
-    ]},
-    "mid": {"share": 0.40, "models": [
-      {"name": "openai/gpt-6.2-sol", "in_the_middle": true, "extra": {"reasoning": {"effort": "low"}}, "max_tokens": 4000},
-      {"name": "anthropic/claude-sonnet-5.5", "in_the_middle": true, "extra": {"reasoning": {"enabled": false}}},
-      {"name": "google/gemini-4-hydrogen", "in_the_middle": true, "extra": {"reasoning": {"effort": "low"}}, "max_tokens": 4000},
-      {"name": "qwen/qwen4-max", "in_the_middle": true, "extra": {"reasoning": {"enabled": false}}},
-      {"name": "deepseek/deepseek-v4-pro", "in_the_middle": true, "extra": {"reasoning": {"enabled": false}}},
-      {"name": "moonshotai/kimi-k3.1-pro", "in_the_middle": true, "extra": {"reasoning": {"enabled": false}}},
-      {"name": "z-ai/glm-5.4", "in_the_middle": true, "extra": {"reasoning": {"enabled": false}}},
-      {"name": "mistralai/mistral-large-4-0", "in_the_middle": true, "extra": {"reasoning": {"effort": "low"}}, "max_tokens": 4000}
-    ]},
-    "cheap": {"share": 0.25, "models": [
-      {"name": "openai/gpt-6-luna", "in_the_middle": true, "extra": {"reasoning": {"effort": "low"}}, "max_tokens": 4000},
-      {"name": "anthropic/claude-haiku-5.5", "in_the_middle": true, "extra": {"reasoning": {"enabled": false}}},
-      {"name": "google/gemini-3.8-flash", "in_the_middle": true, "extra": {"reasoning": {"enabled": false}}},
-      {"name": "deepseek/deepseek-v4.1-flash", "in_the_middle": true, "extra": {"reasoning": {"enabled": false}}}
-    ]}
+ "comment": "Detector competition (v5) period: texts and the models that write them. Shares are of all texts; the open-source models are the validator's (neurons/validator.py), run by Ollama on the builder pod; the proprietary ones are called through the evaluator's proxy (detector_eval/or_proxy.py). Within a tier every model gets the same number of texts. 'extra' is sent with every call of the model (reasoning off where the model allows it: its tokens would be paid and would eat max_tokens). Pilot 2026-12-16: Claude 5.x, Grok 4.7, GLM-5.4 and Gemini 3.8 Flash refuse reasoning off (Claude gets the minimum budget, 1024 tokens; the others effort low); max_tokens 3000 leaves room for the reasoning and ~400 words.",
+ "n_texts": 10000,
+ "human_share": 0.25,
+ "in_the_middle_frac": 0.1333,
+ "ai_split": {
+  "open_source": 0.5,
+  "proprietary": 0.5
+ },
+ "open_source": [
+  {
+   "name": "llama2:13b",
+   "in_the_middle": true
+  },
+  {
+   "name": "llama3:text"
+  },
+  {
+   "name": "llama3:70b",
+   "in_the_middle": true
+  },
+  {
+   "name": "llama3.1:70b-text-q4_0",
+   "in_the_middle": true
+  },
+  {
+   "name": "llama3.2",
+   "in_the_middle": true
+  },
+  {
+   "name": "llama3.3:70b"
+  },
+  {
+   "name": "qwen:32b-text-v1.5-q4_0"
+  },
+  {
+   "name": "qwen2.5:14b",
+   "in_the_middle": true
+  },
+  {
+   "name": "qwen2.5-coder:32b",
+   "in_the_middle": true
+  },
+  {
+   "name": "qwen2.5:72b",
+   "in_the_middle": true
+  },
+  {
+   "name": "qwen3:32b",
+   "in_the_middle": true
+  },
+  {
+   "name": "command-r",
+   "in_the_middle": true,
+   "weight": 2
+  },
+  {
+   "name": "command-r-plus:104b",
+   "in_the_middle": true,
+   "weight": 3
+  },
+  {
+   "name": "gemma2:27b-text-q4_0"
+  },
+  {
+   "name": "mistral-nemo:12b",
+   "in_the_middle": true
+  },
+  {
+   "name": "mistral-small:22b",
+   "in_the_middle": true
+  },
+  {
+   "name": "mistral-large:123b",
+   "in_the_middle": true
+  },
+  {
+   "name": "internlm2:7b"
+  },
+  {
+   "name": "internlm2:20b"
+  },
+  {
+   "name": "internlm/internlm2.5:20b-chat",
+   "in_the_middle": true,
+   "weight": 2
+  },
+  {
+   "name": "internlm/internlm2.5:latest",
+   "in_the_middle": true
+  },
+  {
+   "name": "deepseek-v2:16b"
+  },
+  {
+   "name": "deepseek-r1:14b"
+  },
+  {
+   "name": "phi4:14b"
+  },
+  {
+   "name": "aya-expanse:32b"
+  },
+  {
+   "name": "yi:34b-chat"
+  },
+  {
+   "name": "athene-v2:72b"
   }
+ ],
+ "proprietary_tiers": {
+  "frontier": {
+   "share": 0.35,
+   "models": [
+    {
+     "name": "openai/gpt-6.3-astra",
+     "in_the_middle": true,
+     "extra": {
+      "reasoning": {
+       "effort": "low"
+      }
+     },
+     "max_tokens": 3000
+    },
+    {
+     "name": "anthropic/claude-fable-5.2",
+     "in_the_middle": true,
+     "extra": {
+      "reasoning": {
+       "max_tokens": 1024
+      }
+     },
+     "max_tokens": 3000
+    },
+    {
+     "name": "anthropic/claude-opus-5.5",
+     "in_the_middle": true,
+     "extra": {
+      "reasoning": {
+       "max_tokens": 1024
+      }
+     },
+     "max_tokens": 3000
+    },
+    {
+     "name": "google/gemini-4-carbon",
+     "in_the_middle": true,
+     "extra": {
+      "reasoning": {
+       "effort": "low"
+      }
+     },
+     "max_tokens": 3000
+    },
+    {
+     "name": "x-ai/grok-4.7",
+     "in_the_middle": true,
+     "extra": {
+      "reasoning": {
+       "effort": "low"
+      }
+     },
+     "max_tokens": 3000
+    }
+   ]
+  },
+  "mid": {
+   "share": 0.4,
+   "models": [
+    {
+     "name": "openai/gpt-6.2-sol",
+     "in_the_middle": true,
+     "extra": {
+      "reasoning": {
+       "effort": "low"
+      }
+     },
+     "max_tokens": 3000
+    },
+    {
+     "name": "anthropic/claude-sonnet-5.5",
+     "in_the_middle": true,
+     "extra": {
+      "reasoning": {
+       "max_tokens": 1024
+      }
+     },
+     "max_tokens": 3000
+    },
+    {
+     "name": "google/gemini-4-hydrogen",
+     "in_the_middle": true,
+     "extra": {
+      "reasoning": {
+       "effort": "low"
+      }
+     },
+     "max_tokens": 3000
+    },
+    {
+     "name": "qwen/qwen4-max",
+     "in_the_middle": true,
+     "extra": {
+      "reasoning": {
+       "enabled": false
+      }
+     },
+     "max_tokens": 3000
+    },
+    {
+     "name": "deepseek/deepseek-v4-pro",
+     "in_the_middle": true,
+     "extra": {
+      "reasoning": {
+       "enabled": false
+      }
+     },
+     "max_tokens": 3000
+    },
+    {
+     "name": "moonshotai/kimi-k3.1-pro",
+     "in_the_middle": true,
+     "extra": {
+      "reasoning": {
+       "enabled": false
+      }
+     },
+     "max_tokens": 3000
+    },
+    {
+     "name": "z-ai/glm-5.4",
+     "in_the_middle": true,
+     "extra": {
+      "reasoning": {
+       "effort": "low"
+      }
+     },
+     "max_tokens": 3000
+    },
+    {
+     "name": "mistralai/mistral-large-4-0",
+     "in_the_middle": true,
+     "extra": {
+      "reasoning": {
+       "effort": "low"
+      }
+     },
+     "max_tokens": 3000
+    }
+   ]
+  },
+  "cheap": {
+   "share": 0.25,
+   "models": [
+    {
+     "name": "openai/gpt-6-luna",
+     "in_the_middle": true,
+     "extra": {
+      "reasoning": {
+       "effort": "low"
+      }
+     },
+     "max_tokens": 3000
+    },
+    {
+     "name": "anthropic/claude-haiku-5.5",
+     "in_the_middle": true,
+     "extra": {
+      "reasoning": {
+       "enabled": false
+      }
+     },
+     "max_tokens": 3000
+    },
+    {
+     "name": "google/gemini-3.8-flash",
+     "in_the_middle": true,
+     "extra": {
+      "reasoning": {
+       "effort": "low"
+      }
+     },
+     "max_tokens": 3000
+    },
+    {
+     "name": "deepseek/deepseek-v4.1-flash",
+     "in_the_middle": true,
+     "extra": {
+      "reasoning": {
+       "enabled": false
+      }
+     },
+     "max_tokens": 3000
+    }
+   ]
+  }
+ }
 }

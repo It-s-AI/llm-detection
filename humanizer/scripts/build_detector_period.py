@@ -41,12 +41,17 @@ POD_PROXY_PORT = 8765
 
 
 def repo_tar(dst: Path) -> Path:
-    skip = ("__pycache__", ".pyc", "cc_net/bin", "cc_net/data", "cc_net/third_party", "cc_net/tmp_segments")
+    # cc_net's build outputs (rebuilt on the pod); cc_net/cc_net/data (cutoff.csv) is code and must go along
+    skip_prefix = ("cc_net/bin", "cc_net/data", "cc_net/third_party", "cc_net/tmp_segments")
+
+    def keep(ti):
+        if "__pycache__" in ti.name or ti.name.endswith(".pyc") or ti.name.startswith(skip_prefix):
+            return None
+        return ti
+
     with tarfile.open(dst, "w:gz") as t:
         for part in REPO_PARTS:
-            t.add(
-                REPO / part, arcname=part, filter=lambda ti: None if any(s in ti.name for s in skip) else ti
-            )
+            t.add(REPO / part, arcname=part, filter=keep)
     return dst
 
 
@@ -174,9 +179,13 @@ def main() -> int:
         print(f"setup done in {time.time() - t0:.0f} s", flush=True)
         if proxy:
             tun = tunnel(sess, local_port)
-        sess.run("cd /work/repo && nohup bash -c 'OLLAMA_MODELS=/work/ollama /work/venv/bin/python -m detection.validator.period_generator "
-                 "--plan /work/plan.json --out /work/rows.jsonl > /work/gen.log 2>&1; echo $? > /work/DONE' "
-                 ">/dev/null 2>&1 &", timeout=60)  # fmt: skip
+        launch = ("#!/bin/bash\ncd /work/repo\nexport OLLAMA_MODELS=/work/ollama\n"
+                  "/work/venv/bin/python -m detection.validator.period_generator --plan /work/plan.json "
+                  "--out /work/rows.jsonl > /work/gen.log 2>&1\necho $? > /work/DONE\n")
+        (out_dir / "launch.sh").write_text(launch)
+        sess.put(out_dir / "launch.sh", "/work/launch.sh")
+        # nothing of the job may keep the ssh session's descriptors: a plain backgrounded script, all fds closed
+        sess.run("nohup setsid bash /work/launch.sh </dev/null >/dev/null 2>&1 &", timeout=60)
         total = plan["n_human"] + sum(m["n"] for m in plan["models"])
         while True:
             time.sleep(60)

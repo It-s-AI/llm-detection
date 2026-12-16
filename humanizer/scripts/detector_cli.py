@@ -66,8 +66,13 @@ def cmd_eval(a) -> int:
         client = LiumClient(s.lium_api_key, open_ledger(s), Registry(var_dir() / "lium" / "registry.json"),
                             enabled=a.yes, floor_hours=s.lium_balance_floor_hours, max_price_per_hour=a.max_price,
                             max_hours=a.max_hours)  # fmt: skip
+        kw = {}
+        if a.gpu:  # tests on a cheaper GPU; the competition itself runs on H100/H200 only (DD-21)
+            from humanizer_eval.evaluation.runners import rank_executors
+
+            kw["rank"] = lambda ex: rank_executors(ex, a.max_price, gpus=(a.gpu,))
         runner = lium_runner(client, Path(a.ssh_key), max_price=a.max_price, max_hours=a.max_hours,
-                             time_limit_s=a.time_limit)  # fmt: skip
+                             time_limit_s=a.time_limit, **kw)  # fmt: skip
     r = runner.run(sub, items, seed=a.seed, workdir=run_dir / "work")
     run_dir.mkdir(parents=True, exist_ok=True)
     write_private(run_dir / "outputs.enc", encrypt_at_rest(_key(), json.dumps(r.outputs).encode()))
@@ -115,6 +120,7 @@ def main() -> int:
     p.add_argument("--max-hours", type=int, default=3)
     p.add_argument("--time-limit", type=int, default=3600)
     p.add_argument("--ssh-key", default=str(Path.home() / ".ssh" / "lium_sn124"))
+    p.add_argument("--gpu", default="", help="tests only: a machine-name substring instead of H100/H200")
     p = sp.add_parser("crown")
     p.add_argument("--period", required=True)
     p.add_argument("--king", required=True)

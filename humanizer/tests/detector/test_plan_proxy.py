@@ -35,7 +35,7 @@ def test_remote_only_plan_and_allowlist():
     plan = make_plan(load_config(), seed=1, n_texts=400, backends=("remote",))
     assert all(m["backend"] == "remote" for m in plan["models"])
     allowed = allowed_remote(plan)
-    assert allowed["openai/gpt-6.3-astra"] == 4000 and allowed["anthropic/claude-opus-5.5"] == 900
+    assert allowed["openai/gpt-6.3-astra"] == 3000 and allowed["anthropic/claude-opus-5.5"] == 3000
     est = estimate_remote_usd(plan, {m: (1e-6, 1e-5) for m in allowed})
     assert all(v > 0 for v in est.values())
 

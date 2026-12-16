@@ -19,7 +19,15 @@ import requests
 
 from detection.validator.text_postprocessing import TextCleaner
 
-COMPLETION_SYSTEM = "You're a text completion model, just complete text that user sended you"
+#: the validator's Ollama prompt ("You're a text completion model, just complete text that user sended you") makes
+#: chat-tuned API models finish the sentence and stop (2-12 words in the pilot of 2026-12-16): a text labelled AI
+#: with no AI in it. The API models get the length the validator's models produce (num_predict 900 tokens),
+#: drawn per text so that the AI part's length is not a constant a detector could learn.
+COMPLETION_SYSTEM = (
+    "You are a text completion model. Continue the user's text from exactly where it stops, in the same style, "
+    "voice and register, as if you were its author. Write about {n} words. Output only the continuation: no title, "
+    "no preface, no quotes, no commentary."
+)
 
 
 class RemoteModelError(RuntimeError):
@@ -27,7 +35,7 @@ class RemoteModelError(RuntimeError):
 
 
 class RemoteModel:
-    def __init__(self, model_name, base_url="http://127.0.0.1:8765", num_predict=900,
+    def __init__(self, model_name, base_url="http://127.0.0.1:8765", num_predict=3000,
                  in_the_middle_generation=False, extra=None, max_attempts=3, timeout=300):
         self.model_name = model_name
         self.base_url = base_url.rstrip("/")
@@ -70,7 +78,8 @@ class RemoteModel:
 
     def __call__(self, prompt: str, text_completion_mode=False) -> str:
         if text_completion_mode:
-            messages = [{"role": "system", "content": COMPLETION_SYSTEM}, {"role": "user", "content": prompt}]
+            n = random.randint(150, 400)
+            messages = [{"role": "system", "content": COMPLETION_SYSTEM.format(n=n)}, {"role": "user", "content": prompt}]
         else:
             messages = [{"role": "user", "content": prompt}]
         return self.text_cleaner.clean_text(self._chat(messages))

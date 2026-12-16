@@ -70,10 +70,21 @@ def human_row(human_ds, segm, aug):
                     "model_params": None, "mode": "human"}
 
 
-def ai_row(model, mode, prompt_ds, segm, aug, min_len=MIN_TEXT_LENGTH):
-    """One AI row of ``model``: ``mode`` is ``continuation`` or ``in_the_middle``. Raises on a model error."""
+class _NoLock:
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+def ai_row(model, mode, prompt_ds, segm, aug, min_len=MIN_TEXT_LENGTH, lock=None):
+    """One AI row of ``model``: ``mode`` is ``continuation`` or ``in_the_middle``. Raises on a model error.
+    ``lock`` guards what threads share (the prompt stream, the augmenter); the model call runs outside it."""
+    lock = lock or _NoLock()
     for _ in range(20):  # prompts that cannot give a long enough text are skipped, as DataGenerator
-        el = next(prompt_ds)
+        with lock:
+            el = next(prompt_ds)
         if mode == "in_the_middle":
             if len(nltk.sent_tokenize(el["prompt"])) < 3 or len(el["prompt"].split()) < min_len * 0.75:
                 continue
@@ -86,7 +97,8 @@ def ai_row(model, mode, prompt_ds, segm, aug, min_len=MIN_TEXT_LENGTH):
             text, cnt_first_human = segm.merge_prompt_text(el["prompt"], completion)
             labels = [0] * cnt_first_human + [1] * (len(text.split()) - cnt_first_human)
             sub_mode = "human_then_ai" if cnt_first_human else "ai"
-        done = _finish(text, labels, segm, aug)
+        with lock:
+            done = _finish(text, labels, segm, aug)
         if done:
             return {**done, "label": True, "data_source": el.get("data_source"), "prompt": el["prompt"],
                     "model_name": model.model_name, "model_params": model.params, "mode": sub_mode}
@@ -109,68 +121,117 @@ def _counts(path):
 def _make_model(spec, proxy):
     if spec["backend"] == "remote":
         return RemoteModel(spec["name"], base_url=proxy, in_the_middle_generation=spec.get("in_the_middle", False),
-                           extra=spec.get("extra"), num_predict=spec.get("max_tokens", 900))
+                           extra=spec.get("extra"), num_predict=spec.get("max_tokens", 3000))
     from detection.validator.text_completion import OllamaModel  # needs langchain_ollama and a server
 
     return OllamaModel(model_name=spec["name"], in_the_middle_generation=spec.get("in_the_middle", False))
 
 
-def run(plan, out, max_failures=None, drop_ollama_models=True):
+def _run_model(spec, plan, prompt_ds, segm, aug, lock, write, rep, max_failures, concurrency, drop_ollama_models):
+    """All texts of one model, ``concurrency`` requests at a time (each with its own sampling parameters)."""
+    import copy
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+
+    name, need = spec["name"], spec["n"] - rep["done"]
+    if need <= 0:
+        return
+    limit = max_failures if max_failures is not None else max(5, spec["n"] // 3)
+    try:
+        model = _make_model(spec, plan.get("proxy", "http://127.0.0.1:8765"))
+    except Exception as e:
+        rep["error"] = f"init: {type(e).__name__}: {e}"
+        return
+    t0 = time.time()
+    stop = []
+
+    def one(_):
+        if stop:
+            return None
+        m = copy.copy(model)
+        with lock:
+            m.init_model()  # fresh sampling parameters per text (DataGenerator: per model and batch)
+            mode = ("in_the_middle" if m.in_the_middle_generation
+                    and random.random() < plan.get("in_the_middle_frac", 10 / 75) else "continuation")
+        return ai_row(m, mode, prompt_ds, segm, aug, lock=lock)
+
+    with ThreadPoolExecutor(max_workers=max(1, concurrency)) as ex:
+        futs = [ex.submit(one, k) for k in range(need)]
+        for fut in as_completed(futs):
+            try:
+                row = fut.result()
+            except RemoteModelError as e:
+                rep["failures"] += 1
+                rep["last_error"] = str(e)[:300]
+                if "proxy refused" in str(e) or rep["failures"] > limit:
+                    rep["error"] = "stopped: " + rep["last_error"]
+                    stop.append(1)
+                continue
+            except Exception as e:
+                rep["failures"] += 1
+                rep["last_error"] = f"{type(e).__name__}: {e}"[:300]
+                log.warning("%s: %s", name, traceback.format_exc()[-1500:])
+                if rep["failures"] > limit:
+                    rep["error"] = "stopped: " + rep["last_error"]
+                    stop.append(1)
+                continue
+            if row is None:
+                continue
+            write(row)
+            rep["done"] += 1
+    rep["seconds"] = round(time.time() - t0, 1)
+    if spec["backend"] == "ollama" and drop_ollama_models:
+        subprocess.run(["ollama", "rm", name], capture_output=True)  # the pod's disk holds a few at a time
+
+
+def run(plan, out, max_failures=None, drop_ollama_models=True, remote_concurrency=8, ollama_concurrency=4):
+    """Human texts first; then the open-source models (one at a time on the GPU) and the remote ones (one at a
+    time through the proxy) as two streams side by side, each model with several requests in flight."""
+    import threading
+
     random.seed(plan["seed"])
     np.random.seed(plan["seed"] % 2**32)
     segm, aug = SegmentationProcesser(), DataAugmentator(0)
     human_ds, prompt_ds = HumanDataset(), PromptDataset()
     report = {"models": {}, "started": time.time()}
     have = _counts(out)
-    with open(out, "a") as f:
-        for _ in range(max(0, plan["n_human"] - have.get("human", 0))):
-            f.write(json.dumps(human_row(human_ds, segm, aug)) + "\n")
+    lock, flock = threading.RLock(), threading.Lock()
+    f = open(out, "a")
+
+    def write(row):
+        with flock:
+            f.write(json.dumps(row) + "\n")
             f.flush()
+
+    def save():
+        with flock, open(out + ".report.json", "w") as rf:
+            json.dump(report, rf, indent=1, default=str)
+
+    try:
+        for _ in range(max(0, plan["n_human"] - have.get("human", 0))):
+            write(human_row(human_ds, segm, aug))
         report["models"]["human"] = {"done": plan["n_human"]}
         for spec in plan["models"]:
-            name, need = spec["name"], spec["n"] - have.get(spec["name"], 0)
-            rep = report["models"][name] = {"planned": spec["n"], "done": have.get(name, 0), "failures": 0}
-            if need <= 0:
-                continue
-            limit = max_failures if max_failures is not None else max(5, spec["n"] // 3)
-            try:
-                model = _make_model(spec, plan.get("proxy", "http://127.0.0.1:8765"))
-            except Exception as e:
-                rep["error"] = f"init: {type(e).__name__}: {e}"
-                continue
-            t0 = time.time()
-            for _ in range(need):
-                model.init_model()  # fresh sampling parameters per text (DataGenerator: per model and batch)
-                mode = ("in_the_middle" if model.in_the_middle_generation
-                        and random.random() < plan.get("in_the_middle_frac", 10 / 75) else "continuation")
-                try:
-                    row = ai_row(model, mode, prompt_ds, segm, aug)
-                except RemoteModelError as e:
-                    rep["failures"] += 1
-                    rep["last_error"] = str(e)[:300]
-                    if "proxy refused" in str(e) or rep["failures"] > limit:
-                        rep["error"] = "stopped: " + rep["last_error"]
-                        break
-                    continue
-                except Exception as e:
-                    rep["failures"] += 1
-                    rep["last_error"] = f"{type(e).__name__}: {e}"[:300]
-                    log.warning("%s: %s", name, traceback.format_exc()[-1500:])
-                    if rep["failures"] > limit:
-                        rep["error"] = "stopped: " + rep["last_error"]
-                        break
-                    continue
-                f.write(json.dumps(row) + "\n")
-                f.flush()
-                rep["done"] += 1
-            rep["seconds"] = round(time.time() - t0, 1)
-            if spec["backend"] == "ollama" and drop_ollama_models:
-                subprocess.run(["ollama", "rm", name], capture_output=True)  # the pod's disk holds a few at a time
-            with open(out + ".report.json", "w") as rf:
-                json.dump(report, rf, indent=1)
-    report["finished"] = time.time()
-    with open(out + ".report.json", "w") as rf:
-        json.dump(report, rf, indent=1)
+            report["models"][spec["name"]] = {"planned": spec["n"], "done": have.get(spec["name"], 0), "failures": 0,
+                                              "backend": spec["backend"]}
+        save()
+
+        def stream(backend, conc):
+            for spec in plan["models"]:
+                if spec["backend"] == backend:
+                    _run_model(spec, plan, prompt_ds, segm, aug, lock, write, report["models"][spec["name"]],
+                               max_failures, conc, drop_ollama_models)
+                    save()
+
+        ts = [threading.Thread(target=stream, args=("ollama", ollama_concurrency)),
+              threading.Thread(target=stream, args=("remote", remote_concurrency))]
+        for t in ts:
+            t.start()
+        for t in ts:
+            t.join()
+    finally:
+        report["finished"] = time.time()
+        save()
+        f.close()
     return report
 
 
@@ -180,11 +241,14 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--max-failures", type=int, default=None)
     ap.add_argument("--keep-ollama-models", action="store_true")
+    ap.add_argument("--remote-concurrency", type=int, default=8)
+    ap.add_argument("--ollama-concurrency", type=int, default=4)
     a = ap.parse_args()
     logging.basicConfig(level=logging.INFO)
     with open(a.plan) as f:
         plan = json.load(f)
-    run(plan, a.out, a.max_failures, drop_ollama_models=not a.keep_ollama_models)
+    run(plan, a.out, a.max_failures, drop_ollama_models=not a.keep_ollama_models,
+        remote_concurrency=a.remote_concurrency, ollama_concurrency=a.ollama_concurrency)
 
 
 if __name__ == "__main__":

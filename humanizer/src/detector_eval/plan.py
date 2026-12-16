@@ -58,7 +58,7 @@ def make_plan(cfg: dict[str, Any], *, seed: int, n_texts: int | None = None,
             for m, k in zip(ms, _split(k_tier, [m.get("weight", 1) for m in ms]), strict=True):
                 models.append({"name": m["name"], "backend": "remote", "n": k, "tier": tier,
                                "in_the_middle": m.get("in_the_middle", False), "extra": m.get("extra", {}),
-                               "max_tokens": m.get("max_tokens", 900)})  # fmt: skip
+                               "max_tokens": m.get("max_tokens", 3000)})  # fmt: skip
     return {
         "seed": int(seed),
         "n_human": n_human,
@@ -70,7 +70,7 @@ def make_plan(cfg: dict[str, Any], *, seed: int, n_texts: int | None = None,
 
 def allowed_remote(plan: dict[str, Any]) -> dict[str, int]:
     """What the proxy lets through: each remote model of the plan, with its ``max_tokens`` ceiling."""
-    return {m["name"]: int(m.get("max_tokens", 900)) for m in plan["models"] if m["backend"] == "remote"}
+    return {m["name"]: int(m.get("max_tokens", 3000)) for m in plan["models"] if m["backend"] == "remote"}
 
 
 def estimate_remote_usd(
