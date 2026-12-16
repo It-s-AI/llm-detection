@@ -62,7 +62,7 @@ def make(out: Path, name: str, src: str, *, weights: str | None = None, wheels: 
                             "--python-version", "3.11", "--platform", "manylinux2014_x86_64", "--platform",
                             "manylinux_2_17_x86_64", "--platform", "manylinux_2_28_x86_64", *wheels], check=True)  # fmt: skip
             for w in list((d / "wheels").glob("*.whl")):
-                if w.name.startswith(("torch-", "nvidia_", "triton-", "numpy-")):  # the base image has them
+                if w.name.startswith(("torch-", "nvidia_", "triton-")):  # the base image has them (pip --target still wants numpy)
                     w.unlink()
             (d / "requirements.txt").write_text("\n".join(wheels) + "\n")
         if weights:

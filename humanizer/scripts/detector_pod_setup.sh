@@ -4,12 +4,13 @@
 # plan has open-source models. Runs from /work/repo (the repository's code, uploaded by the builder).
 #   bash detector_pod_setup.sh <with_ollama: 0|1>
 set -euo pipefail
+trap 'echo "SETUP_FAILED at line $LINENO: $BASH_COMMAND"; tail -20 /work/ollama_install.log /work/ccnet_install.log 2>/dev/null' ERR
 WITH_OLLAMA=${1:-1}
 cd /work/repo
 export DEBIAN_FRONTEND=noninteractive TAR_OPTIONS=--no-same-owner PIP_ROOT_USER_ACTION=ignore
 apt-get update -qq >/dev/null
 apt-get install -y -qq build-essential cmake libboost-system-dev libboost-thread-dev \
-  libboost-program-options-dev libboost-test-dev zlib1g-dev libbz2-dev liblzma-dev zip unzip wget curl lshw \
+  libboost-program-options-dev libboost-test-dev zlib1g-dev libbz2-dev liblzma-dev zip unzip wget curl lshw zstd pciutils \
   >/dev/null
 # a venv of our own (Python 3.11, uv): the template's Python and its preinstalled packages do not matter
 curl -LsSf https://astral.sh/uv/install.sh | sh >/work/uv_install.log 2>&1

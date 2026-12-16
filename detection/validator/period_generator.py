@@ -124,7 +124,32 @@ def _make_model(spec, proxy):
                            extra=spec.get("extra"), num_predict=spec.get("max_tokens", 3000))
     from detection.validator.text_completion import OllamaModel  # needs langchain_ollama and a server
 
-    return OllamaModel(model_name=spec["name"], in_the_middle_generation=spec.get("in_the_middle", False))
+    class BoundedOllama(OllamaModel):
+        """The validator's OllamaModel retries a failing call forever (a model Ollama cannot run answers 500
+        for good: llama3.1:70b-text-q4_0 on 2026-12-16); here a call fails after a few tries, so the model
+        is skipped after ``max_failures`` texts instead of hanging the period."""
+
+        def _bounded(self, fn):
+            last = None
+            for k in range(4):
+                try:
+                    return fn()
+                except Exception as e:
+                    last = e
+                    time.sleep(2 * (k + 1))
+            raise RemoteModelError(f"{self.model_name}: ollama: {type(last).__name__}: {str(last)[:200]}")
+
+        def __call__(self, prompt, text_completion_mode=False):
+            if text_completion_mode and "text" not in self.model_name:
+                msgs = [{"role": "system", "content": "You're a text completion model, just complete text that "
+                         "user sended you"}, {"role": "user", "content": prompt}]  # fmt: skip
+                return self.text_cleaner.clean_text(self._bounded(lambda: self.model.invoke(msgs)))
+            return self.text_cleaner.clean_text(self._bounded(lambda: self.model.invoke(prompt)))
+
+        def classic_invoke(self, messages):
+            return self._bounded(lambda: self.model.invoke(messages))
+
+    return BoundedOllama(model_name=spec["name"], in_the_middle_generation=spec.get("in_the_middle", False))
 
 
 def _run_model(spec, plan, prompt_ds, segm, aug, lock, write, rep, max_failures, concurrency, drop_ollama_models):

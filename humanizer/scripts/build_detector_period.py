@@ -103,7 +103,16 @@ def main() -> int:
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / "plan.json").write_text(json.dumps(plan, indent=1))
     pricing = ModelPricing(cache_path=var_dir() / "openrouter_prices.json")
-    est = estimate_remote_usd(plan, {m: pricing.per_token(m) for m in allowed_remote(plan)})
+    have: dict[str, int] = {}
+    if (out_dir / "rows.jsonl").exists():  # a resumed build pays only for the rest
+        for line in (out_dir / "rows.jsonl").open():
+            try:
+                k = json.loads(line).get("model_name") or "human"
+            except ValueError:
+                continue
+            have[k] = have.get(k, 0) + 1
+    rest = {**plan, "models": [{**m, "n": max(0, m["n"] - have.get(m["name"], 0))} for m in plan["models"]]}
+    est = estimate_remote_usd(rest, {m: pricing.per_token(m) for m in allowed_remote(plan)}, completion_tokens=900)
     print(f"plan: {plan['n_human']} human, " + ", ".join(f"{m['name']}={m['n']}" for m in plan["models"]))
     print(f"OpenRouter estimate ${sum(est.values()):.2f} (run cap ${a.max_usd:.2f}, "
           f"ledger room ${led.remaining('openrouter'):.2f}); Lium room ${led.remaining('lium'):.2f}")  # fmt: skip
@@ -114,7 +123,10 @@ def main() -> int:
     client = LiumClient(s.lium_api_key, led, Registry(var_dir() / "lium" / "registry.json"), enabled=a.yes,
                         floor_hours=s.lium_balance_floor_hours, max_price_per_hour=a.max_price,
                         max_hours=a.max_hours)  # fmt: skip
-    ranked = rank_executors(client.executors(), a.max_price, gpus=(a.gpu,))
+    # --gpu is a comma-separated preference list: every match of the first, then of the next, ...
+    exs, ranked = client.executors(), []
+    for g in a.gpu.split(","):
+        ranked += [e for e in rank_executors(exs, a.max_price, gpus=(g.strip(),)) if e not in ranked]
     if not ranked:
         print("no suitable executor")
         return 1
@@ -171,6 +183,9 @@ def main() -> int:
         sess.put(repo_tar(out_dir / "repo.tar.gz"), "/work/repo.tar.gz")
         sess.put(SETUP_SH, "/work/setup.sh")
         sess.put(out_dir / "plan.json", "/work/plan.json")
+        if (out_dir / "rows.jsonl").exists():  # a resumed build: the generator counts these and makes only the rest
+            sess.put(out_dir / "rows.jsonl", "/work/rows.jsonl", timeout=1800)
+            print("resuming from", sum(1 for _ in (out_dir / "rows.jsonl").open()), "rows", flush=True)
         with_ollama = int(any(m["backend"] == "ollama" for m in plan["models"]))
         r = sess.run(f"cd /work && tar -xzf repo.tar.gz -C repo && bash setup.sh {with_ollama} > setup.log 2>&1; "
                      "tail -30 setup.log", timeout=3600)  # fmt: skip
@@ -193,7 +208,8 @@ def main() -> int:
                 proxy and tun.poll() is not None
             ):  # the tunnel dropped: reopen it (calls in flight are retried)
                 tun = tunnel(sess, local_port)
-            st = sess.run("cat /work/DONE 2>/dev/null; wc -l < /work/rows.jsonl 2>/dev/null; tail -c 300 /work/gen.log",
+            st = sess.run("cat /work/DONE 2>/dev/null; wc -l < /work/rows.jsonl 2>/dev/null; free -g | sed -n 2p; "
+                          "tail -c 200 /work/gen.log",
                           timeout=120)  # fmt: skip
             spent = proxy.stats()["spent_usd"] if proxy else 0
             print(f"[{(time.time() - t0) / 60:.0f} min] {st.stdout.strip()[:160]!r} of {total}; OpenRouter ${spent:.2f}",
