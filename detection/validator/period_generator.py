@@ -207,8 +207,12 @@ def _run_model(spec, plan, prompt_ds, segm, aug, lock, write, rep, max_failures,
             write(row)
             rep["done"] += 1
     rep["seconds"] = round(time.time() - t0, 1)
-    if spec["backend"] == "ollama" and drop_ollama_models:
-        subprocess.run(["ollama", "rm", name], capture_output=True)  # the pod's disk holds a few at a time
+    if spec["backend"] == "ollama":
+        # unload it before the next one loads: Ollama keeps a model 5 min after its last call, and two 70B-class
+        # models in RAM at once passed the pod's 90 GB limit (the generator was killed, 2026-12-16)
+        subprocess.run(["ollama", "stop", name], capture_output=True)
+        if drop_ollama_models:
+            subprocess.run(["ollama", "rm", name], capture_output=True)  # the pod's disk holds a few at a time
 
 
 def run(plan, out, max_failures=None, drop_ollama_models=True, remote_concurrency=8, ollama_concurrency=4):

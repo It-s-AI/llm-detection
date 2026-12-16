@@ -160,6 +160,7 @@ def main() -> int:
         return 1
     print("rented:", ex["machine_name"], ex["price_per_gpu"], "$/h", flush=True)
     tun = None
+    sess = None
     t0 = time.time()
     try:
         deadline = time.time() + 900
@@ -222,12 +223,18 @@ def main() -> int:
             if time.time() - t0 > a.max_hours * 3600 - 900:
                 print("out of pod time: fetching what there is")
                 break
-        for f in ("rows.jsonl", "rows.jsonl.report.json", "gen.log"):
-            try:
-                sess.get(f"/work/{f}", out_dir / f, timeout=1800)
-            except subprocess.CalledProcessError:
-                print("could not fetch", f)
     finally:
+        if sess is not None:  # whatever ended the run (done, out of time, an interrupt): keep the rows made so far
+            for f in ("rows.jsonl", "rows.jsonl.report.json", "gen.log"):
+                try:
+                    tmp = out_dir / (f + ".fetch")
+                    sess.get(f"/work/{f}", tmp, timeout=1800)
+                    old = out_dir / f
+                    # never replace the rows with fewer (a pod that lost its file must not erase what we have)
+                    if f != "rows.jsonl" or not old.exists() or tmp.stat().st_size >= old.stat().st_size:
+                        tmp.replace(old)
+                except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError):
+                    print("could not fetch", f)
         if tun:
             tun.terminate()
         client.delete(pod.pod_id)

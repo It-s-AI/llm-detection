@@ -30,7 +30,7 @@ if [ "$WITH_OLLAMA" = "1" ]; then
   curl -fsSL https://ollama.com/install.sh | sh >/work/ollama_install.log 2>&1
   # models live on the pod's largest disk; OLLAMA_NUM_PARALLEL lets one model serve a few requests at once
   mkdir -p /work/ollama
-  OLLAMA_MODELS=/work/ollama OLLAMA_NUM_PARALLEL=4 nohup ollama serve >/work/ollama.log 2>&1 &
+  OLLAMA_MODELS=/work/ollama OLLAMA_NUM_PARALLEL=4 OLLAMA_MAX_LOADED_MODELS=1 nohup ollama serve >/work/ollama.log 2>&1 &
   for i in $(seq 1 30); do curl -fs http://127.0.0.1:11434/api/tags >/dev/null && break; sleep 2; done
 fi
 echo SETUP_OK
