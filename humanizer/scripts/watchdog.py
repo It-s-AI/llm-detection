@@ -124,7 +124,7 @@ def main() -> int:
         problems.append(("disk", f"disk: {free_gb:.0f} GB free ({free_frac:.0%})"))
     facts.append(f"disk {free_gb:.0f} GB free")
     root = shutil.disk_usage("/")  # nothing of ours is there, but a full system disk breaks ssh and journald
-    if root.free < 2 * 2**30:
+    if root.free < 0.5 * 2**30:  # owner, 2026-12-16: alert at half a gigabyte
         problems.append(("root-disk", f"system disk /: {root.free / 2**30:.1f} GB free (everything of ours is on "
                          "the volume; free the system disk)"))  # fmt: skip
 
