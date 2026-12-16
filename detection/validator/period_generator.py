@@ -152,13 +152,71 @@ def _make_model(spec, proxy):
     return BoundedOllama(model_name=spec["name"], in_the_middle_generation=spec.get("in_the_middle", False))
 
 
-def _run_model(spec, plan, prompt_ds, segm, aug, lock, write, rep, max_failures, concurrency, drop_ollama_models):
+def _have_ollama_model(name):
+    out = subprocess.run(["ollama", "list"], capture_output=True, text=True).stdout.split()
+    return name in out or name + ":latest" in out
+
+
+def pull_ollama_model(name, attempts=6):
+    """``ollama pull`` with retries; True once ``ollama list`` shows the model. The validator's ``OllamaModel``
+    pulls through the API and never checks the result: on 2026-12-16 the builder pod lost DNS for a while,
+    the pulls failed silently and 15 models were skipped with "model not found" (404)."""
+    for k in range(attempts):
+        if _have_ollama_model(name):
+            return True
+        subprocess.run(["ollama", "pull", name], capture_output=True, timeout=4 * 3600)
+        if _have_ollama_model(name):
+            return True
+        time.sleep(min(300, 30 * (k + 1)))
+    return False
+
+
+class Prefetcher:
+    """Pulls the open-source models in plan order, at most ``ahead`` models before the one being used (each
+    pull overlaps the generation of the previous model; the pod's disk holds a few 70B-class models)."""
+
+    def __init__(self, names, ahead=2):
+        import threading
+
+        self.names, self.ahead = list(names), ahead
+        self.ready = {n: threading.Event() for n in self.names}
+        self.ok = {}
+        self.slots = threading.Semaphore(ahead)
+        self.thread = threading.Thread(target=self._loop, daemon=True)
+
+    def start(self):
+        self.thread.start()
+        return self
+
+    def _loop(self):
+        for n in self.names:
+            self.slots.acquire()
+            try:
+                self.ok[n] = pull_ollama_model(n)
+            except Exception as e:
+                log.warning("pull %s: %s", n, e)
+                self.ok[n] = False
+            self.ready[n].set()
+
+    def wait(self, name):
+        self.ready[name].wait()
+        return self.ok.get(name, False)
+
+    def release(self):
+        self.slots.release()
+
+
+def _run_model(spec, plan, prompt_ds, segm, aug, lock, write, rep, max_failures, concurrency, drop_ollama_models,
+               prefetch=None):
     """All texts of one model, ``concurrency`` requests at a time (each with its own sampling parameters)."""
     import copy
     from concurrent.futures import ThreadPoolExecutor, as_completed
 
     name, need = spec["name"], spec["n"] - rep["done"]
     if need <= 0:
+        return
+    if prefetch is not None and not prefetch.wait(name):
+        rep["error"] = "stopped: ollama pull failed"
         return
     limit = max_failures if max_failures is not None else max(5, spec["n"] // 3)
     try:
@@ -211,7 +269,7 @@ def _run_model(spec, plan, prompt_ds, segm, aug, lock, write, rep, max_failures,
         # unload it before the next one loads: Ollama keeps a model 5 min after its last call, and two 70B-class
         # models in RAM at once passed the pod's 90 GB limit (the generator was killed, 2026-12-16)
         subprocess.run(["ollama", "stop", name], capture_output=True)
-        if drop_ollama_models:
+        if drop_ollama_models and prefetch is not None:
             subprocess.run(["ollama", "rm", name], capture_output=True)  # the pod's disk holds a few at a time
 
 
@@ -250,12 +308,21 @@ def run(plan, out, max_failures=None, drop_ollama_models=True, remote_concurrenc
                                               "backend": spec["backend"]}
         save()
 
+        todo = [s["name"] for s in plan["models"] if s["backend"] == "ollama" and s["n"] > have.get(s["name"], 0)]
+        prefetch = Prefetcher(todo).start() if todo else None
+
         def stream(backend, conc):
             for spec in plan["models"]:
-                if spec["backend"] == backend:
+                if spec["backend"] != backend:
+                    continue
+                pf = prefetch if backend == "ollama" and spec["name"] in (prefetch.ready if prefetch else {}) else None
+                try:
                     _run_model(spec, plan, prompt_ds, segm, aug, lock, write, report["models"][spec["name"]],
-                               max_failures, conc, drop_ollama_models)
-                    save()
+                               max_failures, conc, drop_ollama_models, pf)
+                finally:
+                    if pf is not None:
+                        pf.release()  # its disk slot: the next model may be pulled
+                save()
 
         ts = [threading.Thread(target=stream, args=("ollama", ollama_concurrency)),
               threading.Thread(target=stream, args=("remote", remote_concurrency))]
