@@ -209,6 +209,9 @@ def main() -> int:
             ):  # the tunnel dropped: reopen it (calls in flight are retried)
                 tun = tunnel(sess, local_port)
             st = sess.run("cat /work/DONE 2>/dev/null; wc -l < /work/rows.jsonl 2>/dev/null; free -g | sed -n 2p; "
+                          "echo cg $(cat /sys/fs/cgroup/memory.max /sys/fs/cgroup/memory.current "
+                          "/sys/fs/cgroup/memory/memory.limit_in_bytes /sys/fs/cgroup/memory/memory.usage_in_bytes "
+                          "2>/dev/null | tr '\\n' ' '); dmesg 2>/dev/null | grep -i kill | tail -1; "
                           "tail -c 200 /work/gen.log",
                           timeout=120)  # fmt: skip
             spent = proxy.stats()["spent_usd"] if proxy else 0

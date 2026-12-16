@@ -168,6 +168,7 @@ def _run_model(spec, plan, prompt_ds, segm, aug, lock, write, rep, max_failures,
         return
     t0 = time.time()
     stop = []
+    streak = [0]  # failures in a row: a model that fails 5 times running is skipped at once
 
     def one(_):
         if stop:
@@ -186,8 +187,9 @@ def _run_model(spec, plan, prompt_ds, segm, aug, lock, write, rep, max_failures,
                 row = fut.result()
             except RemoteModelError as e:
                 rep["failures"] += 1
+                streak[0] += 1
                 rep["last_error"] = str(e)[:300]
-                if "proxy refused" in str(e) or rep["failures"] > limit:
+                if "proxy refused" in str(e) or rep["failures"] > limit or streak[0] >= 5:
                     rep["error"] = "stopped: " + rep["last_error"]
                     stop.append(1)
                 continue
@@ -201,6 +203,7 @@ def _run_model(spec, plan, prompt_ds, segm, aug, lock, write, rep, max_failures,
                 continue
             if row is None:
                 continue
+            streak[0] = 0
             write(row)
             rep["done"] += 1
     rep["seconds"] = round(time.time() - t0, 1)
@@ -216,9 +219,12 @@ def run(plan, out, max_failures=None, drop_ollama_models=True, remote_concurrenc
     random.seed(plan["seed"])
     np.random.seed(plan["seed"] % 2**32)
     segm, aug = SegmentationProcesser(), DataAugmentator(0)
-    human_ds, prompt_ds = HumanDataset(), PromptDataset()
-    report = {"models": {}, "started": time.time()}
     have = _counts(out)
+    # each stream keeps a 100k-document shuffle buffer of the Pile: a resumed build that has its human texts
+    # does not open the human one (memory: the pod's container was killed at ~15 GB on 2026-12-16)
+    human_ds = HumanDataset() if plan["n_human"] > have.get("human", 0) else None
+    prompt_ds = PromptDataset()
+    report = {"models": {}, "started": time.time()}
     lock, flock = threading.RLock(), threading.Lock()
     f = open(out, "a")
 
