@@ -411,6 +411,7 @@ def run_pod_job(
     max_hours: int = 2,
     gpus: bool = True,
     poll_seconds: int = POLL_SECONDS,
+    harness_dir: Path = HARNESS_DIR,
 ) -> PodJobResult:
     """Rent a fresh pod, run one bundle in the hardened harness, fetch outputs, delete the pod.
 
@@ -464,7 +465,7 @@ def run_pod_job(
             # the bundle cannot fit here: no download, the pod is deleted below after minutes, not hours
             raise _DiskTooSmall(f"{DISK_SMALL}: {int(free[0]) / 2**30:.0f} GB free, "
                                 f"{need_bytes / 2**30:.0f} GB needed")  # fmt: skip
-        sess.put(HARNESS_DIR, "/work/harness")
+        sess.put(harness_dir, "/work/harness")  # the humanizer's, or the detector competition's (v5)
         sess.put(workdir / "in", "/work/in")
         if bundle is not None:
             sess.put(bundle, "/work/bundle.tar", timeout=7200)

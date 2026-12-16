@@ -200,6 +200,7 @@ class LiumRunner:
         rank: Callable[[list[dict[str, Any]]], list[dict[str, Any]]] | None = None,
         rent_attempts: int = 3,
         gpus: bool = True,
+        harness_dir: Path | None = None,
     ):
         self.client = client
         self.ssh_key = Path(ssh_key)
@@ -209,6 +210,7 @@ class LiumRunner:
         self.rank = rank or (lambda ex: rank_executors(ex, self.max_price, exact=EVAL_MACHINES))
         self.rent_attempts = rent_attempts
         self.gpus = gpus
+        self.harness_dir = harness_dir  # None: the humanizer's harness
 
     def run(self, sub: Submission, items: list[dict[str, Any]], seed: int, workdir: Path) -> RunOutput:
         from humanizer_eval.runner.evaluate import DISK_SMALL, disk_needed, run_pod_job
@@ -242,6 +244,7 @@ class LiumRunner:
                 time_limit_s=self.time_limit_s,
                 max_hours=self.max_hours,
                 gpus=self.gpus,
+                **({"harness_dir": self.harness_dir} if self.harness_dir else {}),
             )
             tried.append({"executor": ex.get("id"), "status": r.status, "reason": r.reason[:300]})
             # a refused rent, or a pod whose disk cannot hold the bundle (deleted at once): the next executor

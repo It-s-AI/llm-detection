@@ -1,0 +1,97 @@
+from types import SimpleNamespace
+
+from detector_eval.or_proxy import Proxy
+from detector_eval.plan import _split, allowed_remote, estimate_remote_usd, load_config, make_plan
+from humanizer_eval.budget import BudgetExceededError
+
+
+def test_split_sums_exactly():
+    assert _split(10, [1, 1, 1]) == [4, 3, 3]
+    assert sum(_split(3750, [0.35, 0.40, 0.25])) == 3750
+    assert _split(0, [1, 2]) == [0, 0]
+
+
+def test_full_plan_shape():
+    plan = make_plan(load_config(), seed=1)
+    ai = sum(m["n"] for m in plan["models"])
+    assert plan["n_human"] == 2500 and ai == 7500
+    os_n = sum(m["n"] for m in plan["models"] if m["backend"] == "ollama")
+    assert os_n == 3750
+    tiers = {}
+    for m in plan["models"]:
+        if m["backend"] == "remote":
+            tiers[m["tier"]] = tiers.get(m["tier"], 0) + m["n"]
+    assert tiers == {"frontier": 1313, "mid": 1500, "cheap": 937}
+    # the weights of the validator's list: command-r-plus thrice, command-r twice
+    by = {m["name"]: m["n"] for m in plan["models"]}
+    assert by["command-r-plus:104b"] in (
+        3 * by["llama3:70b"] - 1,
+        3 * by["llama3:70b"],
+        3 * by["llama3:70b"] + 1,
+    )
+
+
+def test_remote_only_plan_and_allowlist():
+    plan = make_plan(load_config(), seed=1, n_texts=400, backends=("remote",))
+    assert all(m["backend"] == "remote" for m in plan["models"])
+    allowed = allowed_remote(plan)
+    assert allowed["openai/gpt-6.3-astra"] == 4000 and allowed["anthropic/claude-opus-5.5"] == 900
+    est = estimate_remote_usd(plan, {m: (1e-6, 1e-5) for m in allowed})
+    assert all(v > 0 for v in est.values())
+
+
+class FakeOR:
+    def __init__(self, cost=0.01, fail=None):
+        self.cost, self.fail, self.calls = cost, fail, []
+
+    def chat(self, model, messages, **kw):
+        self.calls.append((model, kw))
+        if self.fail:
+            raise self.fail
+        return SimpleNamespace(text="generated", provider="p", cost_usd=self.cost, completion_tokens=10)
+
+
+def _msg():
+    return [{"role": "user", "content": "hi"}]
+
+
+def test_proxy_refuses_models_outside_the_plan():
+    p = Proxy(FakeOR(), {"a/m": 900}, max_usd=1)
+    code, _ = p.handle({"model": "b/x", "messages": _msg()})
+    assert code == 403 and p.client.calls == []
+
+
+def test_proxy_caps_max_tokens_and_uses_hidden_policy():
+    f = FakeOR()
+    p = Proxy(f, {"a/m": 900}, max_usd=1)
+    code, out = p.handle(
+        {
+            "model": "a/m",
+            "messages": _msg(),
+            "max_tokens": 50000,
+            "temperature": 0.7,
+            "top_p": 0.9,
+            "reasoning": {"enabled": False},
+        }
+    )
+    assert code == 200 and out["text"] == "generated"
+    kw = f.calls[0][1]
+    assert kw["max_tokens"] == 900 and kw["policy"].name == "hidden" and kw["top_p"] == 0.9
+    assert kw["reasoning"] == {"enabled": False}
+
+
+def test_proxy_run_cap_and_ledger_refusal():
+    p = Proxy(FakeOR(cost=0.6), {"a/m": 900}, max_usd=1)
+    assert p.handle({"model": "a/m", "messages": _msg()})[0] == 200
+    assert p.handle({"model": "a/m", "messages": _msg()})[0] == 200  # 1.2 spent: past the cap now
+    assert p.handle({"model": "a/m", "messages": _msg()})[0] == 402
+    assert p.stats()["calls"] == 2
+    q = Proxy(FakeOR(fail=BudgetExceededError("cap")), {"a/m": 900}, max_usd=10)
+    assert q.handle({"model": "a/m", "messages": _msg()})[0] == 402
+    r = Proxy(FakeOR(fail=RuntimeError("provider down")), {"a/m": 900}, max_usd=10)
+    assert r.handle({"model": "a/m", "messages": _msg()})[0] == 502
+
+
+def test_proxy_rejects_bad_messages():
+    p = Proxy(FakeOR(), {"a/m": 900}, max_usd=1)
+    assert p.handle({"model": "a/m", "messages": "x"})[0] == 400

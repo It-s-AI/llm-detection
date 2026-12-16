@@ -1,0 +1,93 @@
+import io
+import json
+import tarfile
+
+from detector_eval.crown import crown_test
+from detector_eval.evaluate import LocalRunner, score_outputs
+from detector_eval.metric import word_table
+from detector_eval.period import assemble, load, write
+from humanizer_eval.evaluation.runners import Submission
+
+
+def _rows(n=40):
+    rows = []
+    for k in range(n):
+        words = [f"w{k}_{j}" for j in range(40)]
+        if k % 4 == 0:
+            lab, label, model, mode = [0] * 40, False, None, "human"
+        elif k % 4 == 1:
+            lab, label, model, mode = [1] * 40, True, "openai/gpt-6.2-sol", "ai"
+        elif k % 4 == 2:
+            lab, label, model, mode = [0] * 15 + [1] * 25, True, "llama3:70b", "human_then_ai"
+        else:
+            lab, label, model, mode = [1] * 40, True, "anthropic/claude-haiku-5.5", "in_the_middle"
+        text = " ".join(
+            ("AI" if y else "") + w for w, y in zip(words, lab, strict=True)
+        )  # a leak a detector can use
+        rows.append(
+            {
+                "text_auged": text,
+                "auged_segmentation_labels": lab,
+                "label": label,
+                "model_name": model,
+                "mode": mode,
+                "data_source": "pile",
+                "augmentations": [],
+            }
+        )
+    rows.append(
+        {"text_auged": "a b", "auged_segmentation_labels": [0], "label": False}
+    )  # inconsistent: dropped
+    return rows
+
+
+def _bundle(tmp_path, name, src):
+    p = tmp_path / f"{name}.tar.gz"
+    with tarfile.open(p, "w:gz") as t:
+        for fname, data in (("submission.json", json.dumps({"name": name, "entrypoint": "detect:detect",
+                                                             "license": "MIT"})),
+                            ("src/detect.py", src)):  # fmt: skip
+            b = data.encode()
+            ti = tarfile.TarInfo(fname)
+            ti.size = len(b)
+            t.addfile(ti, io.BytesIO(b))
+    return p
+
+
+SMART = """def detect(texts):
+    return [[1.0 if w.startswith("AI") else 0.0 for w in t.split()] for t in texts]
+"""
+CONST = """def detect(texts):
+    return [1.0 for _ in texts]
+"""
+BROKEN = """def detect(texts):
+    return [[0.5] for _ in texts]
+"""
+
+
+def test_assemble_load_and_run(tmp_path):
+    tiers = {"openai/gpt-6.2-sol": "mid", "anthropic/claude-haiku-5.5": "cheap"}
+    items, gold, manifest = assemble(_rows(), seed=3, period_id="p0", tiers=tiers)
+    assert manifest["n_texts"] == 40 and manifest["n_dropped"] == 1
+    assert manifest["by_tier"] == {"human": 10, "mid": 10, "open_source": 10, "cheap": 10}
+    key = b"k" * 32
+    write(tmp_path / "p", items, gold, manifest, key)
+    items2, gold2 = load(tmp_path / "p", key)
+    assert items2 == items and set(gold2) == {g["id"] for g in gold}
+
+    results = {}
+    for name, src in (("smart", SMART), ("const", CONST), ("broken", BROKEN)):
+        sub = Submission(submission_id=name, hotkey="h", bundle=_bundle(tmp_path, name, src))
+        r = LocalRunner(time_limit_s=120).run(sub, items, seed=0, workdir=tmp_path / "w" / name)
+        results[name] = (r, score_outputs(items, gold2, r.outputs))
+    smart, const, broken = (results[k][1] for k in ("smart", "const", "broken"))
+    assert smart["reward"] == 1.0 and smart["missing"] == 0
+    assert 0 < const["reward"] < smart["reward"]
+    assert broken["missing"] == 40 and broken["reward"] < const["reward"]
+    assert results["broken"][0].meta["n_invalid"] == 40
+    assert set(smart["by_tier"]) == {"mid", "open_source", "cheap"}
+    ids = [it["id"] for it in items]
+    labels = {i: gold2[i]["labels"] for i in ids}
+    v = crown_test(word_table(ids, labels, results["const"][0].outputs),
+                   word_table(ids, labels, results["smart"][0].outputs), seed=0, n_boot=200)  # fmt: skip
+    assert v.crowned

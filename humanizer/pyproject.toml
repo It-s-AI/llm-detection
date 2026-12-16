@@ -53,7 +53,7 @@ dev = [
 humeval = "humanizer_eval.cli:main"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/humanizer_eval"]
+packages = ["src/humanizer_eval", "src/detector_eval"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -85,5 +85,9 @@ ignore = ["S101", "RUF001", "RUF002", "RUF003", "SIM905"]  # SIM905: "a b c".spl
 # the orchestrator shells out to ssh/scp on purpose; the harness runs inside the sandbox
 "src/humanizer_eval/runner/evaluate.py" = ["S603", "S607", "S108", "E501"]
 "harness/**" = ["S108", "S603", "S110"]
+"harness_detector/**" = ["S108", "S603", "S110"]
+# detector competition (v5): the period's seeded shuffle; the local runner runs the harness as a subprocess
+"src/detector_eval/period.py" = ["S311", "E501"]
+"src/detector_eval/evaluate.py" = ["S603"]
 # dev-only local runner of trusted bundles (harness/run.py as a subprocess)
 "src/humanizer_eval/evaluation/runners.py" = ["S603"]

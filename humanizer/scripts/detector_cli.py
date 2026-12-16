@@ -1,0 +1,130 @@
+"""Detector competition (v5) operations on a period built by ``build_detector_period.py``.
+
+    python scripts/detector_cli.py assemble --period d1 --seed 123
+    python scripts/detector_cli.py eval --period d1 --bundle b.tar.gz --name const [--local | --yes]
+    python scripts/detector_cli.py crown --period d1 --king const --challenger roberta-openai
+
+Periods live in ``<var>/detector_periods/<period>/``: the builder's ``rows.jsonl``, then (``assemble``)
+``items.enc``/``gold.enc`` (encrypted at rest with ``<var>/keys/detector_period.key``) and
+``manifest.json``; ``eval`` writes ``runs/<name>/{outputs.json, result.json}`` (outputs encrypted too:
+they are a miner's predictions on hidden data).
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from detector_eval.crown import crown_test
+from detector_eval.evaluate import LocalRunner, lium_runner, score_outputs
+from detector_eval.metric import word_table
+from detector_eval.period import assemble, load, write
+from detector_eval.plan import load_config
+from humanizer_eval.evaluation.runners import Submission
+from humanizer_eval.paths import var_dir
+from humanizer_eval.period.crypto import decrypt_at_rest, encrypt_at_rest, load_or_create_key, write_private
+
+
+def _key() -> bytes:
+    return load_or_create_key(var_dir() / "keys" / "detector_period.key")
+
+
+def _pdir(p: str) -> Path:
+    return var_dir() / "detector_periods" / p
+
+
+def cmd_assemble(a) -> int:
+    d = _pdir(a.period)
+    rows = [json.loads(x) for x in (d / "rows.jsonl").read_text().splitlines() if x.strip()]
+    cfg = load_config()
+    tiers = {m["name"]: t for t, v in cfg["proprietary_tiers"].items() for m in v["models"]}
+    items, gold, manifest = assemble(rows, seed=a.seed, period_id=a.period, tiers=tiers)
+    write(d, items, gold, manifest, _key())
+    print(json.dumps(manifest, indent=1))
+    return 0
+
+
+def cmd_eval(a) -> int:
+    d = _pdir(a.period)
+    items, gold = load(d, _key())
+    run_dir = d / "runs" / a.name
+    sub = Submission(
+        submission_id=a.name.replace(".", "-"), hotkey="owner", bundle=Path(a.bundle), name=a.name
+    )
+    if a.local:
+        runner = LocalRunner()
+    else:
+        from humanizer_eval.budget import open_ledger
+        from humanizer_eval.config import get_settings
+        from humanizer_eval.runner.lium import LiumClient, Registry
+
+        s = get_settings()
+        client = LiumClient(s.lium_api_key, open_ledger(s), Registry(var_dir() / "lium" / "registry.json"),
+                            enabled=a.yes, floor_hours=s.lium_balance_floor_hours, max_price_per_hour=a.max_price,
+                            max_hours=a.max_hours)  # fmt: skip
+        runner = lium_runner(client, Path(a.ssh_key), max_price=a.max_price, max_hours=a.max_hours,
+                             time_limit_s=a.time_limit)  # fmt: skip
+    r = runner.run(sub, items, seed=a.seed, workdir=run_dir / "work")
+    run_dir.mkdir(parents=True, exist_ok=True)
+    write_private(run_dir / "outputs.enc", encrypt_at_rest(_key(), json.dumps(r.outputs).encode()))
+    res = {"status": r.status, "reason": r.reason, "pod_seconds": r.pod_seconds, "cost_usd": r.cost_usd,
+           "meta": {k: v for k, v in (r.meta or {}).items() if k in ("seconds", "n_items", "n_outputs", "n_invalid",
+                                                                      "errors", "executor", "price_per_hour")}}  # fmt: skip
+    if r.status == "ok" or r.outputs:
+        res["score"] = score_outputs(items, gold, r.outputs)
+    (run_dir / "result.json").write_text(json.dumps(res, indent=1))
+    sc = res.get("score", {})
+    print(json.dumps({k: res[k] for k in ("status", "reason", "pod_seconds", "cost_usd")}),
+          {k: sc.get(k) for k in ("reward", "fp_score", "f1_score", "ap_score", "missing")})  # fmt: skip
+    return 0
+
+
+def cmd_crown(a) -> int:
+    d = _pdir(a.period)
+    items, gold = load(d, _key())
+    ids = [it["id"] for it in items]
+    labels = {i: gold[i]["labels"] for i in ids}
+
+    def table(name):
+        out = json.loads(decrypt_at_rest(_key(), (d / "runs" / name / "outputs.enc").read_bytes()))
+        return word_table(ids, labels, out)
+
+    v = crown_test(table(a.king), table(a.challenger), seed=a.seed, n_boot=a.n_boot, delta_min=a.delta_min)
+    print(json.dumps(v.to_dict(), indent=1))
+    return 0
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    sp = ap.add_subparsers(dest="cmd", required=True)
+    p = sp.add_parser("assemble")
+    p.add_argument("--period", required=True)
+    p.add_argument("--seed", type=int, required=True)
+    p = sp.add_parser("eval")
+    p.add_argument("--period", required=True)
+    p.add_argument("--bundle", required=True)
+    p.add_argument("--name", required=True)
+    p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--local", action="store_true")
+    p.add_argument("--yes", action="store_true")
+    p.add_argument("--max-price", type=float, default=4.5)
+    p.add_argument("--max-hours", type=int, default=3)
+    p.add_argument("--time-limit", type=int, default=3600)
+    p.add_argument("--ssh-key", default=str(Path.home() / ".ssh" / "lium_sn124"))
+    p = sp.add_parser("crown")
+    p.add_argument("--period", required=True)
+    p.add_argument("--king", required=True)
+    p.add_argument("--challenger", required=True)
+    p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--n-boot", type=int, default=1000)
+    p.add_argument("--delta-min", type=float, default=0.005)
+    a = ap.parse_args()
+    return {"assemble": cmd_assemble, "eval": cmd_eval, "crown": cmd_crown}[a.cmd](a)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

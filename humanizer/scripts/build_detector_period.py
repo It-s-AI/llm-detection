@@ -1,0 +1,215 @@
+"""Build the texts of a detector-competition period on a rented GPU pod (v5).
+
+    python scripts/build_detector_period.py --period d1 --seed 123 [--n-texts 10000] [--backends ollama,remote]
+        [--max-usd 60] [--max-hours 8] [--yes]
+
+The pod is set up like a validator and runs ``detection/validator/period_generator.py`` (the validator's
+own data pipeline). Proprietary models are reached through a local proxy (``detector_eval/or_proxy.py``)
+over an ssh reverse tunnel: the pod never holds a key, every call is booked in the spend ledger and the
+proxy refuses models outside the plan and anything past ``--max-usd``. The rows come back to
+``<var>/detector_periods/<period>/rows.jsonl`` (with ``.report.json``); the pod is deleted in ``finally``.
+Without ``--yes`` the Lium guard refuses to rent (a dry run prints the plan and the cost estimate).
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import socket
+import subprocess
+import sys
+import tarfile
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from detector_eval.or_proxy import Proxy, serve
+from detector_eval.plan import allowed_remote, estimate_remote_usd, load_config, make_plan
+from humanizer_eval.budget import open_ledger
+from humanizer_eval.config import get_settings
+from humanizer_eval.evaluation.runners import rank_executors
+from humanizer_eval.llm.openrouter import ModelPricing, OpenRouter
+from humanizer_eval.paths import var_dir
+from humanizer_eval.runner.evaluate import TEMPLATE_DIND, WORKDIR_SETUP, PodSession, _ssh_target
+from humanizer_eval.runner.lium import LiumClient, Registry, RentRefused
+
+REPO = Path(__file__).resolve().parents[2]  # llm-detection: the validator's code runs on the pod
+REPO_PARTS = ("detection", "cc_net", "neurons", "prompting", "setup.py", "requirements.txt", "README.md")
+SETUP_SH = Path(__file__).resolve().parent / "detector_pod_setup.sh"
+POD_PROXY_PORT = 8765
+
+
+def repo_tar(dst: Path) -> Path:
+    skip = ("__pycache__", ".pyc", "cc_net/bin", "cc_net/data", "cc_net/third_party", "cc_net/tmp_segments")
+    with tarfile.open(dst, "w:gz") as t:
+        for part in REPO_PARTS:
+            t.add(
+                REPO / part, arcname=part, filter=lambda ti: None if any(s in ti.name for s in skip) else ti
+            )
+    return dst
+
+
+def free_port() -> int:
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    p = s.getsockname()[1]
+    s.close()
+    return p
+
+
+def tunnel(sess: PodSession, local_port: int) -> subprocess.Popen:
+    """ssh -R: the pod's 127.0.0.1:8765 reaches the local proxy."""
+    return subprocess.Popen(
+        ["ssh", "-i", str(sess.key), "-p", sess.port, *sess.opts, "-o", "ServerAliveInterval=30",
+         "-o", "ExitOnForwardFailure=yes", "-N", "-R", f"{POD_PROXY_PORT}:127.0.0.1:{local_port}", sess.host],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)  # fmt: skip
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--period", required=True)
+    ap.add_argument("--seed", type=int, required=True)
+    ap.add_argument("--n-texts", type=int, default=None)
+    ap.add_argument("--backends", default="ollama,remote")
+    ap.add_argument("--models", default="", help="comma-separated subset of the plan's models (pilots)")
+    ap.add_argument("--per-model", type=int, default=0, help="pilot: this many texts per model instead")
+    ap.add_argument("--n-human", type=int, default=None)
+    ap.add_argument("--max-usd", type=float, default=60.0, help="OpenRouter cap of this run")
+    ap.add_argument("--max-hours", type=int, default=8)
+    ap.add_argument("--max-price", type=float, default=4.5)
+    ap.add_argument("--gpu", default="H100", help="machine-name substring of the pod's GPU")
+    ap.add_argument("--ssh-key", default=str(Path.home() / ".ssh" / "lium_sn124"))
+    ap.add_argument("--yes", action="store_true")
+    a = ap.parse_args()
+
+    s = get_settings()
+    led = open_ledger(s)
+    plan = make_plan(load_config(), seed=a.seed, n_texts=a.n_texts, backends=tuple(a.backends.split(",")))
+    if a.models:
+        keep = set(a.models.split(","))
+        plan["models"] = [m for m in plan["models"] if m["name"] in keep]
+    if a.per_model:
+        for m in plan["models"]:
+            m["n"] = a.per_model
+    if a.n_human is not None:
+        plan["n_human"] = a.n_human
+    out_dir = var_dir() / "detector_periods" / a.period
+    out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / "plan.json").write_text(json.dumps(plan, indent=1))
+    pricing = ModelPricing(cache_path=var_dir() / "openrouter_prices.json")
+    est = estimate_remote_usd(plan, {m: pricing.per_token(m) for m in allowed_remote(plan)})
+    print(f"plan: {plan['n_human']} human, " + ", ".join(f"{m['name']}={m['n']}" for m in plan["models"]))
+    print(f"OpenRouter estimate ${sum(est.values()):.2f} (run cap ${a.max_usd:.2f}, "
+          f"ledger room ${led.remaining('openrouter'):.2f}); Lium room ${led.remaining('lium'):.2f}")  # fmt: skip
+    if sum(est.values()) > a.max_usd:
+        print("estimate above the run cap: refusing")
+        return 1
+
+    client = LiumClient(s.lium_api_key, led, Registry(var_dir() / "lium" / "registry.json"), enabled=a.yes,
+                        floor_hours=s.lium_balance_floor_hours, max_price_per_hour=a.max_price,
+                        max_hours=a.max_hours)  # fmt: skip
+    ranked = rank_executors(client.executors(), a.max_price, gpus=(a.gpu,))
+    if not ranked:
+        print("no suitable executor")
+        return 1
+    ex = ranked[0]
+    print("executor:", ex["machine_name"], ex["price_per_gpu"], "$/h")
+    if not a.yes:
+        print("dry run (no --yes): nothing rented")
+        return 0
+    print("guard:", client.check_can_rent(float(ex["price_per_gpu"]), a.max_hours))
+
+    proxy = None
+    if allowed_remote(plan):
+        orc = OpenRouter(s.openrouter_api_key, led, pricing=pricing, log_path=out_dir / "openrouter.jsonl")
+        proxy = Proxy(orc, allowed_remote(plan), a.max_usd)
+        local_port = free_port()
+        srv = serve(proxy, local_port)
+    key = Path(a.ssh_key)
+    pod = None
+    for ex in ranked[:6]:  # a refused rent created nothing: the next executor (a node may rent whole only)
+        try:
+            pod = client.rent(ex, purpose=f"detper-{a.period}"[:20],
+                              ssh_public_key=Path(str(key) + ".pub").read_text().strip(), max_hours=a.max_hours,
+                              template_id=TEMPLATE_DIND)  # fmt: skip
+            break
+        except RentRefused as e:
+            print("rent refused on", ex["machine_name"], str(e)[:160], flush=True)
+    if pod is None:
+        if proxy:
+            srv.shutdown()
+        print("no executor rented")
+        return 1
+    print("rented:", ex["machine_name"], ex["price_per_gpu"], "$/h", flush=True)
+    tun = None
+    t0 = time.time()
+    try:
+        deadline = time.time() + 900
+        while time.time() < deadline:
+            live = next((p for p in client.pods() if p["id"] == pod.pod_id), None)
+            if live and live.get("status") == "RUNNING" and live.get("ssh_connect_cmd"):
+                break
+            time.sleep(10)
+        else:
+            raise RuntimeError("pod not ready in 15 min")
+        sess = PodSession(*_ssh_target(live), key)
+        time.sleep(10)
+        print(
+            "pod",
+            pod.name,
+            "free on /work:",
+            sess.run(WORKDIR_SETUP, timeout=300).stdout.strip()[-20:],
+            flush=True,
+        )
+        sess.run("mkdir -p /work/repo", timeout=60)
+        sess.put(repo_tar(out_dir / "repo.tar.gz"), "/work/repo.tar.gz")
+        sess.put(SETUP_SH, "/work/setup.sh")
+        sess.put(out_dir / "plan.json", "/work/plan.json")
+        with_ollama = int(any(m["backend"] == "ollama" for m in plan["models"]))
+        r = sess.run(f"cd /work && tar -xzf repo.tar.gz -C repo && bash setup.sh {with_ollama} > setup.log 2>&1; "
+                     "tail -30 setup.log", timeout=3600)  # fmt: skip
+        if "SETUP_OK" not in r.stdout:
+            raise RuntimeError(f"setup failed: {r.stdout[-1500:]}")
+        print(f"setup done in {time.time() - t0:.0f} s", flush=True)
+        if proxy:
+            tun = tunnel(sess, local_port)
+        sess.run("cd /work/repo && nohup bash -c 'OLLAMA_MODELS=/work/ollama /work/venv/bin/python -m detection.validator.period_generator "
+                 "--plan /work/plan.json --out /work/rows.jsonl > /work/gen.log 2>&1; echo $? > /work/DONE' "
+                 ">/dev/null 2>&1 &", timeout=60)  # fmt: skip
+        total = plan["n_human"] + sum(m["n"] for m in plan["models"])
+        while True:
+            time.sleep(60)
+            if (
+                proxy and tun.poll() is not None
+            ):  # the tunnel dropped: reopen it (calls in flight are retried)
+                tun = tunnel(sess, local_port)
+            st = sess.run("cat /work/DONE 2>/dev/null; wc -l < /work/rows.jsonl 2>/dev/null; tail -c 300 /work/gen.log",
+                          timeout=120)  # fmt: skip
+            spent = proxy.stats()["spent_usd"] if proxy else 0
+            print(f"[{(time.time() - t0) / 60:.0f} min] {st.stdout.strip()[:160]!r} of {total}; OpenRouter ${spent:.2f}",
+                  flush=True)  # fmt: skip
+            if sess.run("test -f /work/DONE", timeout=60).returncode == 0:
+                break
+            if time.time() - t0 > a.max_hours * 3600 - 900:
+                print("out of pod time: fetching what there is")
+                break
+        for f in ("rows.jsonl", "rows.jsonl.report.json", "gen.log"):
+            try:
+                sess.get(f"/work/{f}", out_dir / f, timeout=1800)
+            except subprocess.CalledProcessError:
+                print("could not fetch", f)
+    finally:
+        if tun:
+            tun.terminate()
+        client.delete(pod.pod_id)
+        print(f"pod deleted after {(time.time() - t0) / 60:.0f} min")
+        if proxy:
+            (out_dir / "proxy_stats.json").write_text(json.dumps(proxy.stats(), indent=1))
+            srv.shutdown()
+            print("OpenRouter:", json.dumps(proxy.stats())[:2000])
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
