@@ -24,8 +24,14 @@ import nltk
 for p in ("punkt", "punkt_tab", "stopwords", "averaged_perceptron_tagger", "averaged_perceptron_tagger_eng"):
     nltk.download(p, quiet=True)
 EOF2
-( cd cc_net && uv pip install -q -e . && make install >/work/ccnet_install.log 2>&1 \
-  && make lang=en dl_lm >>/work/ccnet_install.log 2>&1 )
+# downloads (pip, the LM from dl.fbaipublicfiles.com) fail now and then on pods: 3 tries, then the log's tail
+ok=0
+for k in 1 2 3; do
+  if ( cd cc_net && uv pip install -q -e . && make install >/work/ccnet_install.log 2>&1 \
+       && make lang=en dl_lm >>/work/ccnet_install.log 2>&1 ); then ok=1; break; fi
+  sleep $((30 * k))
+done
+[ "$ok" = "1" ] || { tail -20 /work/ccnet_install.log; false; }
 if [ "$WITH_OLLAMA" = "1" ]; then
   curl -fsSL https://ollama.com/install.sh | sh >/work/ollama_install.log 2>&1
   # models live on the pod's largest disk; OLLAMA_NUM_PARALLEL lets one model serve a few requests at once;
