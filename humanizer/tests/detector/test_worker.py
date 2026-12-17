@@ -60,7 +60,7 @@ class FakeArchive:
         self.kept.add(sid)
 
 
-def _setup(tmp_path, runner, review=True):
+def _setup(tmp_path, runner, review=False):
     ctx = _period()
     queue = SubmissionQueue(tmp_path / "queue.sqlite")
     accounts = Accounts(tmp_path / "billing.sqlite")
@@ -84,11 +84,11 @@ def _setup(tmp_path, runner, review=True):
     return w, ctx
 
 
-def _submit(w, sid="s1", hk="5Fminer"):
+def _submit(w, sid="s1", hk="5Fminer", reg_block=1):
     q = w.billing.make_quote(hk, [30] * 80)
     w.billing.accounts.record_payment(f"tao:{sid}", hk, q["hold_cents"], 0)
     w.queue.create(sid, hk, bundle_url="https://example.org/b.tar", bundle_sha256=SHA, bundle_bytes=10,
-                   period_id="p1", quote_id=q["id"], hold_cents=q["hold_cents"], reg_block=1)
+                   period_id="p1", quote_id=q["id"], hold_cents=q["hold_cents"], reg_block=reg_block)
     w.billing.start(q["id"], sid)
     w.queue.enqueue(sid)
     return q
@@ -115,7 +115,7 @@ def test_weak_challenger_is_charged_pod_hours_and_not_crowned(tmp_path):
 
 
 def test_strong_challenger_waits_for_review_then_is_crowned(tmp_path):
-    w, _ = _setup(tmp_path, FakeRunner(_answers(_period(), smart=True)))
+    w, _ = _setup(tmp_path, FakeRunner(_answers(_period(), smart=True)), review=True)
     _submit(w)
     out = w.run_once()
     assert out["crowned"] is None and w.env.archive.has("s1")
@@ -130,7 +130,7 @@ def test_strong_challenger_waits_for_review_then_is_crowned(tmp_path):
 
 
 def test_rejected_crown_never_counts(tmp_path):
-    w, _ = _setup(tmp_path, FakeRunner(_answers(_period(), smart=True)))
+    w, _ = _setup(tmp_path, FakeRunner(_answers(_period(), smart=True)), review=True)
     _submit(w)
     w.run_once()
     w.reject("s1", "reads the gold from the filesystem")
@@ -138,8 +138,9 @@ def test_rejected_crown_never_counts(tmp_path):
     assert w.env.store_for("p1").status("s1")["crowned"] is False
 
 
-def test_without_review_the_crown_is_applied(tmp_path):
-    w, _ = _setup(tmp_path, FakeRunner(_answers(_period(), smart=True)), review=False)
+def test_crown_is_automatic_by_default(tmp_path):
+    w, _ = _setup(tmp_path, FakeRunner(_answers(_period(), smart=True)))
+    assert w.env.require_review is False
     _submit(w)
     assert w.run_once()["crowned"] is True
     assert w._current_king_id() == "s1"
@@ -176,6 +177,7 @@ def test_restart_after_run_does_not_rerun_pod(tmp_path):
 def test_queue_held_without_baseline_answers(tmp_path):
     w, _ = _setup(tmp_path, FakeRunner({}))
     w.env.king_outputs.path("p1").unlink()
+    w.env.king_outputs.path_for("p1", BASELINE_ID).unlink()
     _submit(w)
     assert w.run_once() is None
     assert w.queue.get("s1").state == "queued"
@@ -203,3 +205,38 @@ def test_miner_king_rerun_from_private_archive(tmp_path, smart):
     ko = w._king(ctx2)
     assert ko.submission_id == "s1" and ko.period_id == "p2"
     assert w.env.king_outputs.load("p2").submission_id == "s1"
+
+
+def test_ban_strikes_the_crown_and_refuses_new_submissions(tmp_path):
+    from detector_eval.leaderboard import build_payload
+
+    w, ctx = _setup(tmp_path, FakeRunner(_answers(_period(), smart=True)))
+    _submit(w)
+    assert w.run_once()["crowned"] is True and w._current_king_id() == "s1"
+    out = w.ban("5Fminer", "reads the gold")
+    assert out == {"hotkey": "5Fminer", "struck": ["s1"], "king": BASELINE_ID}
+    st = KingState.from_json((tmp_path / "king_state.json").read_text())
+    assert build_payload(st, lambda sid: 0.7)["kings"] == []  # the leaderboard follows the king history
+    # the baseline's answers on the period come back from the per-king copy: no pod, no owner action
+    assert w._king(ctx).submission_id == BASELINE_ID
+    # a new submission of the banned hotkey is given up unpaid
+    _submit(w, sid="s2", reg_block=2)
+    assert w.run_once()["state"] == "failed"
+    assert w.billing.accounts.hold("s2").status != "settled"
+    assert w.billing.accounts.hold("s2").charged_cents in (0, None)
+    assert w.unban("5Fminer")["was_banned"] is True
+
+
+def test_ban_of_a_previous_king_closes_ranks(tmp_path):
+    w, _ = _setup(tmp_path, FakeRunner(_answers(_period(), smart=True)))
+    _submit(w, sid="s1", hk="5Fa")
+    w.run_once()
+    st = KingState.from_json((tmp_path / "king_state.json").read_text())
+    from datetime import UTC, datetime
+
+    st.apply_crown("s9", "5Fb", datetime(2030, 1, 1, tzinfo=UTC), 0.01)
+    (tmp_path / "king_state.json").write_text(st.to_json())
+    assert w.ban("5Fa", "abuse")["king"] == "s9"
+    st = KingState.from_json((tmp_path / "king_state.json").read_text())
+    assert [e.submission_id for e in st.history] == [BASELINE_ID, "s9"]
+

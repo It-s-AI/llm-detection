@@ -1,12 +1,19 @@
-"""The owner's review of a detector crown (detector-spec DD-04): nobody else reads a king's code.
+"""The owner's control of the detector crowns (detector-spec DD-04): nobody else reads a king's code.
 
-    python scripts/detector_crown.py list   [--state-dir var/detector-intake]
-    python scripts/detector_crown.py unpack <submission_id> --to /secure/dir   # decrypt the bundle to read it
-    python scripts/detector_crown.py approve <submission_id>
-    python scripts/detector_crown.py reject <submission_id> --reason "reads the gold from the filesystem"
+Crowns count at once (presumption of innocence); the owner reads a king's code now and then and bans an
+abuser:
 
-``approve`` applies the crown (decided again on the stored answers if a newer king came since); ``reject``
-refuses it (the run was charged like any run). Run it on the evaluator's host with the server's state dir.
+    python scripts/detector_crown.py kings  [--state-dir var/detector-intake]   # the king history
+    python scripts/detector_crown.py unpack <submission_id> --to /secure/dir    # decrypt a bundle to read it
+    python scripts/detector_crown.py ban <hotkey> --reason "reads the gold from the filesystem"
+    python scripts/detector_crown.py unban <hotkey>
+
+``ban`` strikes the hotkey's crowns (the other kings close ranks; the leaderboard follows within a minute)
+and refuses its submissions. With the server's ``--review`` (opt-in) crowns wait instead:
+
+    python scripts/detector_crown.py list | approve <submission_id> | reject <submission_id> --reason "..."
+
+Run it on the evaluator's host with the server's state dir.
 """
 
 from __future__ import annotations
@@ -30,7 +37,7 @@ from humanizer_eval.period.crypto import load_or_create_key
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("cmd", choices=("list", "unpack", "approve", "reject"))
+    ap.add_argument("cmd", choices=("kings", "list", "unpack", "approve", "reject", "ban", "unban"))
     ap.add_argument("sid", nargs="?")
     ap.add_argument("--state-dir", type=Path, default=None)
     ap.add_argument("--to", type=Path, default=None)
@@ -44,8 +51,12 @@ def main() -> int:
         for p in sorted(reviews.glob("*.json")):
             print(json.dumps(json.loads(p.read_text())))
         return 0
+    if a.cmd == "kings":
+        sp = state / "king_state.json"
+        print(sp.read_text() if sp.exists() else "no crown yet: the owner's baseline reigns")
+        return 0
     if not a.sid:
-        raise SystemExit("give a submission id")
+        raise SystemExit("give a submission id (or a hotkey for ban/unban)")
     if a.cmd == "unpack":
         if a.to is None:
             raise SystemExit("--to: a private directory to decrypt the bundle into")
@@ -65,6 +76,12 @@ def main() -> int:
     w = DetectorWorker(SubmissionQueue(state / "queue.sqlite"), SimpleNamespace(enqueue_ready=lambda: None), None, env)
     if a.cmd == "approve":
         print(json.dumps(w.approve(a.sid)))
+    elif a.cmd == "ban":
+        if not a.reason:
+            raise SystemExit("--reason: why (kept in banned.json)")
+        print(json.dumps(w.ban(a.sid, a.reason)))
+    elif a.cmd == "unban":
+        print(json.dumps(w.unban(a.sid)))
     else:
         if not a.reason:
             raise SystemExit("--reason: what the code does wrong (kept in the private record)")

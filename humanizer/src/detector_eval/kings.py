@@ -43,7 +43,9 @@ class KingRunOutputs:
 
 
 class KingOutputs:
-    """``<root>/<period_id>/king_outputs.enc``"""
+    """``<root>/<period_id>/king_outputs.enc`` (the current king's), and a copy per king
+    ``<root>/<period_id>/by_king/<submission_id>.enc``: when a king is dethroned (a ban, a lost registration)
+    the previous king's answers are there, the owner's baseline included, without a pod run."""
 
     def __init__(self, root: Path | str, key: bytes):
         self.root = Path(root)
@@ -52,10 +54,23 @@ class KingOutputs:
     def path(self, period_id: str) -> Path:
         return self.root / period_id / "king_outputs.enc"
 
+    def path_for(self, period_id: str, submission_id: str) -> Path:
+        if not submission_id or "/" in submission_id or submission_id.startswith("."):
+            raise ValueError("bad submission id")
+        return self.root / period_id / "by_king" / f"{submission_id}.enc"
+
     def save(self, run: KingRunOutputs) -> None:
-        p = self.path(run.period_id)
-        p.parent.mkdir(parents=True, exist_ok=True)
-        write_private(p, encrypt_at_rest(self.key, json.dumps(run.to_dict()).encode()))
+        blob = encrypt_at_rest(self.key, json.dumps(run.to_dict()).encode())
+        for p in (self.path_for(run.period_id, run.submission_id), self.path(run.period_id)):
+            p.parent.mkdir(parents=True, exist_ok=True)
+            write_private(p, blob)
+
+    def load_for(self, period_id: str, submission_id: str) -> KingRunOutputs | None:
+        """The answers ``submission_id`` gave on the period while it was king, if stored."""
+        p = self.path_for(period_id, submission_id)
+        if not p.exists():
+            return None
+        return KingRunOutputs(**json.loads(decrypt_at_rest(self.key, p.read_bytes())))
 
     def load(self, period_id: str) -> KingRunOutputs | None:
         p = self.path(period_id)

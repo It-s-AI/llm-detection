@@ -11,9 +11,13 @@ parking for the owner and the restart recovery are inherited unchanged. One subm
 4. the crown: the paired bootstrap against the king's stored answers on the same texts (``crown_test``),
    under the crown lock, against the king of that moment;
 5. the charge: the pod hours on the detector price card (``billing.finish``), the rest of the hold returned;
-6. a winner's bundle is copied to the **private** archive (encrypted; never published, DD-03); with
-   ``require_review`` (default, DD-04) the crown waits for the owner's review of the code
-   (``scripts/detector_crown.py approve|reject <id>``), else it is applied at once.
+6. a winner's bundle is copied to the **private** archive (encrypted; never published, DD-03) and the crown
+   is applied at once (DD-04, owner 2026-12-17: presumption of innocence; the owner checks kings now and
+   then and bans an abuser with ``scripts/detector_crown.py ban <hotkey>``). With ``require_review``
+   (opt-in) the crown waits for the owner's review instead (``approve|reject <id>``).
+
+A banned hotkey (``<state>/banned.json``) loses its crowns (the kings after and before it close ranks, the
+leaderboard follows within a minute) and its submissions are refused (intake) or given up unpaid (queue).
 
 The king's answers on a period (``KingOutputs``) are made once per period: the owner's baseline by the
 owner (``scripts/detector_cli.py king-baseline``), a miner king by re-running its archived bundle at the
@@ -62,12 +66,20 @@ class DetectorEnv:
     key: bytes
     workdir: Path  # pod logs, decrypted king bundles (temporary)
     crown_kw: dict[str, Any] = field(default_factory=lambda: {"n_boot": 1000, "alpha": 0.05, "delta_min": 0.005})
-    require_review: bool = True  # DD-04: the owner reviews a winner's code before the crown counts
+    require_review: bool = False  # opt-in (DD-04): the owner reviews a winner's code before the crown counts
     reviews_dir: Path | None = None  # pending crowns (default: <king_state_path's dir>/reviews)
     is_registered: Callable[[str, int | None], bool] | None = None
     hub: Any = None
     secret_key: bytes | None = None
     max_bundle_bytes: int = MAX_BUNDLE_BYTES
+    bans_path: Path | None = None  # banned hotkeys (default: <king_state_path's dir>/banned.json)
+
+
+def load_bans(path: Path) -> dict[str, Any]:
+    try:
+        return json.loads(Path(path).read_text())
+    except FileNotFoundError:
+        return {}
 
 
 class DetectorWorker(QueueWorker):
@@ -88,6 +100,10 @@ class DetectorWorker(QueueWorker):
         want = self._current_king_id()
         ko = self.env.king_outputs.load(ctx.period_id)
         if ko is not None and ko.submission_id == want and ko.h_id == ctx.h_id:
+            return ko
+        ko = self.env.king_outputs.load_for(ctx.period_id, want)  # a dethroned king's predecessor
+        if ko is not None and ko.h_id == ctx.h_id:
+            self.env.king_outputs.save(ko)
             return ko
         if want == BASELINE_ID:
             raise KingUnavailable(f"the baseline's answers on {ctx.period_id} are not stored "
@@ -180,6 +196,9 @@ class DetectorWorker(QueueWorker):
             self._give_up(row, store, "payment not found; nothing was charged")
             return {"submission_id": row.id, "state": "failed"}
         fresh = store.load_run(row.id) is None
+        if fresh and not row.owner_job and row.hotkey in self._bans():
+            self._give_up(row, store, "this hotkey is banned from the detector competition; nothing was charged")
+            return {"submission_id": row.id, "state": "failed"}
         if fresh and row.hf_repo and not row.owner_job and self.env.hub is not None:
             waiting = self._read_bundle(row, store)
             if waiting is not None:
@@ -350,3 +369,46 @@ class DetectorWorker(QueueWorker):
                         crowned=False, note="the crown was refused after the owner's code review")  # fmt: skip
         p.rename(p.with_suffix(".rejected"))
         return {"submission_id": sid, "crowned": False}
+
+    # --- bans (DD-04: presumption of innocence, the owner bans an abuser) ---------------------------
+    def _bans_path(self) -> Path:
+        return self.env.bans_path or Path(self.env.king_state_path).parent / "banned.json"
+
+    def _bans(self) -> dict[str, Any]:
+        return load_bans(self._bans_path())
+
+    def ban(self, hotkey: str, reason: str) -> dict[str, Any]:
+        """Ban ``hotkey``: its crowns are struck from the king history (the others close ranks; if it was the
+        current king the crown returns to the previous one, whose stored answers on the period are reused),
+        and its submissions are refused from now on. The leaderboard is rebuilt from the king history."""
+        from humanizer_eval.period.crypto import write_private
+
+        if not hotkey or hotkey == OWNER_HOTKEY:
+            raise ValueError("give a miner hotkey")
+        with self._crown_lock:
+            bans = self._bans()
+            bans[hotkey] = {"reason": reason, "at": self._now()}
+            p = self._bans_path()
+            p.parent.mkdir(parents=True, exist_ok=True)
+            write_private(p, json.dumps(bans, indent=1))
+            st = self._state()
+            struck = [e.submission_id for e in st.history if e.hotkey == hotkey and not e.is_baseline]
+            if struck:
+                kept = KingState([e for e in st.history if not (e.hotkey == hotkey and not e.is_baseline)])
+                sp = Path(self.env.king_state_path)
+                tmp = sp.with_suffix(".tmp")
+                tmp.write_text(kept.to_json())
+                tmp.replace(sp)
+        self._alert(f"detector: hotkey {hotkey} banned ({reason}); crowns struck: {struck or 'none'}; "
+                    f"king now {self._current_king_id()}", dedupe=f"ban-{hotkey}")  # fmt: skip
+        return {"hotkey": hotkey, "struck": struck, "king": self._current_king_id()}
+
+    def unban(self, hotkey: str) -> dict[str, Any]:
+        """Lift a ban for new submissions (struck crowns are not restored)."""
+        from humanizer_eval.period.crypto import write_private
+
+        bans = self._bans()
+        was = bans.pop(hotkey, None)
+        write_private(self._bans_path(), json.dumps(bans, indent=1))
+        return {"hotkey": hotkey, "was_banned": was is not None}
+

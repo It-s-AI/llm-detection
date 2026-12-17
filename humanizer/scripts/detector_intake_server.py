@@ -8,7 +8,9 @@ Same API, signing, payments and queue as ``intake_server.py``; what differs:
 * the evaluation: ``detector_eval/worker.py`` (``harness_detector`` on a Lium pod, the reward, the crown);
 * closed source (DD-03): crowned bundles go to the encrypted private archive, ``/v1/kings`` is off, the
   leaderboard (``sn32-detector-leaderboard/1``) carries hotkeys and scores only;
-* the owner reviews a winner's code before the crown counts (DD-04, ``scripts/detector_crown.py``);
+* crowns count at once (DD-04, presumption of innocence); the owner bans an abuser with
+  ``scripts/detector_crown.py ban <hotkey>`` (``--review`` makes crowns wait for the owner's review);
+* a banned hotkey's submissions are refused (``<state-dir>/banned.json``);
 * its own state dir (queue, billing, kings), port and keys. TAO deposit addresses come from their own key
   (``tao_deposits_detector.key``): the humanizer's instance credits its own deposit addresses, and the same
   address watched by both would credit one payment twice.
@@ -33,7 +35,7 @@ from detector_eval.context import CurrentDetectorPeriod, load_period
 from detector_eval.evaluate import lium_runner
 from detector_eval.kings import KingOutputs, PrivateArchive
 from detector_eval.leaderboard import build_payload, load_or_create_signing_key, sign
-from detector_eval.worker import DetectorEnv, DetectorWorker
+from detector_eval.worker import DetectorEnv, DetectorWorker, load_bans
 from humanizer_eval.billing import Accounts, BillingService, PriceCard
 from humanizer_eval.budget import open_ledger
 from humanizer_eval.config import get_settings
@@ -48,6 +50,7 @@ from humanizer_eval.intake import (
 )
 from humanizer_eval.intake.api import create_app
 from humanizer_eval.intake.hf import HubClient
+from humanizer_eval.intake.service import Forbidden
 from humanizer_eval.paths import var_dir
 from humanizer_eval.period.crypto import load_or_create_key
 from humanizer_eval.runner.lium import LiumClient, Registry
@@ -68,7 +71,7 @@ def main() -> int:
     ap.add_argument("--netuid", type=int, default=32)
     ap.add_argument("--n-boot", type=int, default=1000)
     ap.add_argument("--delta-min", type=float, default=0.005)
-    ap.add_argument("--no-review", action="store_true", help="development only: crowns count without review")
+    ap.add_argument("--review", action="store_true", help="crowns wait for the owner's code review (opt-in)")
     ap.add_argument("--closed", action="store_true", help="read-only")
     ap.add_argument("--mode", choices=("prod", "test"), default="test")
     ap.add_argument("--max-evals-per-day", type=int, default=None)
@@ -127,7 +130,13 @@ def main() -> int:
     secret_key = load_or_create_key(var_dir() / "keys" / "detector_intake_secrets.key")
     limits = IntakeLimits(max_evals_per_day=args.max_evals_per_day, submissions_open=not args.closed,
                           closed_message="detector submissions are not open yet")  # fmt: skip
-    svc = IntakeService(queue, billing, period, store_for, registration, limits=limits,
+    class DetectorIntake(IntakeService):
+        def _registration(self, hotkey: str) -> int:
+            if hotkey in load_bans(state / "banned.json"):
+                raise Forbidden("this hotkey is banned from the detector competition")
+            return super()._registration(hotkey)
+
+    svc = DetectorIntake(queue, billing, period, store_for, registration, limits=limits,
                         commitment=None if snap is None else snap.commitment, hub=hub, secret_key=secret_key,
                         about={"mode": args.mode, "competition": "detector", "netuid": args.netuid,
                                "closed_source": True},
@@ -146,7 +155,7 @@ def main() -> int:
         key=key,
         workdir=state / "work",
         crown_kw={"n_boot": args.n_boot, "alpha": 0.05, "delta_min": args.delta_min},
-        require_review=not args.no_review,
+        require_review=args.review,
         is_registered=is_registered,
         hub=hub,
         secret_key=secret_key,
