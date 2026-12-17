@@ -172,3 +172,20 @@ def test_detector_weights_are_half_of_all():
     assert detector_weights(p) == pytest.approx({"5D": 0.425, "5C": 0.05, "5B": 0.025})
     assert detector_weights({"kings": []}) == {}
     assert detector_weights(None) == {}
+
+
+# --- the random baseline king -------------------------------------------------------------------------
+def test_random_baseline_is_per_word_and_does_not_depend_on_batching():
+    import importlib.util
+
+    p = Path(__file__).resolve().parents[2] / "scripts" / "make_detector_baselines.py"
+    spec = importlib.util.spec_from_file_location("mdb", p)
+    mdb = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mdb)
+    ns: dict = {}
+    exec(mdb.RANDOM_SRC, ns)  # the bundle's detect.py
+    texts = ["one two three", "a b", "one two three"]
+    a = ns["detect"](texts)
+    assert [len(x) for x in a] == [3, 2, 3] and all(0.0 <= v < 1.0 for x in a for v in x)
+    assert a[0] == a[2] == ns["detect"](["one two three"])[0]  # seeded by the text
+    assert a[0][:2] != a[1]

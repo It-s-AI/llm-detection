@@ -3,7 +3,8 @@
     python scripts/detector_cli.py assemble --period d1 --seed 123
     python scripts/detector_cli.py eval --period d1 --bundle b.tar.gz --name const [--local | --yes]
     python scripts/detector_cli.py crown --period d1 --king const --challenger roberta-openai
-    python scripts/detector_cli.py king-baseline --period d1 --run roberta-openai [--state-dir var/detector-intake]
+    python scripts/detector_cli.py eval --period d1 --bundle var/bundles/random.tar.gz --name random --local
+    python scripts/detector_cli.py king-baseline --period d1 [--run random] [--state-dir var/detector-intake]
 
 Periods live in ``<var>/detector_periods/<period>/``: the builder's ``rows.jsonl``, then (``assemble``)
 ``items.enc``/``gold.enc`` (encrypted at rest with ``<var>/keys/detector_period.key``) and
@@ -151,7 +152,7 @@ def main() -> int:
     p.add_argument("--delta-min", type=float, default=0.005)
     p = sp.add_parser("king-baseline")
     p.add_argument("--period", required=True)
-    p.add_argument("--run", required=True, help="a run made by `eval` on this period")
+    p.add_argument("--run", default="random", help="a run made by `eval` on this period (default: the random baseline)")
     p.add_argument("--state-dir", default=None)
     a = ap.parse_args()
     cmds = {"assemble": cmd_assemble, "eval": cmd_eval, "crown": cmd_crown, "king-baseline": cmd_king_baseline}

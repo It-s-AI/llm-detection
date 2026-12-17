@@ -2,6 +2,9 @@
 
     python scripts/make_detector_baselines.py --out var-v5/bundles
 
+* ``random.tar.gz`` — the owner's baseline king (owner 2026-12-17): a uniform random probability per word,
+  seeded by the text (the same answers whatever the batching), so the competition starts from about the
+  floor of the reward; no model, it runs in seconds;
 * ``const.tar.gz`` — calls every word AI with p = 1 (no model: tests the whole pipeline cheaply);
 * ``roberta-openai.tar.gz`` — ``openai-community/roberta-base-openai-detector`` (public), one probability per
   text broadcast to its words; ships ``transformers`` and its dependencies as wheels for the harness's
@@ -20,6 +23,19 @@ from pathlib import Path
 CONST_SRC = """def detect(texts):
     return [1.0 for _ in texts]
 """
+
+RANDOM_SRC = '''"""Baseline king: a uniform random probability per word, seeded by the text."""
+import hashlib
+import random
+
+
+def detect(texts):
+    out = []
+    for t in texts:
+        rng = random.Random(hashlib.sha256(t.encode("utf-8")).digest())
+        out.append([rng.random() for _ in t.split()])
+    return out
+'''
 
 ROBERTA_SRC = '''"""Baseline: OpenAI's RoBERTa GPT-2 output detector, one probability per text."""
 import os
@@ -81,10 +97,12 @@ def make(out: Path, name: str, src: str, *, weights: str | None = None, wheels: 
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default="var-v5/bundles")
-    ap.add_argument("--only", default="const,roberta-openai")
+    ap.add_argument("--only", default="random,const,roberta-openai")
     a = ap.parse_args()
     out = Path(a.out)
     only = set(a.only.split(","))
+    if "random" in only:
+        print(make(out, "random", RANDOM_SRC))
     if "const" in only:
         print(make(out, "const", CONST_SRC))
     if "roberta-openai" in only:
