@@ -31,7 +31,7 @@ from detector_eval.context import CurrentDetectorPeriod
 from detector_eval.kings import KingOutputs, PrivateArchive
 from detector_eval.worker import DetectorEnv, DetectorWorker
 from humanizer_eval.evaluation import SubmissionStore
-from humanizer_eval.intake import SubmissionQueue
+from humanizer_eval.intake import MetagraphSnapshot, SubmissionQueue
 from humanizer_eval.paths import var_dir
 from humanizer_eval.period.crypto import load_or_create_key
 
@@ -44,6 +44,9 @@ def main() -> int:
     ap.add_argument("--state-dir", type=Path, default=None)
     ap.add_argument("--to", type=Path, default=None)
     ap.add_argument("--reason", default="")
+    ap.add_argument("--metagraph", type=Path, default=None,
+                    help="the server's metagraph snapshot: the king of now counts registrations as the server does")  # fmt: skip
+    ap.add_argument("--netuid", type=int, default=32)
     a = ap.parse_args()
     state = a.state_dir or (var_dir() / "detector-intake")
     key = load_or_create_key(var_dir() / "keys" / "detector_period.key")
@@ -77,7 +80,8 @@ def main() -> int:
         king_state_path=state / "king_state.json",
         archive=archive,
         key=key,
-        workdir=state / "work",
+        workdir=state / "review-work",  # never the server's workdir (its king re-run dir is wiped per run)
+        is_registered=None if a.metagraph is None else MetagraphSnapshot(a.metagraph, netuid=a.netuid).is_registered,
     )
     w = DetectorWorker(SubmissionQueue(state / "queue.sqlite"), SimpleNamespace(enqueue_ready=lambda: None), None, env)
     if a.cmd == "resume":

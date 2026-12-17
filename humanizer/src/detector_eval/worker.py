@@ -39,7 +39,6 @@ import copy
 import json
 import logging
 import shutil
-import tempfile
 import threading
 import time
 from collections.abc import Callable
@@ -92,6 +91,28 @@ def scrub_workdir(workdir: Path) -> None:
         shutil.rmtree(Path(workdir) / sub, ignore_errors=True)
 
 
+def clean_workdir(workdir: Path) -> None:
+    """At the worker's start: what a killed process (deploy restart, SIGKILL, OOM) left in the workdir goes,
+    since nothing else would ever remove it: a king re-run's decrypted bundle and the period's texts
+    (``king-*``, older ``tmp*`` dirs) and every run's ``in/`` and ``result/``."""
+    workdir = Path(workdir)
+    if not workdir.is_dir():
+        return
+    for d in workdir.iterdir():
+        if not d.is_dir():
+            continue
+        if d.name.startswith(("king-", "tmp")):
+            shutil.rmtree(d, ignore_errors=True)
+        else:
+            scrub_workdir(d)
+
+
+class _KingRunFailed(RuntimeError):
+    def __init__(self, reason: str, executors: list[str]):
+        super().__init__(reason)
+        self.executors = executors
+
+
 def load_bans(path: Path) -> dict[str, Any]:
     try:
         return json.loads(Path(path).read_text())
@@ -111,16 +132,23 @@ class DetectorWorker(QueueWorker):
             return KingState.from_json(sp.read_text())
         return KingState.initial(BASELINE_ID, OWNER_HOTKEY, datetime(2026, 12, 17, tzinfo=UTC))
 
-    def _king(self, ctx: DetectorPeriod) -> KingRunOutputs:  # type: ignore[override]
-        """The current king's answers on this period: stored, or (a miner king) its archived bundle run again
-        at the owner's cost, one attempt at a time with a backoff."""
-        want = self._current_king_id()
+    def _stored_king(self, ctx: DetectorPeriod, want: str) -> KingRunOutputs | None:
+        """King ``want``'s stored answers on this period (no pod), or None."""
         ko = self.env.king_outputs.load(ctx.period_id)
         if ko is not None and ko.submission_id == want and ko.h_id == ctx.h_id:
             return ko
         ko = self.env.king_outputs.load_for(ctx.period_id, want)  # a dethroned king's predecessor
         if ko is not None and ko.h_id == ctx.h_id:
             self.env.king_outputs.save(ko)
+            return ko
+        return None
+
+    def _king(self, ctx: DetectorPeriod) -> KingRunOutputs:  # type: ignore[override]
+        """The current king's answers on this period: stored, or (a miner king) its archived bundle run again
+        at the owner's cost, one attempt at a time with a backoff."""
+        want = self._current_king_id()
+        ko = self._stored_king(ctx, want)
+        if ko is not None:
             return ko
         if want == BASELINE_ID:
             raise KingUnavailable(f"the baseline's answers on {ctx.period_id} are not stored "
@@ -134,31 +162,44 @@ class DetectorWorker(QueueWorker):
             cur = self._state().current_active(self.env.is_registered)
             if cur is None or not self.env.archive.has(want):
                 raise KingUnavailable(f"the bundle of king {want} is not in the private archive")
+            ikey = f"king-{ctx.period_id}"
             try:
                 run = self._rerun_king(ctx, want, cur.hotkey)
             except Exception as e:
                 why = f"{type(e).__name__}: {e}"
-                fails = self._infra_state(f"king-{ctx.period_id}").get("failures", 0) + 1
-                self._save_infra_state(f"king-{ctx.period_id}", {"failures": fails, "last": why[:300]})
+                st = self._infra_state(ikey)
+                fails = st.get("failures", 0) + 1
+                # the retry goes to another executor (the ranking is deterministic: the same host otherwise)
+                excl = sorted({*map(str, st.get("exclude") or []), *map(str, getattr(e, "executors", []))})
+                self._save_infra_state(ikey, {"failures": fails, "exclude": excl, "last": why[:300]})
                 if fails >= 2:
                     self._halt(f"king {want} re-run on {ctx.period_id} failed twice ({why[:200]})")
                 else:
                     self._alert(f"detector king {want} re-run on {ctx.period_id} failed: {e}; one more try",
                                 dedupe=f"dking-{ctx.period_id}")  # fmt: skip
                 raise KingUnavailable(f"king re-run on {ctx.period_id} failed: {e}") from e
-            self._clear_infra_state(f"king-{ctx.period_id}")
+            self._clear_infra_state(ikey)
             ko = KingRunOutputs(ctx.period_id, ctx.h_id, want, cur.hotkey, run.outputs, run.pod_seconds)
             self.env.king_outputs.save(ko)
             return ko
 
     def _rerun_king(self, ctx: DetectorPeriod, sid: str, hotkey: str) -> RunOutput:
         self.env.workdir.mkdir(parents=True, exist_ok=True)
-        with tempfile.TemporaryDirectory(dir=self.env.workdir) as td:
-            tar = self.env.archive.open_to(sid, Path(td) / "bundle.tar")
+        self.env.workdir.chmod(0o700)
+        # a fixed path, wiped before and after: a process killed mid-run (the decrypted bundle and the period's
+        # texts on disk) is cleaned by the next attempt or the next start (clean_workdir)
+        td = self.env.workdir / f"king-{ctx.period_id}"
+        shutil.rmtree(td, ignore_errors=True)
+        td.mkdir(mode=0o700)
+        try:
+            tar = self.env.archive.open_to(sid, td / "bundle.tar")
             sub = Submission(f"{sid}-king-{ctx.period_id}", hotkey, bundle=tar)
-            run = self.env.runner_for(sub).run(sub, ctx.items, ctx.seed, Path(td) / "run")
+            run = self._runner(sub, f"king-{ctx.period_id}").run(sub, ctx.items, ctx.seed, td / "run")
+        finally:
+            shutil.rmtree(td, ignore_errors=True)
         if run.status == "infra_error":
-            raise RuntimeError(run.reason or "pod run failed")
+            tried = [str(t["executor"]) for t in (run.meta or {}).get("attempts", []) if t.get("executor")]
+            raise _KingRunFailed(run.reason or "pod run failed", tried)
         return run  # a king whose code fails now scores what it answers (DD-22), as any detector
 
     def prepare_next(self, ctx: DetectorPeriod) -> KingRunOutputs | None:  # type: ignore[override]
@@ -254,6 +295,10 @@ class DetectorWorker(QueueWorker):
         store.save_record(row.id, {**rec, "paused_infra": why[:300], "paused_infra_at": self._now()})
         self._halt(f"{row.id} failed twice on our side ({why[:200]})")
         return out
+
+    def serve(self, stop: threading.Event, idle_s: float = 15.0) -> None:
+        clean_workdir(self.env.workdir)  # leftovers of a killed process (plaintext bundle, period texts)
+        super().serve(stop, idle_s)
 
     def run_once(self) -> dict[str, Any] | None:
         h = self.halted()
@@ -451,20 +496,38 @@ class DetectorWorker(QueueWorker):
                         f"scripts/detector_crown.py approve|reject {row.id}", dedupe=f"review-{row.id}")  # fmt: skip
             self._close(row, "done", note="crown waits for the owner's review")
             return {"submission_id": row.id, "state": "done", "crowned": None}
-        self._apply_crown(pending, store, outputs)
+        if not self._apply_crown(pending, store, outputs):
+            self._close(row, "done", note="no crown: the hotkey is banned")
+            return {"submission_id": row.id, "state": "done", "crowned": False}
         self._close(row, "done")
         return {"submission_id": row.id, "state": "done", "crowned": True}
 
-    def _apply_crown(self, pending: dict[str, Any], store: SubmissionStore, outputs: dict[str, str]) -> None:
-        st = self._state()
-        if not any(e.submission_id == pending["submission_id"] for e in st.history):
-            st.apply_crown(pending["submission_id"], pending["hotkey"], datetime.fromtimestamp(self._now(), UTC),
-                           float(pending["delta"]), registered_at=pending.get("reg_block"))  # fmt: skip
-            p = Path(self.env.king_state_path)
-            p.parent.mkdir(parents=True, exist_ok=True)
-            tmp = p.with_suffix(".tmp")
-            tmp.write_text(st.to_json())
-            tmp.replace(p)
+    def _state_lock(self) -> Any:
+        """Held across processes (``detector_crown.py ban`` runs in its own) around every read-modify-write of
+        ``king_state.json`` and ``banned.json``: a ban and a crown never overwrite each other."""
+        from humanizer_eval.runner.lium import _RegistryLock
+
+        p = self._state_dir() / "crown.lock"
+        p.parent.mkdir(parents=True, exist_ok=True)
+        return _RegistryLock(p)
+
+    def _apply_crown(self, pending: dict[str, Any], store: SubmissionStore, outputs: dict[str, str]) -> bool:
+        with self._state_lock():
+            # banned since the last check (another process; a king re-run in between can take an hour)
+            if pending["hotkey"] in self._bans():
+                self._no_crown(pending["submission_id"], pending["hotkey"], store,
+                               "the hotkey is banned from the detector competition")  # fmt: skip
+                return False
+            st = self._state()
+            if not any(e.submission_id == pending["submission_id"] for e in st.history):
+                st.apply_crown(pending["submission_id"], pending["hotkey"],
+                               datetime.fromtimestamp(self._now(), UTC), float(pending["delta"]),
+                               registered_at=pending.get("reg_block"))  # fmt: skip
+                p = Path(self.env.king_state_path)
+                p.parent.mkdir(parents=True, exist_ok=True)
+                tmp = p.with_suffix(".tmp")
+                tmp.write_text(st.to_json())
+                tmp.replace(p)
         self.env.king_outputs.save(KingRunOutputs(pending["period_id"], pending["h_id"], pending["submission_id"],
                                                   pending["hotkey"], outputs))  # fmt: skip
         rec = store.load_record(pending["submission_id"]) or {}
@@ -475,6 +538,7 @@ class DetectorWorker(QueueWorker):
                         **{k: v for k, v in cur.items() if k not in skip}, crowned=True)  # fmt: skip
         self._alert(f"new detector king: {pending['submission_id']} ({pending['hotkey']}), "
                     f"dS {float(pending['delta']):+.4f}", dedupe=f"dcrown-{pending['submission_id']}")  # fmt: skip
+        return True
 
     def _no_crown(self, sid: str, hotkey: str, store: SubmissionStore, why: str) -> None:
         rec = store.load_record(sid) or {}
@@ -502,12 +566,20 @@ class DetectorWorker(QueueWorker):
                 ctx = self.env.period()
                 if ctx.period_id != pending["period_id"]:
                     raise RuntimeError("the period changed and the king changed since: decide by hand")
-                v = self._verdict(ctx, self._king(ctx), run.outputs)
+                # stored answers only: the review tool runs no pod, and a failed re-run here would count
+                # against the server's king re-run budget (and halt its queue)
+                king = self._stored_king(ctx, self._current_king_id())
+                if king is None:
+                    raise RuntimeError("the current king's answers on this period are not stored yet: the "
+                                       "server makes them with the next evaluation; approve again after it")  # fmt: skip
+                v = self._verdict(ctx, king, run.outputs)
                 if not v.crowned:
                     p.rename(p.with_suffix(".superseded"))
                     return {"submission_id": sid, "crowned": False, "why": "no longer beats the current king"}
                 pending["delta"] = v.delta
-            self._apply_crown(pending, store, run.outputs)
+            if not self._apply_crown(pending, store, run.outputs):
+                p.rename(p.with_suffix(".banned"))
+                return {"submission_id": sid, "crowned": False, "why": "the hotkey is banned"}
         p.rename(p.with_suffix(".approved"))
         return {"submission_id": sid, "crowned": True}
 
@@ -540,7 +612,7 @@ class DetectorWorker(QueueWorker):
 
         if not hotkey or hotkey == OWNER_HOTKEY:
             raise ValueError("give a miner hotkey")
-        with self._crown_lock:
+        with self._crown_lock, self._state_lock():
             bans = self._bans()
             bans[hotkey] = {"reason": reason, "at": self._now()}
             p = self._bans_path()
@@ -562,8 +634,9 @@ class DetectorWorker(QueueWorker):
         """Lift a ban for new submissions (struck crowns are not restored)."""
         from humanizer_eval.period.crypto import write_private
 
-        bans = self._bans()
-        was = bans.pop(hotkey, None)
-        write_private(self._bans_path(), json.dumps(bans, indent=1))
+        with self._state_lock():
+            bans = self._bans()
+            was = bans.pop(hotkey, None)
+            write_private(self._bans_path(), json.dumps(bans, indent=1))
         return {"hotkey": hotkey, "was_banned": was is not None}
 

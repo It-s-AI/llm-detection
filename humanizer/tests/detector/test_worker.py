@@ -472,3 +472,103 @@ def test_no_plaintext_texts_or_answers_stay_in_the_workdir(tmp_path):
     wd = tmp_path / "work" / "s1"
     assert not (wd / "in").exists() and not (wd / "result").exists() and (wd / "build.log").exists()
     assert (tmp_path / "work").stat().st_mode & 0o077 == 0
+
+
+def _king_on_new_period(tmp_path, w, ctx, runner):
+    """s1 crowned on p1; a new period p2 whose king answers must come from a re-run of s1's bundle."""
+    w.env.archive.kept.add("s1")
+
+    def open_to(sid, dest):
+        dest.write_bytes(b"plaintext bundle")
+        return dest
+
+    w.env.archive.open_to = open_to
+    w.env.runner_for = lambda sub: runner
+    ctx2 = DetectorPeriod("p2", ctx.items, ctx.gold, seed=8)
+    w.env.period = lambda: ctx2
+    return ctx2
+
+
+def test_king_rerun_retry_goes_to_another_executor(tmp_path):
+    """The king re-run's retry used runner_for directly: the deterministic ranking rented the same failing
+    executor again ~5 s later, paid a second pod there and halted the queue."""
+    w, ctx = _setup(tmp_path, FakeRunner(_answers(_period(), smart=True)))
+    _submit(w)
+    w.run_once()  # s1 is king on p1
+    r = InfraRunner(_answers(ctx, smart=True), bad=("ex1",))
+    ctx2 = _king_on_new_period(tmp_path, w, ctx, r)
+    from humanizer_eval.intake.worker import KingUnavailable
+
+    with pytest.raises(KingUnavailable):
+        w._king(ctx2)
+    assert w.halted() is None
+    assert w._king(ctx2).submission_id == "s1"
+    assert r.seen == [["ex1", "ex2"], ["ex2"]] and w.halted() is None
+
+
+def test_king_rerun_leaves_no_plaintext_and_start_cleans_a_killed_run(tmp_path):
+    """The decrypted king bundle and the period's texts sat in a random TemporaryDirectory that a killed
+    process (deploy restart, OOM) never removed; nothing swept the workdir at start."""
+    from detector_eval.worker import clean_workdir
+
+    w, ctx = _setup(tmp_path, FakeRunner(_answers(_period(), smart=True)))
+    _submit(w)
+    w.run_once()
+    seen = {}
+
+    class Looks(FakeRunner):
+        def run(self, sub, items, seed, workdir):
+            seen["bundle"] = sub.bundle.exists()
+            (workdir / "in").mkdir(parents=True)
+            (workdir / "in" / "items.jsonl").write_text("secret")
+            return super().run(sub, items, seed, workdir)
+
+    ctx2 = _king_on_new_period(tmp_path, w, ctx, Looks(_answers(ctx, smart=True)))
+    assert w._king(ctx2).submission_id == "s1" and seen["bundle"]
+    wd = tmp_path / "work"
+    assert not (wd / "king-p2").exists()
+    # what a killed process leaves: a king dir, an old tmp dir, a challenger's in/ and result/
+    for d in ("king-p3/run/in", "tmpab12/run/in", "s9/in", "s9/result"):
+        (wd / d).mkdir(parents=True)
+        (wd / d / "items.jsonl").write_text("secret")
+    (wd / "king-p3" / "bundle.tar").write_bytes(b"plaintext bundle")
+    (wd / "s9" / "build.log").write_text("ours")
+    clean_workdir(wd)
+    assert sorted(p.name for p in wd.iterdir()) == ["s9"]
+    assert [p.name for p in (wd / "s9").iterdir()] == ["build.log"]
+
+
+def test_a_ban_landing_before_the_crown_is_written_wins(tmp_path):
+    """The ban check in _finish_crown_step came before a possibly hour-long king re-run; _apply_crown did not
+    check again, so a ban written meanwhile (detector_crown.py, another process) was ignored."""
+    w, _ = _setup(tmp_path, FakeRunner(_answers(_period(), smart=True)))
+    _submit(w)
+    real = w._apply_crown
+
+    def ban_first(pending, store, outputs):  # detector_crown.py ban in its own process, meanwhile
+        (tmp_path / "banned.json").write_text(json.dumps({pending["hotkey"]: {"reason": "abuse"}}))
+        return real(pending, store, outputs)
+
+    w._apply_crown = ban_first
+    out = w.run_once()
+    assert out["crowned"] is False and w._current_king_id() == BASELINE_ID
+    assert w.env.store_for("p1").status("s1")["crowned"] is False
+
+
+def test_approve_never_reruns_the_king_or_counts_a_failure(tmp_path):
+    """approve() in the review tool went through _king: with the king's answers missing, the tool's
+    raising runner counted as a king re-run failure, and two of them halted the server's queue."""
+    w, _ = _setup(tmp_path, BySub({"s1": _perfect(_period()), "s2": _half(_period())}), review=True)
+    _submit(w, "s1", hk="5Fa")
+    w.run_once()
+    _submit(w, "s2", hk="5Fb", sha="cd" * 32)
+    w.run_once()
+    assert w.approve("s1")["crowned"] is True
+    w.env.king_outputs.path("p1").unlink()  # s1's answers on the period are not stored
+    w.env.king_outputs.path_for("p1", "s1").unlink(missing_ok=True)
+    w.env.archive.kept.add("s1")
+    w.env.runner_for = lambda sub: (_ for _ in ()).throw(RuntimeError("no pod runs from the review tool"))
+    for _ in range(2):
+        with pytest.raises(RuntimeError, match="not stored"):
+            w.approve("s2")
+    assert w.halted() is None and not (tmp_path / "infra").exists()
