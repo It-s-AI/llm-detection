@@ -1,0 +1,114 @@
+"""The v5 validator loop and startup never hang or die on telemetry and lookups that weights do not need.
+
+detection/base/*.py import bittensor, torch and wandb; these tests lift single methods out by their source (ast)
+and run them against stubs, so they need none of those."""
+
+import ast
+import os
+import types
+
+_BASE = os.path.join(os.path.dirname(__file__), "..", "detection", "base")
+
+
+def _method(fname, cls, name, **globs):
+    tree = ast.parse(open(os.path.join(_BASE, fname)).read())
+    for node in tree.body:
+        if isinstance(node, ast.ClassDef) and node.name == cls:
+            for f in node.body:
+                if isinstance(f, ast.FunctionDef) and f.name == name:
+                    mod = ast.Module(body=[f], type_ignores=[])
+                    ns = dict(globs)
+                    exec(compile(mod, fname, "exec"), ns)
+                    return ns[name]
+    raise LookupError(name)
+
+
+class _Log:
+    def __init__(self):
+        self.msgs = []
+
+    def __getattr__(self, level):
+        return lambda *a, **k: self.msgs.append((level, a))
+
+
+def _bt():
+    return types.SimpleNamespace(logging=_Log())
+
+
+def test_parse_versions_has_a_timeout_and_survives_a_network_error():
+    seen = {}
+
+    def get(url, **kw):
+        seen.update(kw)
+        raise TimeoutError("stalled")
+
+    requests = types.SimpleNamespace(get=get)
+    f = _method("neuron.py", "BaseNeuron", "parse_versions", requests=requests, bt=_bt(), version_url="u",
+                re=__import__("re"))
+    self = types.SimpleNamespace()
+    f(self)  # no raise
+    assert seen.get("timeout"), "requests.get without a timeout can block the loop thread for good"
+    assert self.version == "10.0.0"
+
+
+def test_init_survives_wandb_and_stake_rpc_failures():
+    src = open(os.path.join(_BASE, "validator.py")).read()
+    tree = ast.parse(src)
+    init = next(f for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "BaseValidatorNeuron"
+                for f in n.body if isinstance(f, ast.FunctionDef) and f.name == "__init__")
+    # every call of new_wandb_run / update_has_enough_stake in __init__ sits inside a try
+    guarded = set()
+    for node in ast.walk(init):
+        if isinstance(node, ast.Try):
+            for sub in ast.walk(node):
+                if isinstance(sub, ast.Attribute) and sub.attr in ("new_wandb_run", "update_has_enough_stake"):
+                    guarded.add(id(sub))
+    calls = [n for n in ast.walk(init) if isinstance(n, ast.Attribute)
+             and n.attr in ("new_wandb_run", "update_has_enough_stake")]
+    assert calls and all(id(c) in guarded for c in calls)
+
+
+def test_update_has_enough_stake_keeps_the_last_values_on_an_rpc_error():
+    import numpy as np
+
+    class T(list):
+        pass
+
+    def zeros(n, dtype=None):
+        return T([0.0] * n)
+
+    def ones(n, dtype=None):
+        return T([1.0] * n)
+
+    torch = types.SimpleNamespace(zeros=zeros, ones=ones, float32=None)
+    f = _method("validator.py", "BaseValidatorNeuron", "update_has_enough_stake", torch=torch, np=np, bt=_bt())
+
+    def boom(ck):
+        raise ConnectionError("rpc")
+
+    self = types.SimpleNamespace(hotkeys=["a", "b"], has_enough_stake=T([1.0, 0.0]),
+                                 metagraph=types.SimpleNamespace(coldkeys=["c1", "c2"]),
+                                 subtensor=types.SimpleNamespace(get_stake_info_for_coldkey=boom),
+                                 config=types.SimpleNamespace(netuid=32, neuron=types.SimpleNamespace(min_alpha_amount=1)))  # noqa: E501
+    f(self)  # no raise
+    assert self.has_enough_stake == [1.0, 0.0]
+    self.hotkeys = ["a", "b", "c"]  # grew: sized to the metagraph
+    f(self)
+    assert len(self.has_enough_stake) == 3
+
+
+def test_log_weights_starts_a_run_when_wandb_was_down_at_startup():
+    started = []
+
+    def new_run():
+        started.append(1)
+        self.wandb_run = types.SimpleNamespace(log=lambda *a, **k: started.append("log"), finish=lambda: None)
+
+    f = _method("validator.py", "BaseValidatorNeuron", "log_weights", json=__import__("json"),
+                MAX_RUN_STEPS_PER_WANDB_RUN=1000)
+    block = types.SimpleNamespace(item=lambda: 5)
+    self = types.SimpleNamespace(wandb_run=None, step=3, metagraph=types.SimpleNamespace(block=block),
+                                 new_wandb_run=new_run, competition_status={},
+                                 keypair=types.SimpleNamespace(sign=lambda b: b"\x01"))
+    f(self)
+    assert started == [1, "log"]

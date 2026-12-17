@@ -69,7 +69,10 @@ class BaseValidatorNeuron(BaseNeuron):
         self.scores = torch.zeros(len(self.hotkeys), dtype=torch.float32)
         self.counter = torch.zeros(len(self.hotkeys), dtype=torch.float32)
         self.has_enough_stake = torch.ones(len(self.hotkeys), dtype=torch.float32)
-        self.update_has_enough_stake()
+        try:  # not used for v5 weights: an RPC error must not stop the validator from starting
+            self.update_has_enough_stake()
+        except Exception as e:
+            bt.logging.warning(f"stake lookup failed at startup: {e}")
 
         self.default_score_value = 0
         if os.path.exists(self.config.neuron.full_path + "/state.pt"):
@@ -84,7 +87,11 @@ class BaseValidatorNeuron(BaseNeuron):
         else:
             bt.logging.warning("axon off, not serving ip to chain.")
 
-        self.new_wandb_run()
+        try:  # telemetry only: W&B down at boot must not stop the weights (log_weights starts a run later)
+            self.new_wandb_run()
+        except Exception as e:
+            self.wandb_run = None
+            bt.logging.warning(f"wandb init failed, continuing without it: {e}")
         # Create asyncio event loop to manage async tasks.
         self.loop = asyncio.get_event_loop()
 
@@ -415,18 +422,26 @@ class BaseValidatorNeuron(BaseNeuron):
         return torch.tensor(out, dtype=torch.float32)
 
     def update_has_enough_stake(self):
-        self.has_enough_stake = torch.zeros(len(self.hotkeys), dtype=torch.float32)
+        """One stake RPC per coldkey. Not used for v5 weights: an RPC error keeps the last values (sized to the
+        metagraph) instead of aborting the resync and that round's set_weights."""
+        try:
+            coldkey_stake = {}
+            for coldkey in np.unique(self.metagraph.coldkeys):
+                coldkey_stake[coldkey] = 0
+                info = self.subtensor.get_stake_info_for_coldkey(coldkey)
+                for hotkey_stake in info:
+                    coldkey_stake[coldkey] += hotkey_stake.stake.tao if hotkey_stake.netuid == self.config.netuid else 0
+        except Exception as e:
+            bt.logging.warning(f"stake lookup failed, keeping the last values: {e}")
+            if len(self.has_enough_stake) != len(self.hotkeys):
+                self.has_enough_stake = torch.ones(len(self.hotkeys), dtype=torch.float32)
+            return
 
-        coldkey_stake = {}
-        for coldkey in np.unique(self.metagraph.coldkeys):
-            coldkey_stake[coldkey] = 0
-            info = self.subtensor.get_stake_info_for_coldkey(coldkey)
-            for hotkey_stake in info:
-                coldkey_stake[coldkey] += hotkey_stake.stake.tao if hotkey_stake.netuid == self.config.netuid else 0
-
+        has = torch.zeros(len(self.hotkeys), dtype=torch.float32)
         for i, coldkey in enumerate(self.metagraph.coldkeys):
-            self.has_enough_stake[i] = coldkey_stake[coldkey] - self.config.neuron.min_alpha_amount >= 0
+            has[i] = coldkey_stake[coldkey] - self.config.neuron.min_alpha_amount >= 0
             coldkey_stake[coldkey] -= self.config.neuron.min_alpha_amount
+        self.has_enough_stake = has
 
     def resync_metagraph(self):
         """Resyncs the metagraph and updates the hotkeys and moving averages based on the new metagraph."""
@@ -518,8 +533,11 @@ class BaseValidatorNeuron(BaseNeuron):
 
     def log_weights(self):
         """Log what this validator applied to wandb after each set_weights (v5: no per-step miner metrics)."""
-        if self.step % MAX_RUN_STEPS_PER_WANDB_RUN == 0 and self.wandb_run is not None:
+        if self.wandb_run is None:  # W&B was down at startup (or the last rollover failed): try again now
+            self.new_wandb_run()
+        elif self.step % MAX_RUN_STEPS_PER_WANDB_RUN == 0:
             self.wandb_run.finish()
+            self.wandb_run = None
             self.new_wandb_run()
         cs = getattr(self, "competition_status", None) or {}
         log = {"block": int(self.metagraph.block.item())}
