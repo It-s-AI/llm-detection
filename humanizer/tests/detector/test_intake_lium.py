@@ -149,3 +149,26 @@ def test_owner_build_pods_survive_both_intakes_sweeps(tmp_path, monkeypatch):
     assert hum.sweep_orphans() == [] and det.sweep_orphans() == []
     assert ("DELETE", f"/pods/{bp.pod_id}") not in fake.calls
     assert not evaluate.OWNER_POD_PREFIX.startswith((hum.prefix, srv.POD_PREFIX))
+
+
+def test_payments_loop_runs_without_the_worker(tmp_path):
+    """Payments housekeeping ran only from the worker's run_once: never while HALTED or during a pod run."""
+    import threading
+
+    srv = _server()
+    stop = threading.Event()
+    calls = []
+
+    class Svc:
+        def enqueue_ready(self):
+            calls.append(1)
+            if len(calls) == 1:
+                raise RuntimeError("rpc down")  # one failed pass does not end the loop
+            if len(calls) >= 3:
+                stop.set()
+            return []
+
+    t = threading.Thread(target=srv.payments_loop, args=(Svc(), stop), kwargs={"every_s": 0.01}, daemon=True)
+    t.start()
+    t.join(5)
+    assert not t.is_alive() and len(calls) == 3

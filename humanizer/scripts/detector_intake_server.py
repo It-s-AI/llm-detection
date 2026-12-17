@@ -102,6 +102,18 @@ def load_trusted_executors(path: Path) -> set[str]:
     return set(data)
 
 
+def payments_loop(svc: Any, stop: threading.Event, every_s: float = 30.0) -> None:
+    """Deposits converted and credited, refunds moved on, paid submissions queued: on their own thread, also
+    while the queue is HALTED or the one worker thread is inside an hours-long pod run (``run_once`` only
+    does it between evaluations, and not at all while halted)."""
+    while not stop.is_set():
+        try:
+            svc.enqueue_ready()
+        except Exception:
+            logging.getLogger("payments").exception("payments pass failed")
+        stop.wait(every_s)
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--host", default="127.0.0.1")
@@ -119,6 +131,10 @@ def main() -> int:
     ap.add_argument("--mode", choices=("prod", "test"), default="test")
     ap.add_argument("--max-evals-per-day", type=int, default=None)
     ap.add_argument("--no-worker", action="store_true")
+    ap.add_argument("--tao-buffer", type=float, default=0.05,
+                    help="extra TAO asked over what is missing (as intake_server.py)")  # fmt: skip
+    ap.add_argument("--tao-max-slippage", type=float, default=0.02,
+                    help="a swap paying more than this under the small-trade price waits (as intake_server.py)")  # fmt: skip
     args = ap.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
     if (args.metagraph is None) == (not args.dev_any_hotkey):
@@ -145,6 +161,9 @@ def main() -> int:
     # instance's miners' payments
     led = open_ledger(s, billing_db=state / "billing.sqlite", path=state / "spend.sqlite")
     accounts = Accounts(state / "billing.sqlite")
+    from humanizer_eval.ops.alerts import from_settings as alerter_from_settings
+
+    alerter = alerter_from_settings(state_path=state / "alerts_state.json")
     tao_rail = None
     if args.mode == "prod":
         from intake_server import load_or_create_secret  # scripts/ is on sys.path when run as a script
@@ -156,7 +175,8 @@ def main() -> int:
         route = ForeverMoneyBaseRoute(load_or_create_secret(var_dir() / "keys" / "tao_treasury.key"), rc)
         tao_rail = TaoRail(state / "tao.sqlite", route,
                            load_or_create_secret(var_dir() / "keys" / "tao_deposits_detector.key"), accounts,
-                           TaoConfig())  # fmt: skip
+                           TaoConfig(buffer=args.tao_buffer, max_slippage=args.tao_max_slippage),
+                           alert=lambda m: alerter.send(f"detector: {m}", dedupe="dtao-" + m[:40]))  # fmt: skip
     billing = BillingService(PriceCard.load(args.card), accounts, tao_rail)
     queue = SubmissionQueue(state / "queue.sqlite")
     if args.dev_any_hotkey:
@@ -205,13 +225,11 @@ def main() -> int:
         hub=hub,
         secret_key=secret_key,
     )
-    from humanizer_eval.ops.alerts import from_settings as alerter_from_settings
-
-    alerter = alerter_from_settings(state_path=state / "alerts_state.json")
     worker = DetectorWorker(queue, svc, billing, env, alerter=alerter)
     stop = threading.Event()
     if not args.no_worker:
         threading.Thread(target=worker.serve, args=(stop,), kwargs={"idle_s": 5}, daemon=True).start()
+        threading.Thread(target=payments_loop, args=(svc, stop), daemon=True).start()
 
     lb_key = load_or_create_signing_key(var_dir() / "keys" / "detector_leaderboard_ed25519.key")
     lb_cache: dict[str, Any] = {}
