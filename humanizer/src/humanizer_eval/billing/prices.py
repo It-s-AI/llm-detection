@@ -50,7 +50,7 @@ class PriceCard:
 
     @property
     def detectors(self) -> dict[str, dict[str, Any]]:
-        return self.raw["detectors"]
+        return self.raw.get("detectors", {})  # a detector-competition card has none (pod line only)
 
     def detector_cost_usd(self, detector: str, words: int) -> float:
         d = self.detectors[detector]
@@ -143,10 +143,11 @@ def quote(card: PriceCard, input_words: Sequence[int], detectors: Sequence[str] 
     caps = [math.floor(LENGTH_CAP * w) for w in input_words]
     st = Statement("quote", card.version, card.sha256, meta={"n_outputs": len(caps)})
     st.items += _detector_items(card, {d: caps for d in dets})
-    jq = card.raw["judge_quote_per_output_usd"]
-    st.items.append(
-        LineItem("judges", len(caps), "outputs", f"up to ${jq} / output", cents_up(jq * len(caps)))
-    )
+    jq = card.raw.get("judge_quote_per_output_usd")
+    if jq is not None:  # the humanizer's card; the detector competition's has no judges (pod line only)
+        st.items.append(
+            LineItem("judges", len(caps), "outputs", f"up to ${jq} / output", cents_up(jq * len(caps)))
+        )
     lium = card.raw["lium"]
     st.items.append(
         LineItem(
