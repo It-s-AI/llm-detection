@@ -240,6 +240,10 @@ class BaseValidatorNeuron(BaseNeuron):
         # v5: the weights are the two competitions' kings (humanizer 50%, detector 50%), from the owner's
         # signed leaderboards; no score of the validator's own any more
         raw_weights = self.competition_weights()
+        if raw_weights is None or not float(raw_weights.sum()) > 0:
+            # never an all-zero vector: bittensor's process_weights turns it into equal weights for every UID
+            bt.logging.error("no weights set this round (nothing valid to set); the previous ones stay on chain")
+            return
 
         bt.logging.info("raw_weights", raw_weights)
         bt.logging.info("raw_weight_uids", self.metagraph.uids)
@@ -342,9 +346,8 @@ class BaseValidatorNeuron(BaseNeuron):
         return vec
 
     def subnet_owner_hotkey(self) -> "str | None":
-        """The subnet owner's hotkey (chain storage ``SubtensorModule.SubnetOwnerHotkey``), cached."""
-        if getattr(self, "_owner_hotkey", None):
-            return self._owner_hotkey
+        """The subnet owner's hotkey (chain storage ``SubtensorModule.SubnetOwnerHotkey``), asked each time
+        (the owner may rotate it); the last one found is the fallback when the lookup fails."""
         hk = None
         try:
             get = getattr(self.subtensor, "get_subnet_owner_hotkey", None)
@@ -355,10 +358,11 @@ class BaseValidatorNeuron(BaseNeuron):
                 hk = getattr(q, "value", q)
         except Exception as e:
             bt.logging.error(f"subnet owner hotkey lookup failed: {e}")
-        self._owner_hotkey = str(hk) if hk else None
-        return self._owner_hotkey
+        if hk:
+            self._owner_hotkey = str(hk)
+        return getattr(self, "_owner_hotkey", None)
 
-    def competition_weights(self) -> torch.FloatTensor:
+    def competition_weights(self) -> "torch.FloatTensor | None":
         """Both competitions in one weight vector, with the split fixed in code: the humanizer competition
         ``HUMANIZER_SHARE`` (50%), the detector competition ``DETECTOR_SHARE`` (50%), 85/10/5 to the kings
         each one's signed leaderboard names (the last valid one's through an outage). A competition with
@@ -391,8 +395,12 @@ class BaseValidatorNeuron(BaseNeuron):
         if hum is None or det is None:
             burn = burn_uid(list(self.metagraph.hotkeys), self.subnet_owner_hotkey())
             if burn is None:
-                bt.logging.error("burn: the subnet owner's hotkey is not in the metagraph; the share is left out")
+                bt.logging.error("burn: the subnet owner's hotkey is not in the metagraph; no weights this round")
         out = combine(hum, det, n, burn)
+        if out is None:
+            self.competition_status["weights"] = {}
+            self.competition_status["burn_uid"] = None
+            return None
         self.competition_status["weights"] = {str(uid): round(w, 6) for uid, w in enumerate(out) if w > 0}
         self.competition_status["shares"] = {"humanizer": HUMANIZER_SHARE, "detector": DETECTOR_SHARE}
         self.competition_status["burn_uid"] = burn

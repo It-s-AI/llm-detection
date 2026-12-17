@@ -233,7 +233,12 @@ def test_burn_uid_is_the_subnet_owner_hotkey():
     assert hm.burn_uid(HOTKEYS, "5Fb") == 2
     assert hm.burn_uid(HOTKEYS, "5Fgone") is None and hm.burn_uid(HOTKEYS, None) is None
     # owner not found: the missing half is left out (never handed to the other competition)
-    assert hm.combine(vec(u1=1.0), None, 4, burn_uid=None) == pytest.approx(vec(u1=0.5))
+    # a share to burn and no burn UID: no weights this round (left out, the other half would be rescaled to
+    # 100% by the chain; all zero, bittensor spreads it over every UID)
+    assert hm.combine(vec(u1=1.0), None, 4, burn_uid=None) is None
+    assert hm.combine(None, None, 4, burn_uid=None) is None
+    assert hm.combine(None, None, 4, burn_uid=7) is None  # out of range
+    assert hm.combine(vec(u1=1.0), vec(u2=1.0), 4, burn_uid=None) == pytest.approx(vec(u1=0.5, u2=0.5))
 
 
 def test_combine_aligns_to_the_metagraph():

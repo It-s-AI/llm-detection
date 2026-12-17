@@ -276,18 +276,21 @@ def combine(
     n: int,
     burn_uid: Optional[int],
     shares: Tuple[float, float] = (HUMANIZER_SHARE, DETECTOR_SHARE),
-) -> List[float]:
+) -> Optional[List[float]]:
     """One weight vector of ``n`` UIDs for both competitions: ``shares[0] * humanizer + shares[1] * detector``.
 
     A competition with nothing to pay (None, or all zero) has its share burned: it goes to ``burn_uid`` (the
-    subnet owner's UID). ``burn_uid`` None (the owner's UID could not be found) leaves that share out; with
-    nothing at all to set, the vector is all zero."""
+    subnet owner's UID). When a share must be burned but ``burn_uid`` is None (the owner's UID could not be
+    found), None: no weights this round. Leaving the share out would have the chain's normalization hand it
+    to the other competition's kings, and an all-zero vector becomes equal weights for every UID."""
     out = [0.0] * n
     for vec, share in ((_clean(humanizer, n), shares[0]), (_clean(detector, n), shares[1])):
         if vec is not None:
             out = [o + share * v for o, v in zip(out, vec)]
         elif burn_uid is not None and 0 <= burn_uid < n:
             out[burn_uid] += share
+        else:
+            return None
     return out
 
 
