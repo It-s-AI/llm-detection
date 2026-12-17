@@ -114,3 +114,16 @@ def test_registry_lock_is_reentrant_and_held_across_clients(tmp_path):
     fd = os.open(tmp_path / "r.json.lock", os.O_RDWR)
     fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)  # released after the outer exit
     os.close(fd)
+
+
+def test_trusted_executors_restrict_the_ranking(tmp_path):
+    srv = _server()
+    led = SpendLedger(tmp_path / "s.sqlite", {"lium": 100.0})
+    ex = [dict(id=f"e{k}", machine_name="NVIDIA H100 80GB HBM3", price_per_gpu=2.0 + k, gpu_count=1, tier="secure",
+               reliability_score=99, available_gpu_count=1) for k in range(3)]  # fmt: skip
+    _, open_runner = srv.make_lium(SETTINGS, led, tmp_path / "a")
+    (tmp_path / "b").mkdir()
+    (tmp_path / "b" / "trusted_executors.json").write_text(json.dumps(["e2"]))
+    _, runner = srv.make_lium(SETTINGS, led, tmp_path / "b")
+    assert [e["id"] for e in runner.rank(ex)] == ["e2"]
+    assert [e["id"] for e in open_runner.rank(ex)] == ["e0", "e1", "e2"]  # unrestricted: cheapest first

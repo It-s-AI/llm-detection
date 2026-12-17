@@ -23,6 +23,7 @@ registry (``<state>/lium_registry.json``) and pod prefix (``humdet-``), see ``ma
 from __future__ import annotations
 
 import argparse
+import json
 import logging
 import sys
 import threading
@@ -72,9 +73,33 @@ def make_lium(s: Any, led: Any, state: Path, *, transport: Any = None) -> tuple[
                         auto_topup=s.lium_auto_topup, floor_hours=s.lium_balance_floor_hours,
                         max_price_per_hour=GPU_MAX_PRICE, max_hours=POD_MAX_HOURS, max_concurrent=MAX_CONCURRENT,
                         transport=transport, prefix=POD_PREFIX)  # fmt: skip
+    kw: dict[str, Any] = {}
+    trusted = load_trusted_executors(state / "trusted_executors.json")
+    if trusted:  # every run (and every king re-run) only on these hosts: the pod sees the period's texts
+        from humanizer_eval.evaluation.runners import EVAL_MACHINES, rank_executors
+
+        def rank(ex: list[dict[str, Any]]) -> list[dict[str, Any]]:
+            return [e for e in rank_executors(ex, GPU_MAX_PRICE, exact=EVAL_MACHINES) if str(e.get("id")) in trusted]
+
+        kw["rank"] = rank
+    else:
+        logging.getLogger("lium").warning(
+            "no %s: detector runs go to the cheapest marketplace executor, whose operator can read the "
+            "period's texts and the bundles (king re-runs included)", state / "trusted_executors.json")
     runner = lium_runner(client, Path.home() / ".ssh" / "humeval_lium_ed25519", max_price=GPU_MAX_PRICE,
-                         max_hours=POD_MAX_HOURS, time_limit_s=TIME_LIMIT_S)  # fmt: skip
+                         max_hours=POD_MAX_HOURS, time_limit_s=TIME_LIMIT_S, **kw)  # fmt: skip
     return client, runner
+
+
+def load_trusted_executors(path: Path) -> set[str]:
+    """``<state>/trusted_executors.json``: a JSON list of Lium executor ids the owner vetted (optional)."""
+    try:
+        data = json.loads(path.read_text())
+    except FileNotFoundError:
+        return set()
+    if not isinstance(data, list) or not all(isinstance(x, str) for x in data):
+        raise SystemExit(f"{path}: give a JSON list of executor ids")
+    return set(data)
 
 
 def main() -> int:
