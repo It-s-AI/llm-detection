@@ -76,3 +76,24 @@ def load(out: Path, key: bytes) -> tuple[list[dict[str, Any]], dict[str, dict[st
         if x
     ]
     return items, {g["id"]: g for g in gold}
+
+
+def builder_rows(d: Path, key: bytes) -> str:
+    """The builder's rows of period dir ``d``, whole: the encrypted copy ``assemble`` left (``rows.jsonl.enc``)
+    plus any rows a resumed build added in plaintext (``rows.jsonl``), the encrypted rows not repeated. Lines that
+    are not JSON (a row cut off by a killed generator) are dropped. A resumed build and ``assemble`` both read
+    this, so a build resumed after an ``assemble`` neither pays for the rows again nor loses them."""
+    plain, enc = d / "rows.jsonl", d / "rows.jsonl.enc"
+    old = decrypt_at_rest(key, enc.read_bytes()).decode().splitlines() if enc.exists() else []
+    seen = set(old)  # a resumed build's plaintext starts with the encrypted rows (restored from them)
+    new = [x for x in plain.read_text().splitlines() if x not in seen] if plain.exists() else []
+    out = []
+    for x in old + new:
+        if not x.strip():
+            continue
+        try:
+            json.loads(x)
+        except ValueError:
+            continue
+        out.append(x + "\n")
+    return "".join(out)

@@ -26,12 +26,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from detector_eval.evaluate import OWNER_POD_PREFIX, owner_lium_registry
 from detector_eval.or_proxy import Proxy, serve
+from detector_eval.period import builder_rows
 from detector_eval.plan import allowed_remote, estimate_remote_usd, load_config, make_plan
 from humanizer_eval.budget import open_ledger
 from humanizer_eval.config import get_settings
 from humanizer_eval.evaluation.runners import rank_executors
 from humanizer_eval.llm.openrouter import ModelPricing, OpenRouter
 from humanizer_eval.paths import var_dir
+from humanizer_eval.period.crypto import load_or_create_key, write_private
 from humanizer_eval.runner.evaluate import TEMPLATE_DIND, WORKDIR_SETUP, PodSession, _ssh_target
 from humanizer_eval.runner.lium import LiumClient, RentRefused
 
@@ -106,6 +108,9 @@ def main() -> int:
     out_dir.chmod(0o700)  # rows.jsonl is the period's plaintext answer key until `detector_cli.py assemble`
     (out_dir / "plan.json").write_text(json.dumps(plan, indent=1))
     pricing = ModelPricing(cache_path=var_dir() / "openrouter_prices.json")
+    if (out_dir / "rows.jsonl.enc").exists():  # assembled before: those rows count (and go to the pod) too
+        write_private(out_dir / "rows.jsonl",
+                      builder_rows(out_dir, load_or_create_key(var_dir() / "keys" / "detector_period.key")))
     have: dict[str, int] = {}
     if (out_dir / "rows.jsonl").exists():  # a resumed build pays only for the rest
         for line in (out_dir / "rows.jsonl").open():
@@ -236,8 +241,8 @@ def main() -> int:
                 # the jobs stop first: a pod at its memory limit answers too slowly to copy anything off it
                 sess.run("pkill -f period_generator; pkill -f llama-server; true", timeout=60)
                 for f in ("rows.jsonl", "rows.jsonl.report.json", "gen.log"):
+                    tmp = out_dir / (f + ".fetch")
                     try:
-                        tmp = out_dir / (f + ".fetch")
                         sess.get(f"/work/{f}", tmp, timeout=900)
                         tmp.chmod(0o600)
                         old = out_dir / f
@@ -246,6 +251,8 @@ def main() -> int:
                             tmp.replace(old)
                     except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError):
                         print("could not fetch", f)
+                    finally:  # a partial or smaller copy: plaintext rows that nothing would ever remove
+                        tmp.unlink(missing_ok=True)
         except BaseException as e:  # a second interrupt or a dead ssh: the pod is deleted all the same
             print("fetch interrupted:", type(e).__name__)
         finally:

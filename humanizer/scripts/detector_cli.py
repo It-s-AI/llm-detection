@@ -24,7 +24,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from detector_eval.crown import crown_test
 from detector_eval.evaluate import LocalRunner, lium_runner, score_outputs
 from detector_eval.metric import word_table
-from detector_eval.period import assemble, load, write
+from detector_eval.period import assemble, builder_rows, load, write
 from detector_eval.plan import load_config
 from detector_eval.worker import scrub_workdir
 from humanizer_eval.evaluation.runners import Submission
@@ -43,10 +43,11 @@ def _pdir(p: str) -> Path:
 def assemble_period(d: Path, seed: int, period_id: str, key: bytes) -> dict:
     """The builder's rows -> ``items.enc``/``gold.enc``/``manifest.json``. The plaintext ``rows.jsonl`` (texts,
     per-word labels, models: the whole answer key) is then encrypted to ``rows.jsonl.enc`` and removed, so
-    no plaintext gold stays next to the encrypted period; a second assemble reads the encrypted copy."""
+    no plaintext gold stays next to the encrypted period; a second assemble reads the encrypted copy, merged
+    with the rows of a build resumed since (``builder_rows``). A leftover ``rows.jsonl.fetch`` goes too."""
     plain, enc = d / "rows.jsonl", d / "rows.jsonl.enc"
-    text = plain.read_text() if plain.exists() else decrypt_at_rest(key, enc.read_bytes()).decode()
-    rows = [json.loads(x) for x in text.splitlines() if x.strip()]
+    text = builder_rows(d, key)
+    rows = [json.loads(x) for x in text.splitlines()]
     cfg = load_config()
     tiers = {m["name"]: t for t, v in cfg["proprietary_tiers"].items() for m in v["models"]}
     items, gold, manifest = assemble(rows, seed=seed, period_id=period_id, tiers=tiers)
@@ -54,6 +55,8 @@ def assemble_period(d: Path, seed: int, period_id: str, key: bytes) -> dict:
     if plain.exists():
         write_private(enc, encrypt_at_rest(key, text.encode()))
         plain.unlink()
+    for left in d.glob("*.fetch"):  # the builder's partial or smaller copies off the pod: plaintext rows too
+        left.unlink()
     return manifest
 
 

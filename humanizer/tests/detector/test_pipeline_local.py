@@ -116,3 +116,63 @@ def test_assemble_leaves_no_plaintext_gold(tmp_path):
     assert cli.assemble_period(d, 3, "p0", key) == m1  # again, from the encrypted copy
     items, _ = load(d, key)
     assert len(items) == 40
+
+
+def _cli():
+    import importlib.util
+    import sys
+    from pathlib import Path
+
+    scripts = Path(__file__).resolve().parents[2] / "scripts"
+    sys.path.insert(0, str(scripts))
+    spec = importlib.util.spec_from_file_location("detector_cli", scripts / "detector_cli.py")
+    cli = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cli)
+    return cli
+
+
+def test_assemble_after_a_resumed_build_keeps_the_earlier_rows(tmp_path):
+    """assemble removed rows.jsonl; a build resumed after it saw no rows (paid for the whole plan again) and the
+    next assemble replaced rows.jsonl.enc with the new rows only. A leftover .fetch (plaintext) stayed."""
+    from detector_eval.period import builder_rows
+    from humanizer_eval.period.crypto import write_private
+
+    cli = _cli()
+    key = b"k" * 32
+    d = tmp_path / "p"
+    d.mkdir()
+    lines = [json.dumps(r) + "\n" for r in _rows(40)]
+    (d / "rows.jsonl").write_text("".join(lines[:24]))
+    cli.assemble_period(d, 3, "p0", key)
+    # the builder resuming: it restores every row so far (they count and go to the pod), the pod adds the rest
+    restored = builder_rows(d, key)
+    assert restored == "".join(lines[:24])
+    write_private(d / "rows.jsonl", restored + "".join(lines[24:]) + '{"text_auged": "cut off')
+    (d / "rows.jsonl.fetch").write_text("".join(lines[:5]))  # a smaller copy off the pod, never moved in
+    cli.assemble_period(d, 3, "p0", key)
+    items, _ = load(d, key)
+    assert len(items) == 40
+    assert not (d / "rows.jsonl").exists() and not (d / "rows.jsonl.fetch").exists()
+    assert builder_rows(d, key) == "".join(lines)
+
+
+def test_generator_cuts_a_partial_last_row(tmp_path):
+    """A generator killed mid-row left a line without its newline; the resumed one appended onto it."""
+    import ast
+    import os
+    from pathlib import Path
+
+    src = (Path(__file__).resolve().parents[3] / "detection" / "validator" / "period_generator.py").read_text()
+    fn = next(n for n in ast.parse(src).body if isinstance(n, ast.FunctionDef) and n.name == "_drop_partial_tail")
+    ns = {"os": os}
+    exec(compile(ast.Module([fn], []), "period_generator", "exec"), ns)  # noqa: S102
+    p = tmp_path / "rows.jsonl"
+    good = '{"a": 1}\n' + '{"b": ' + "x" * 70000 + "}\n"
+    p.write_text(good + '{"c": "cut' + "y" * 100000)
+    ns["_drop_partial_tail"](str(p))
+    assert p.read_text() == good
+    ns["_drop_partial_tail"](str(p))  # whole lines: untouched
+    assert p.read_text() == good
+    p.write_text("no newline at all")
+    ns["_drop_partial_tail"](str(p))
+    assert p.read_text() == ""
