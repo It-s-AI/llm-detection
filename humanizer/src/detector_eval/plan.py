@@ -105,6 +105,21 @@ def _assign_modes(models: list[dict[str, Any]], *, n_pure: int, itm_of_mixed: fl
         m["modes"] = {"ai": a, "human_then_ai": k - i, "in_the_middle": i}
 
 
+def set_count(m: dict[str, Any], n: int) -> None:
+    """A model's count changed (a ``--per-model`` pilot): its per-mode counts scaled to it, in the same
+    proportions. The generator makes what ``modes`` says, not ``n``: unscaled, a pilot made the full plan."""
+    m["n"] = int(n)
+    modes = m.get("modes")
+    if not modes:
+        return
+    keys = list(modes)
+    total = sum(modes.values())
+    if total <= 0:  # nothing to scale from: the generator's own per-text choice, ``n`` texts
+        del m["modes"]
+        return
+    m["modes"] = dict(zip(keys, _carry([modes[k] * m["n"] / total for k in keys]), strict=True))
+
+
 def allowed_remote(plan: dict[str, Any]) -> dict[str, int]:
     """What the proxy lets through: each remote model of the plan, with its ``max_tokens`` ceiling."""
     return {m["name"]: int(m.get("max_tokens", 3000)) for m in plan["models"] if m["backend"] == "remote"}

@@ -148,3 +148,17 @@ def test_proxy_run_cap_counts_calls_under_way():
         t.join()
     assert sorted(codes) == [200, 200] + [402] * 6
     assert p.stats()["spent_usd"] <= 1 and p._inflight == 0
+
+
+def test_per_model_pilot_scales_the_mode_counts():
+    """--per-model 5 set n only: the generator follows ``modes`` (the full plan's ~100 per model) and the
+    pilot spent the whole run cap."""
+    from detector_eval.plan import set_count
+
+    plan = make_plan(load_config(), seed=1)
+    for m in plan["models"]:
+        full = dict(m["modes"])
+        set_count(m, 5)
+        assert m["n"] == 5 and sum(m["modes"].values()) == 5
+        for k, v in m["modes"].items():
+            assert v <= full[k] and (full[k] > 0 or v == 0)

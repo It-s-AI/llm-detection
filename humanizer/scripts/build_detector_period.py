@@ -27,7 +27,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from detector_eval.evaluate import OWNER_POD_PREFIX, owner_lium_registry
 from detector_eval.or_proxy import Proxy, serve
 from detector_eval.period import builder_rows
-from detector_eval.plan import allowed_remote, estimate_remote_usd, load_config, make_plan
+from detector_eval.plan import allowed_remote, estimate_remote_usd, load_config, make_plan, set_count
 from humanizer_eval.budget import open_ledger
 from humanizer_eval.config import get_settings
 from humanizer_eval.evaluation.runners import rank_executors
@@ -100,7 +100,7 @@ def main() -> int:
         plan["models"] = [m for m in plan["models"] if m["name"] in keep]
     if a.per_model:
         for m in plan["models"]:
-            m["n"] = a.per_model
+            set_count(m, a.per_model)  # its per-mode counts too: the generator follows those
     if a.n_human is not None:
         plan["n_human"] = a.n_human
     out_dir = var_dir() / "detector_periods" / a.period
