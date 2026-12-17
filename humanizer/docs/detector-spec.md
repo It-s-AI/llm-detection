@@ -12,14 +12,24 @@ Statuses: **✅ accepted**, **🟡 default (can be changed)**, **⏳ decided by 
   texts (D-11), payouts 85/10/5 to the current king and the two previous distinct hotkeys (D-12), the same
   signed leaderboard (D-92, with its own schema and key), the same intake: on-chain commit of
   `<repo>@<commit>`, signed requests, payment, one queue (D-60, D-66, D-80, D-82).
-- **DD-02 🟡** The share of the validator's weights: not decided (the validator code carries a placeholder).
+- **DD-02 ✅** (owner 2026-12-17) The detector competition and the humanizer competition get **50% each** of
+  every validator's weights; the v1–v4 axon detection mechanism (validators querying the miners) is
+  **retired**: validators set weights from the two signed leaderboards only and need no GPU or Ollama
+  (`detection/validator/humanizer_mechanism.py`: `HUMANIZER_SHARE`, `DETECTOR_SHARE`, `combine`). A
+  competition with no king to pay has its half **burned** (weight to the UID of the subnet owner's hotkey,
+  the standard Bittensor burn); with no king in either, all of it is burned. The validator's default URL is
+  `/v1/detector/leaderboard`; the public key is pinned at deployment (`DETECTOR_PUBLIC_KEY`, empty until
+  then: the detector half is burned).
 - **DD-03 ✅ Closed source.** Only the owner sees the miners' detectors: the kings' code and weights are never
   published (unlike D-70), uncrowned bundles are not stored, the leaderboard shows hotkeys and scores
   only. A bundle must carry `MIT`, `Apache-2.0`, `BSD-3-Clause` or `OWNER-GRANT` (the right of the owner to
   use the detector, also after the period). A private repository is shared with our read account
   (D-60); the crowned bundle goes to our **private** archive.
-- **DD-04 ✅** Since nobody else reads the kings' code, the owner reviews a candidate king's code for sandbox
-  abuse before the crown pays (D-63's public review does not exist here).
+- **DD-04 ✅** (owner 2026-12-17) **Presumption of innocence**: a crown counts at once. The owner reads the
+  kings' code now and then and bans an abuser (`scripts/detector_crown.py ban <hotkey> --reason ...`): its
+  crowns are struck (the other kings close ranks, the leaderboard follows the king history), its new
+  submissions are refused, queued ones given up unpaid. A review before the crown remains available as an
+  option (the server's `--review`; `detector_crown.py approve|reject`).
 
 ## Data (a period)
 
@@ -28,7 +38,13 @@ Statuses: **✅ accepted**, **🟡 default (can be changed)**, **⏳ decided by 
   or by regenerating the middle of a human text (10/75 of the AI texts, models that allow it); then
   `subsample_words` (35–350 words) and the augmentations (synonyms, zero-width spaces, misspellings,
   deletions). Labels are per word, as the validator's.
-- **DD-11 🟡** **10,000 texts** per period: 25% human, 75% AI (the validator's 25/75). There are no paid
+- **DD-11 ✅** **10,000 texts** per period, **one period per week** (owner 2026-12-17, `period_days` 7; a period
+  is built in ~10–12 h on one pod, ahead of its start). The mix is **pinned** (owner 2026-12-17): **25% human,
+  25% pure AI** (the continuation alone), **50% mixed** (`human_then_ai`: the human prompt then the
+  continuation; `in_the_middle`: a human text whose middle a model rewrote, at 0.184 of the mixed texts of the
+  models that can, ~15% of the mixed half). The plan gives each model its count per mode (`mode_mix`,
+  `detector_eval/plan.py`), the generator makes exactly those (the validator draws them at random per text).
+  The first full period (full1, built before the pin) came out 25.1 / 24.7 / 50.2. There are no paid
   detectors, so the size is set by the time a 70B-class detector needs on one H100 (DD-21), not by cost.
 - **DD-12 🟡** AI texts: **half from open-source models** (the validator's 27 Ollama models, its weights), run
   on a rented GPU pod exactly as on a validator; **half from proprietary models** through OpenRouter, in
@@ -65,18 +81,30 @@ Statuses: **✅ accepted**, **🟡 default (can be changed)**, **⏳ decided by 
   mode and per model (each AI group against all human texts): private, for the owner.
 - **DD-33 🟡** Crown: paired bootstrap over texts (one weight vector for both), one-sided α = 5%, the crown if
   `q_0.05(ΔS) > δ_min`, δ_min = 0.005 ⏳ (to be set from A/A runs on the first real period, as D-25).
-- **DD-34 🟡** The starting king is the owner's baseline (a public detector, `roberta-openai`, or the
-  validator's reference miner), paid nothing.
+- **DD-34 ✅** (owner 2026-12-17) The starting king is the owner's **random** baseline: a uniform random
+  probability per word, seeded by the text (`scripts/make_detector_baselines.py`, `detector_cli.py
+  king-baseline`, default `--run random`), paid nothing. On full1: random 0.624, `const` p=1 0.615, `const`
+  p=0 0.521 (the floor of the reward on this mix: fp_score 1 and AP = the AI share), roberta-openai 0.615.
+- **DD-35 ✅** (owner 2026-12-17) The leaderboard shows the **raw reward** (`S` at the crown).
 
 ## Payment
 
-- **DD-40 🟡** The miner pays the pod (~$3–5 per run on an H100); a reserve of ~$10 per submission is held
-  and settled at the actual cost (D-80, D-82). A period's data (~$40 of OpenRouter, ~$15 of GPU pod) is a
-  shared cost, paid by the owner (as the humanizer's period costs).
+- **DD-40 ✅** (owner 2026-12-17) The miner pays the pod only. The hold is the maximum: **2 h at the card's pod
+  price** ($4.5/h, the evaluator's GPU price cap: $9); the statement charges the hours used at that rate,
+  the rest of the hold returns to the balance; a run longer than the hold is charged the hold at most
+  (D-80, D-82). A period's data (~$40–50 of OpenRouter, ~$15–18 of GPU pod) is a shared cost, paid by the
+  owner.
+- **DD-41 ✅** (owner 2026-12-17) **Failures**: a failure of the miner's code is the miner's (charged, every
+  word scored wrong, DD-22). A failure on our side is never charged and **never retried on a timer**: the
+  submission runs again once, at once, on another executor (the failed ones left out); a second failure
+  parks it (hold kept, `paused_infra` in its record), **halts** the detector queue (`<state>/HALTED`, no
+  new evaluation starts) and alerts the owner, who resumes it after a look (`detector_crown.py resume`).
+  A king re-run that fails twice on a period halts the queue too.
 
 ## Changelog
 
 | Date | Change |
 |---|---|
 | 2026-12-16 | Draft: the format, the data, the contract, the score and the closed-source rules (owner's request). |
+| 2026-12-17 | Owner's decisions: DD-02 50/50 with the humanizer, axon detection retired, a competition without king burned; DD-04 automatic crown + bans; DD-11 one week, mix pinned 25/25/50; DD-34 random baseline; DD-35 raw score; DD-40 2-hour hold; DD-41 one retry elsewhere, then halt. |
 | 2026-12-17 | Intake and worker (`detector_eval/worker.py`, `scripts/detector_intake_server.py`), pod-only price card (`configs/detector_price_card.json`, $4.5/h, $9 hold), encrypted private king archive, owner's review before a crown counts (`scripts/detector_crown.py`), signed leaderboard `sn32-detector-leaderboard/1` (hotkeys and scores), weights placeholder (`detector_eval/weights.py`, DD-02 open), miner docs (`detector-miners.md`). Not deployed. |

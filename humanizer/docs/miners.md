@@ -174,6 +174,12 @@ never refunds twice; refunds are refused while one of your submissions is held. 
 
 ## 6. Payouts
 
+> **v5 (on this branch; on `main` about a week after the announcement):** the humanizer competition and the
+> new detector competition ([`detector-miners.md`](detector-miners.md)) get **50% each** of every
+> validator's weights; the axon detection mechanism is retired (validators query no miners and need no GPU).
+> A competition with no miner king has its 50% **burned** (weight to the subnet owner's UID). The v4 text
+> below describes the split before v5.
+
 The competition gets 35% of every validator's weights (detection keeps 65%; SN32 v4, one weight vector)
 and pays 85% of it to the current king and 10% / 5% to the two previous kings with different hotkeys; the
 share of a missing previous king goes to the current king. Nothing is burned. The split and the shares are

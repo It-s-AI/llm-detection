@@ -1,5 +1,11 @@
 # Validators: the humanizer competition in SN32 v4
 
+> **v5 (on this branch; on `main` about a week after the announcement):** the humanizer competition and the
+> new detector competition ([`detector-miners.md`](detector-miners.md)) get **50% each** of every
+> validator's weights; the axon detection mechanism is retired (validators query no miners and need no GPU).
+> A competition with no miner king has its 50% **burned** (weight to the subnet owner's UID). The v4 text
+> below describes the split before v5.
+
 From v4, SN32 runs two competitions on **one set of weights**; there is no second mechanism.
 
 * **Detection** (unchanged): your validator scores the detection miners exactly as before. They get

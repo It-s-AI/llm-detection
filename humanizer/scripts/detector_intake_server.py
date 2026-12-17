@@ -15,8 +15,8 @@ Same API, signing, payments and queue as ``intake_server.py``; what differs:
   (``tao_deposits_detector.key``): the humanizer's instance credits its own deposit addresses, and the same
   address watched by both would credit one payment twice.
 
-Not deployed (v5 is developed on the local branch); before a deployment decide how the dynamic spend limit
-counts this instance's miners' money (``open_ledger(billing_db=...)`` reads one billing db).
+Spend limit (owner 2026-12-17): separate from the humanizer's. This instance's ledger counts only its own
+miners' money (``open_ledger(billing_db=<state>/billing.sqlite)``).
 """
 
 from __future__ import annotations

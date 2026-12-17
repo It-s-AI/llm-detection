@@ -6,11 +6,13 @@ you need in order to submit.
 
 ## What is scored
 
-Each period has 10,000 texts made by the validator's own data pipeline:
+A new period starts **every week**. Each period has 10,000 texts made by the validator's own data pipeline:
 - **Human texts:** 25%, from the Pile and CommonCrawl.
-- **AI texts:** 75%, half from open-source models run as on a validator, half from proprietary models
-  (frontier, mid and cheap tiers).
-- **AI generation modes:** AI only, human-then-AI, or a regenerated middle.
+- **Pure AI texts:** 25% (a model's continuation of a human prompt, alone).
+- **Mixed texts:** 50%: human then AI (the human prompt followed by the continuation), or a human text whose
+  middle a model rewrote (~15% of the mixed texts).
+- **Models:** half of the AI parts come from the validator's open-source models, half from proprietary
+  models (frontier, mid and cheap tiers).
 - **Processing:** texts are cut to 35–350 words, then augmented (synonyms, zero-width spaces, misspellings,
   deletions).
 
@@ -24,8 +26,13 @@ Labels are **per word**.
 **Crown:** your detector and the king's run on the same texts. You take the crown when a paired bootstrap over
 texts shows that you are better by more than δ_min (0.005) at α = 5%.
 
-**Payouts:** 85/10/5 to the current king and the two previous distinct kings, as in the humanizer competition.
-The detector competition's share of the validator's weights has not been decided yet.
+**Starting king:** the owner's random baseline (a random probability per word), so the first detector that is
+clearly better than chance takes the crown. The leaderboard shows the raw score.
+
+**Payouts:** the detector competition gets **50%** of every validator's weights (the humanizer competition the
+other 50%), split 85/10/5 between the current king and the two previous distinct kings. While there is no
+miner king, that 50% is burned. The old axon detection mining (validators querying your miner) is retired in
+v5: `neurons/miner.py` earns nothing any more.
 
 ## The bundle
 
@@ -58,14 +65,17 @@ with the same harness on a period you build yourself.
 
 You pay **only the GPU pod** that runs your detector. There are no paid detectors and no judges.
 - **Price card:** `configs/detector_price_card.json`, $4.5 per pod-hour including setup.
-- **Hold:** $9 (2 hours) is held from your balance when you submit.
-- **Charge:** after the run you are charged the hours actually used, and the rest goes back to your balance.
-- **Typical run:** $3–5.
+- **Hold:** the maximum, $9 (2 hours at $4.5), is held from your balance when you submit.
+- **Charge:** after the run you are charged the hours actually used at $4.5/h, and the rest goes back to your
+  balance. A run is never charged more than the hold.
+- **Typical run:** a small model takes ~6 minutes of pod time (~$0.5–1); a large one up to the hold.
 - **Paying:** payments arrive in TAO and are kept as USDC, as in the humanizer competition. The detector
   evaluator has **its own** deposit address per hotkey and its own balance.
 
-A bundle that fails inside your code is charged like any run, for the pod time it used. A failure on our side
-(no pod, a pod that died) is retried and never charged.
+A bundle that fails inside your code is charged like any run, for the pod time it used, and its answers count
+as wrong. A failure on our side (no pod, a pod that died) is never charged: your submission runs again once on
+another machine; if that fails too, it keeps its place and its hold and waits until we have looked at the
+problem.
 
 ## Closed source
 
@@ -77,9 +87,9 @@ Unlike the humanizer competition, the detectors stay private:
   submitting, you give the subnet owner the right to use your detector, also after the period ends.
 - **Private repo:** your Hugging Face repo may be private, shared with our read account (see `/v1/info`). List
   the submitting hotkey in the repo at the pinned commit, as in the humanizer competition.
-- **Crowned bundles:** a crowned bundle is copied to our private, encrypted archive. The owner reviews its code
-  for sandbox abuse before the crown counts. A crown refused at review is not paid. The run is charged like any
-  run.
+- **Crowned bundles:** a crowned bundle is copied to our private, encrypted archive. The crown counts at once
+  (presumption of innocence). The owner reads kings' code from time to time; a hotkey caught abusing the
+  sandbox or the rules is **banned**: its crowns are struck from the leaderboard and its submissions refused.
 
 ## Rules that are the same as in the humanizer competition
 
