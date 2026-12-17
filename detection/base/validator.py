@@ -29,7 +29,7 @@ from traceback import print_exception
 from detection.base.neuron import BaseNeuron
 from detection.validator.humanizer_mechanism import (
     DEFAULT_PUBLIC_KEY, DEFAULT_URLS, DETECTOR_PUBLIC_KEY, DETECTOR_SHARE, DETECTOR_URLS, HUMANIZER_SHARE,
-    KingsLeaderboard, combine, detector_leaderboard
+    KingsLeaderboard, burn_uid, combine, detector_leaderboard
 )
 from detection import (
     __version__, WANDB_PROJECT,
@@ -341,12 +341,29 @@ class BaseValidatorNeuron(BaseNeuron):
             st["applied"] = True
         return vec
 
+    def subnet_owner_hotkey(self) -> "str | None":
+        """The subnet owner's hotkey (chain storage ``SubtensorModule.SubnetOwnerHotkey``), cached."""
+        if getattr(self, "_owner_hotkey", None):
+            return self._owner_hotkey
+        hk = None
+        try:
+            get = getattr(self.subtensor, "get_subnet_owner_hotkey", None)
+            if callable(get):
+                hk = get(self.config.netuid)
+            else:
+                q = self.subtensor.query_subtensor("SubnetOwnerHotkey", params=[self.config.netuid])
+                hk = getattr(q, "value", q)
+        except Exception as e:
+            bt.logging.error(f"subnet owner hotkey lookup failed: {e}")
+        self._owner_hotkey = str(hk) if hk else None
+        return self._owner_hotkey
+
     def competition_weights(self) -> torch.FloatTensor:
         """Both competitions in one weight vector, with the split fixed in code: the humanizer competition
         ``HUMANIZER_SHARE`` (50%), the detector competition ``DETECTOR_SHARE`` (50%), 85/10/5 to the kings
         each one's signed leaderboard names (the last valid one's through an outage). A competition with
-        no king to pay (or disabled with its flag) gives its half to the other; with no king at all the
-        vector is all zero and ``process_weights_for_netuid`` spreads the weights evenly."""
+        no king to pay (or disabled with its flag) has its half burned: it goes to the UID of the subnet
+        owner's hotkey (the standard Bittensor burn)."""
         if not hasattr(self, "competition_status"):
             self.competition_status, self._boards, self._vectors = {}, {}, {}
             self._vector_hotkeys, self._vector_ok = {}, {}
@@ -370,11 +387,17 @@ class BaseValidatorNeuron(BaseNeuron):
                 urls or list(DETECTOR_URLS), key, self.config.netuid,
                 state_path=os.path.join(self.config.neuron.full_path, "detector_leaderboard.json"),
                 log=bt.logging.warning))
-        out = combine(hum, det, n)
+        burn = None
+        if hum is None or det is None:
+            burn = burn_uid(list(self.metagraph.hotkeys), self.subnet_owner_hotkey())
+            if burn is None:
+                bt.logging.error("burn: the subnet owner's hotkey is not in the metagraph; the share is left out")
+        out = combine(hum, det, n, burn)
         self.competition_status["weights"] = {str(uid): round(w, 6) for uid, w in enumerate(out) if w > 0}
         self.competition_status["shares"] = {"humanizer": HUMANIZER_SHARE, "detector": DETECTOR_SHARE}
+        self.competition_status["burn_uid"] = burn
         if not any(out):
-            bt.logging.warning("no king in either competition: all-zero weights (spread evenly on chain)")
+            bt.logging.warning("nothing to set: all-zero weights")
         bt.logging.info("competition weights", self.competition_status["weights"])
         return torch.tensor(out, dtype=torch.float32)
 

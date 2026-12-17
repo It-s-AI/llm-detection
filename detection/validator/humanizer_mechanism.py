@@ -7,7 +7,7 @@ every validator running it: the humanizer competition ``HUMANIZER_SHARE`` (50%) 
 competition ``DETECTOR_SHARE`` (50%). The old online detection mechanism (validators querying the miners'
 axons with generated texts) is retired in v5: the detector competition replaces it. Inside each
 competition the current king gets 85%, the two previous kings with distinct hotkeys 10% and 5%
-(``KING_SHARES``); the share of a missing slot goes to the current king. Nothing is burned.
+(``KING_SHARES``); the share of a missing slot goes to the current king.
 
 The only thing a validator learns from outside is WHO the kings are: the evaluator publishes each
 competition's kings' hotkeys, newest first, in a leaderboard signed with a dedicated ed25519 key (one key
@@ -20,9 +20,8 @@ and one schema per competition). For each competition a validator:
 
 Then ``combine``: ``HUMANIZER_SHARE * humanizer + DETECTOR_SHARE * detector``. A competition with no king
 to pay (the owner's baseline reigns, none of its kings is registered, or no valid leaderboard was ever
-received) gives its half to the other competition's kings. With no king in either, the validator sends
-all-zero weights, which ``process_weights_for_netuid`` spreads evenly over the UIDs (as before v5 with no
-detection scores).
+received) has its half BURNED (owner, 2026-12-17): the standard Bittensor burn, that weight goes to the UID
+of the subnet owner's hotkey (``burn_uid``). With no king in either, both halves are burned.
 
 The validator keeps the last valid envelope of each competition on disk. When no fresh one can be had
 (the owner's server is down, a bad signature), the kings of the last valid leaderboard keep their share,
@@ -53,7 +52,7 @@ DEFAULT_PUBLIC_KEY = "68e3af98273b94279c06381deaaef3811723304f238478e489d7f95fc7
 DEFAULT_URLS: Tuple[str, ...] = ("https://188.245.168.78/v1/leaderboard",)
 #: the public key of the detector leaderboard's signing key (<var>/keys/detector_leaderboard_ed25519.key on
 #: the evaluator): TO BE PINNED at deployment. Empty = the detector competition has no king to pay yet, and
-#: its half goes to the humanizer kings.
+#: its half is burned.
 DETECTOR_PUBLIC_KEY = ""
 DETECTOR_URLS: Tuple[str, ...] = ("https://188.245.168.78/v1/detector/leaderboard",)
 
@@ -233,7 +232,7 @@ class KingsLeaderboard:
         if self.payload is not None and self._now() >= self.payload["expires_at"]:
             self._log(f"{self.name} leaderboard: no fresh one; the kings of the last valid one keep their share")
         elif self.payload is None:
-            self._log(f"{self.name} leaderboard: none received yet; its share goes to the other competition")
+            self._log(f"{self.name} leaderboard: none received yet; its share is burned")
         return self.payload
 
     # --- weights ---------------------------------------------------------------------------------
@@ -242,7 +241,7 @@ class KingsLeaderboard:
     ) -> Optional[List[float]]:
         """This competition's part as one value per UID (``len(hotkeys)`` values summing to 1), or None when
         there is no king to pay (no valid leaderboard ever, the owner's baseline reigns, or no king is
-        registered): then its half goes to the other competition."""
+        registered): then its half is burned."""
         p = self.refresh()
         if p is None:
             return None
@@ -275,18 +274,25 @@ def combine(
     humanizer: Optional[Sequence[float]],
     detector: Optional[Sequence[float]],
     n: int,
+    burn_uid: Optional[int],
     shares: Tuple[float, float] = (HUMANIZER_SHARE, DETECTOR_SHARE),
 ) -> List[float]:
     """One weight vector of ``n`` UIDs for both competitions: ``shares[0] * humanizer + shares[1] * detector``.
 
-    A competition with nothing to pay (None, or all zero) gives its share to the other one; with nothing to
-    pay in either the vector is all zero (``process_weights_for_netuid`` then spreads the weights evenly)."""
-    hum, det = _clean(humanizer, n), _clean(detector, n)
-    if hum is None and det is None:
-        return [0.0] * n
-    if hum is None:
-        return det
-    if det is None:
-        return hum
-    a, b = shares
-    return [a * h + b * d for h, d in zip(hum, det)]
+    A competition with nothing to pay (None, or all zero) has its share burned: it goes to ``burn_uid`` (the
+    subnet owner's UID). ``burn_uid`` None (the owner's UID could not be found) leaves that share out; with
+    nothing at all to set, the vector is all zero."""
+    out = [0.0] * n
+    for vec, share in ((_clean(humanizer, n), shares[0]), (_clean(detector, n), shares[1])):
+        if vec is not None:
+            out = [o + share * v for o, v in zip(out, vec)]
+        elif burn_uid is not None and 0 <= burn_uid < n:
+            out[burn_uid] += share
+    return out
+
+
+def burn_uid(hotkeys: Sequence[str], owner_hotkey: Optional[str]) -> Optional[int]:
+    """The UID of the subnet owner's hotkey (the standard burn), None when it is not in the metagraph."""
+    if owner_hotkey and owner_hotkey in hotkeys:
+        return list(hotkeys).index(owner_hotkey)
+    return None

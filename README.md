@@ -28,7 +28,7 @@
   [validators](humanizer/docs/validators.md)).
 * **The axon detection mechanism of v1-v4 is retired**: validators no longer query the miners' axons and
   no longer need a GPU or Ollama. Both competitions publish their kings in signed leaderboards; the split
-  and the shares are fixed in the validator code. A competition with no king gives its half to the other.
+  and the shares are fixed in the validator code. A competition with no king has its half burned.
 
 A one-page overview of the subnet: [`overview.pdf`](humanizer/docs/overview/overview.pdf).
 

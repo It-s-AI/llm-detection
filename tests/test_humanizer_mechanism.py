@@ -209,25 +209,34 @@ def test_detector_board_reads_its_own_schema_only():
 def test_combine_both_kings_50_50():
     hum = vec(u1=0.85, u2=0.10, u3=0.05)
     det = vec(u3=1.0)
-    out = hm.combine(hum, det, 4)
-    assert out == pytest.approx([0.0, 0.425, 0.05, 0.025 + 0.5])
+    out = hm.combine(hum, det, 4, burn_uid=0)
+    assert out == pytest.approx([0.0, 0.425, 0.05, 0.025 + 0.5])  # nothing burned
     assert sum(out) == pytest.approx(1.0)
 
 
-def test_combine_one_competition_without_king_gives_its_half_to_the_other():
+def test_combine_a_competition_without_king_has_its_half_burned():
+    """Owner 2026-12-17: the half of a competition with no king goes to the subnet owner's UID (burn)."""
     hum = vec(u1=0.85, u2=0.10, u3=0.05)
-    assert hm.combine(hum, None, 4) == pytest.approx(hum)
-    assert hm.combine(None, vec(u2=1.0), 4) == pytest.approx(vec(u2=1.0))
-    assert hm.combine(hum, NONE, 4) == pytest.approx(hum)  # all zero counts as no king
+    assert hm.combine(hum, None, 4, burn_uid=0) == pytest.approx([0.5, 0.425, 0.05, 0.025])
+    assert hm.combine(None, vec(u2=1.0), 4, burn_uid=0) == pytest.approx([0.5, 0.0, 0.5, 0.0])
+    assert hm.combine(hum, NONE, 4, burn_uid=0) == pytest.approx([0.5, 0.425, 0.05, 0.025])  # all zero = none
 
 
-def test_combine_no_king_at_all_is_all_zero():
-    assert hm.combine(None, None, 4) == [0.0, 0.0, 0.0, 0.0]
+def test_combine_no_king_at_all_burns_everything():
+    assert hm.combine(None, None, 4, burn_uid=0) == pytest.approx([1.0, 0.0, 0.0, 0.0])
     nan = float("nan")
-    assert hm.combine([nan, nan], [0.0, -1.0], 2) == [0.0, 0.0]
+    assert hm.combine([nan, nan], [0.0, -1.0], 2, burn_uid=1) == pytest.approx([0.0, 1.0])
+
+
+def test_burn_uid_is_the_subnet_owner_hotkey():
+    assert hm.burn_uid(HOTKEYS, "5Fowner") == 0
+    assert hm.burn_uid(HOTKEYS, "5Fb") == 2
+    assert hm.burn_uid(HOTKEYS, "5Fgone") is None and hm.burn_uid(HOTKEYS, None) is None
+    # owner not found: the missing half is left out (never handed to the other competition)
+    assert hm.combine(vec(u1=1.0), None, 4, burn_uid=None) == pytest.approx(vec(u1=0.5))
 
 
 def test_combine_aligns_to_the_metagraph():
     # a vector from an older metagraph (fewer UIDs) or a larger one (extra cut, then renormalized)
-    assert hm.combine([0.0, 1.0], [0.0, 0.0, 0.5, 0.5, 9.0], 4) == pytest.approx([0.0, 0.5, 0.25, 0.25])
-
+    out = hm.combine([0.0, 1.0], [0.0, 0.0, 0.5, 0.5, 9.0], 4, burn_uid=0)
+    assert out == pytest.approx([0.0, 0.5, 0.25, 0.25])

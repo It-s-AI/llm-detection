@@ -7,7 +7,7 @@ current king. Nothing is burned. The evaluator only tells the
 validators who the kings are: their hotkeys, newest first, signed with a dedicated ed25519 key. Validators
 pin its public key, check the signature, the subnet, the competition id ("mechid": 1, a label), the expiry
 and that the sequence number never goes back; with no king (the owner's baseline reigns) or no valid
-leaderboard ever received, the humanizer part goes to the other competition.
+leaderboard ever received, the humanizer half is burned (to the subnet owner's UID).
 
 Envelope (JSON)::
 

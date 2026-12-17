@@ -3,8 +3,9 @@
 The humanizer and detector competitions get 50% each; the v1-v4 axon detection mechanism is retired. The
 validator applies it in ``detection/validator/humanizer_mechanism.py`` (``DETECTOR_SHARE``, ``combine``):
 it fetches ``/v1/detector/leaderboard``, checks it like the humanizer's (pinned key, subnet, ``mechid`` 2,
-expiry, ``seq`` never going back) and gives 85/10/5 to the kings; a competition with no king gives its half
-to the other. ``detector_weights`` is the same rule on the evaluator's side (displays, tests).
+expiry, ``seq`` never going back) and gives 85/10/5 to the kings; a competition with no king has its half
+burned (to the subnet owner's UID). ``detector_weights`` is the same rule on the evaluator's side
+(displays, tests).
 """
 
 from __future__ import annotations
