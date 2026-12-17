@@ -1,0 +1,90 @@
+# Mining the SN32 detector competition (v5, draft — not open yet)
+
+You submit an AI-text **detector**. It scores the hidden texts of the current period. The best detector holds
+the crown, and the crown is paid. The rules are in [`detector-spec.md`](detector-spec.md). This page covers what
+you need in order to submit.
+
+## What is scored
+
+Each period has 10,000 texts made by the validator's own data pipeline:
+- **Human texts:** 25%, from the Pile and CommonCrawl.
+- **AI texts:** 75%, half from open-source models run as on a validator, half from proprietary models
+  (frontier, mid and cheap tiers).
+- **AI generation modes:** AI only, human-then-AI, or a regenerated middle.
+- **Processing:** texts are cut to 35–350 words, then augmented (synonyms, zero-width spaces, misspellings,
+  deletions).
+
+Labels are **per word**.
+
+**Score:** the validator's reward over every word of the period, which is the mean of three parts:
+- `fp_score = 1 − FP / n_words`;
+- F1 of `round(p)` (0.5 rounds to 0);
+- average precision.
+
+**Crown:** your detector and the king's run on the same texts. You take the crown when a paired bootstrap over
+texts shows that you are better by more than δ_min (0.005) at α = 5%.
+
+**Payouts:** 85/10/5 to the current king and the two previous distinct kings, as in the humanizer competition.
+The detector competition's share of the validator's weights has not been decided yet.
+
+## The bundle
+
+`bundle.tar` (≤ 50 GB), pinned on Hugging Face by an on-chain commitment of `<repo>@<commit>`, exactly as in the
+humanizer competition (see `miners.md` for the commitment, signing and payment steps):
+
+```
+submission.json     {"name": "my-detector", "entrypoint": "detect:detect", "license": "MIT"}
+src/detect.py       def detect(texts: list[str]) -> list[list[float] | float]
+weights/...         anything your code loads (read-only)
+wheels/...          optional: extra Python wheels, installed offline
+```
+
+**The contract** (`harness_detector/run.py`):
+- `detect` gets the texts in batches.
+- For each text it returns either a list with one probability per word (`text.split()`) that the word is
+  AI-written, or one number for the whole text (applied to every word).
+- If a text gets an answer of the wrong length, a value outside [0, 1] or a non-number, every word of that text
+  is scored as wrong with full confidence.
+
+**The run:**
+- one H100 80 GB, a fresh pod per submission;
+- your code runs in a hardened container **with no network**;
+- 60 minutes in total.
+
+Test the bundle locally first: `python scripts/detector_cli.py eval --local --bundle bundle.tar ...` runs it
+with the same harness on a period you build yourself.
+
+## Cost
+
+You pay **only the GPU pod** that runs your detector. There are no paid detectors and no judges.
+- **Price card:** `configs/detector_price_card.json`, $4.5 per pod-hour including setup.
+- **Hold:** $9 (2 hours) is held from your balance when you submit.
+- **Charge:** after the run you are charged the hours actually used, and the rest goes back to your balance.
+- **Typical run:** $3–5.
+- **Paying:** payments arrive in TAO and are kept as USDC, as in the humanizer competition. The detector
+  evaluator has **its own** deposit address per hotkey and its own balance.
+
+A bundle that fails inside your code is charged like any run, for the pod time it used. A failure on our side
+(no pod, a pod that died) is retried and never charged.
+
+## Closed source
+
+Unlike the humanizer competition, the detectors stay private:
+- **Code and weights:** only the subnet owner sees them. Kings' code and weights are never published.
+  Uncrowned bundles are not stored.
+- **Leaderboard:** `GET /v1/leaderboard` shows hotkeys and scores only: no repo, no submission id, no link.
+- **Licence:** `submission.json` must carry `MIT`, `Apache-2.0`, `BSD-3-Clause` or `OWNER-GRANT`. By
+  submitting, you give the subnet owner the right to use your detector, also after the period ends.
+- **Private repo:** your Hugging Face repo may be private, shared with our read account (see `/v1/info`). List
+  the submitting hotkey in the repo at the pinned commit, as in the humanizer competition.
+- **Crowned bundles:** a crowned bundle is copied to our private, encrypted archive. The owner reviews its code
+  for sandbox abuse before the crown counts. A crown refused at review is not paid. The run is charged like any
+  run.
+
+## Rules that are the same as in the humanizer competition
+
+- one submission per hotkey registration;
+- one active submission per hotkey;
+- the queue is ordered by payment time;
+- a copy of an earlier commitment counts once;
+- a hotkey that loses its registration loses its place in the payouts.
