@@ -176,3 +176,45 @@ def test_generator_cuts_a_partial_last_row(tmp_path):
     p.write_text("no newline at all")
     ns["_drop_partial_tail"](str(p))
     assert p.read_text() == ""
+
+
+def test_king_baseline_refuses_a_run_without_valid_answers(tmp_path, monkeypatch):
+    """The harness writes a row ("" when invalid) for every text: a crashed baseline run passed the 'no answer'
+    check and became the starting king's answers (every challenger then beat it)."""
+    from types import SimpleNamespace
+
+    import pytest
+
+    from detector_eval.context import load_period
+    from detector_eval.kings import KingOutputs
+    from humanizer_eval.intake.worker import BASELINE_ID
+    from humanizer_eval.period.crypto import encrypt_at_rest, write_private
+
+    cli = _cli()
+    key = b"k" * 32
+    d = tmp_path / "p"
+    d.mkdir()
+    (d / "rows.jsonl").write_text("".join(json.dumps(r) + "\n" for r in _rows()))
+    cli.assemble_period(d, 3, "p0", key)
+    monkeypatch.setattr(cli, "_key", lambda: key)
+    monkeypatch.setattr(cli, "_pdir", lambda p: d)
+    ctx = load_period(d, key)
+    run = d / "runs" / "random"
+    run.mkdir(parents=True)
+
+    def store(outs, status):
+        write_private(run / "outputs.enc", encrypt_at_rest(key, json.dumps(outs).encode()))
+        (run / "result.json").write_text(json.dumps({"status": status}))
+
+    a = SimpleNamespace(period="p0", run="random", state_dir=str(tmp_path / "state"))
+    store({it["id"]: "" for it in ctx.items}, "miner_error")
+    with pytest.raises(SystemExit):
+        cli.cmd_king_baseline(a)
+    good = {it["id"]: json.dumps([0.5] * len(ctx.gold[it["id"]]["labels"])) for it in ctx.items}
+    store(good, "miner_error")  # valid answers but the run did not finish ok
+    with pytest.raises(SystemExit):
+        cli.cmd_king_baseline(a)
+    assert not (tmp_path / "state" / "kings").exists() or not list((tmp_path / "state" / "kings").rglob("*"))
+    store(good, "ok")
+    assert cli.cmd_king_baseline(a) == 0
+    assert KingOutputs(tmp_path / "state" / "kings", key).load("p0").submission_id == BASELINE_ID

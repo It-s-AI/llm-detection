@@ -135,9 +135,17 @@ def cmd_king_baseline(a) -> int:
     d = _pdir(a.period)
     ctx = load_period(d, _key())
     outs = json.loads(decrypt_at_rest(_key(), (d / "runs" / a.run / "outputs.enc").read_bytes()))
-    missing = [it["id"] for it in ctx.items if it["id"] not in outs]
+    from detector_eval.metric import parse_output
+
+    # the harness writes a row for every text ("" when the answer is invalid): an answer must parse
+    missing = [it["id"] for it in ctx.items
+               if parse_output(outs.get(it["id"], ""), len(ctx.gold[it["id"]]["labels"])) is None]  # fmt: skip
     if missing:
-        raise SystemExit(f"run {a.run} has no answer for {len(missing)} texts of {a.period}")
+        raise SystemExit(f"run {a.run} has no valid answer for {len(missing)} texts of {a.period}")
+    res_path = d / "runs" / a.run / "result.json"
+    status = json.loads(res_path.read_text()).get("status") if res_path.exists() else None
+    if status != "ok":
+        raise SystemExit(f"run {a.run} did not finish ok (status {status!r}): not a king's answers")
     state = Path(a.state_dir) if a.state_dir else var_dir() / "detector-intake"
     ko = KingRunOutputs(a.period, ctx.h_id, BASELINE_ID, "owner-baseline", outs)
     KingOutputs(state / "kings", _key()).save(ko)
