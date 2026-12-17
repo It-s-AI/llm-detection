@@ -450,3 +450,25 @@ def test_no_decision_against_a_stale_king_when_the_king_of_now_is_unavailable(tm
     assert out["state"] == "paused"
     assert w.billing.accounts.hold("A").status == "open"  # nothing charged
     assert w.env.store_for("p1").load_run("A") is not None  # the pod is never paid twice
+
+
+def test_no_plaintext_texts_or_answers_stay_in_the_workdir(tmp_path):
+    """run_pod_job leaves in/items.jsonl (the period's texts) and result/outputs.jsonl behind; the worker
+    scrubs them after every run."""
+    ctx = _period()
+
+    class Writes(FakeRunner):
+        def run(self, sub, items, seed, workdir):
+            (workdir / "in").mkdir(parents=True)
+            (workdir / "in" / "items.jsonl").write_text("secret")
+            (workdir / "result").mkdir()
+            (workdir / "result" / "outputs.jsonl").write_text("answers")
+            (workdir / "build.log").write_text("ours")
+            return super().run(sub, items, seed, workdir)
+
+    w, _ = _setup(tmp_path, Writes(_answers(ctx, smart=False)))
+    _submit(w)
+    w.run_once()
+    wd = tmp_path / "work" / "s1"
+    assert not (wd / "in").exists() and not (wd / "result").exists() and (wd / "build.log").exists()
+    assert (tmp_path / "work").stat().st_mode & 0o077 == 0

@@ -38,6 +38,7 @@ import contextlib
 import copy
 import json
 import logging
+import shutil
 import tempfile
 import threading
 import time
@@ -82,6 +83,13 @@ class DetectorEnv:
     secret_key: bytes | None = None
     max_bundle_bytes: int = MAX_BUNDLE_BYTES
     bans_path: Path | None = None  # banned hotkeys (default: <king_state_path's dir>/banned.json)
+
+
+def scrub_workdir(workdir: Path) -> None:
+    """After a pod run: the period's texts (``in/``) and the miner's answers and logs (``result/``) go; only
+    our own logs stay. The run itself is kept encrypted (``SubmissionStore``)."""
+    for sub in ("in", "result"):
+        shutil.rmtree(Path(workdir) / sub, ignore_errors=True)
 
 
 def load_bans(path: Path) -> dict[str, Any]:
@@ -325,7 +333,12 @@ class DetectorWorker(QueueWorker):
             try:
                 sub = Submission(row.id, row.hotkey, bundle_url=self._pod_url(row), bundle_sha256=row.bundle_sha256,
                                  bundle_bytes=row.bundle_bytes, name=row.name or "", reg_block=row.reg_block)  # fmt: skip
-                run = self._runner(sub, row.id).run(sub, ctx.items, ctx.seed, self.env.workdir / row.id)
+                self.env.workdir.mkdir(parents=True, exist_ok=True)
+                self.env.workdir.chmod(0o700)
+                try:
+                    run = self._runner(sub, row.id).run(sub, ctx.items, ctx.seed, self.env.workdir / row.id)
+                finally:
+                    scrub_workdir(self.env.workdir / row.id)
             except EvaluationPaused as e:
                 return self._infra_failure(row, store, str(e), [])
             except Exception as e:
