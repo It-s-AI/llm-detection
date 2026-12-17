@@ -34,12 +34,11 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from detector_eval.context import CurrentDetectorPeriod, load_period
-from detector_eval.evaluate import lium_runner
+from detector_eval.evaluate import detector_ledger, lium_runner
 from detector_eval.kings import KingOutputs, PrivateArchive
 from detector_eval.leaderboard import build_payload, load_or_create_signing_key, sign
 from detector_eval.worker import DetectorEnv, DetectorWorker, load_bans
 from humanizer_eval.billing import Accounts, BillingService, PriceCard
-from humanizer_eval.budget import open_ledger
 from humanizer_eval.config import get_settings
 from humanizer_eval.evaluation import SubmissionStore
 from humanizer_eval.intake import (
@@ -159,7 +158,7 @@ def main() -> int:
 
     # its own ledger file: the dynamic limit compares this instance's spend (not the humanizer's) with this
     # instance's miners' payments
-    led = open_ledger(s, billing_db=state / "billing.sqlite", path=state / "spend.sqlite")
+    led = detector_ledger(s, state)
     accounts = Accounts(state / "billing.sqlite")
     from humanizer_eval.ops.alerts import from_settings as alerter_from_settings
 

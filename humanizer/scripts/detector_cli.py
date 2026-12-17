@@ -76,13 +76,12 @@ def cmd_eval(a) -> int:
     if a.local:
         runner = LocalRunner()
     else:
-        from detector_eval.evaluate import OWNER_POD_PREFIX, owner_lium_registry
-        from humanizer_eval.budget import open_ledger
+        from detector_eval.evaluate import OWNER_POD_PREFIX, detector_ledger, owner_lium_registry
         from humanizer_eval.config import get_settings
         from humanizer_eval.runner.lium import LiumClient
 
         s = get_settings()
-        client = LiumClient(s.lium_api_key, open_ledger(s), owner_lium_registry(),
+        client = LiumClient(s.lium_api_key, detector_ledger(s, a.state_dir), owner_lium_registry(),
                             enabled=a.yes, floor_hours=s.lium_balance_floor_hours, max_price_per_hour=a.max_price,
                             max_hours=a.max_hours, prefix=OWNER_POD_PREFIX)  # fmt: skip
         kw = {}
@@ -164,6 +163,7 @@ def main() -> int:
     p.add_argument("--time-limit", type=int, default=3600)
     p.add_argument("--ssh-key", default=str(Path.home() / ".ssh" / "lium_sn124"))
     p.add_argument("--gpu", default="", help="tests only: a machine-name substring instead of H100/H200")
+    p.add_argument("--state-dir", default=None, help="the detector instance's state: its ledger pays the pod")
     p = sp.add_parser("crown")
     p.add_argument("--period", required=True)
     p.add_argument("--king", required=True)

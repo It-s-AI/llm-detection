@@ -68,6 +68,24 @@ def owner_lium_registry():
     return Registry(var_dir() / "detector-build" / "lium_registry.json")
 
 
+def detector_state_dir(state_dir: Path | str | None = None) -> Path:
+    """The detector instance's state (default <var>/detector-intake): its own ledger and pool live there."""
+    from humanizer_eval.paths import var_dir
+
+    return Path(state_dir) if state_dir else var_dir() / "detector-intake"
+
+
+def detector_ledger(settings, state_dir: Path | str | None = None):
+    """The detector instance's spend ledger: its own file and its own dynamic pool (this instance's spend
+    against this instance's miners' payments), never the humanizer's. The intake, the period builds and the
+    owner's evals all book here."""
+    from humanizer_eval.budget import open_ledger
+
+    state = detector_state_dir(state_dir)
+    state.mkdir(parents=True, exist_ok=True)
+    return open_ledger(settings, billing_db=state / "billing.sqlite", path=state / "spend.sqlite")
+
+
 def lium_runner(client, ssh_key: Path, **kw):
     from humanizer_eval.evaluation.runners import LiumRunner
 

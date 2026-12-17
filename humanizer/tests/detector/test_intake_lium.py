@@ -172,3 +172,30 @@ def test_payments_loop_runs_without_the_worker(tmp_path):
     t.start()
     t.join(5)
     assert not t.is_alive() and len(calls) == 3
+
+
+def test_owner_builds_and_evals_book_on_the_detector_ledger_not_the_humanizers(tmp_path, monkeypatch):
+    """build_detector_period.py and detector_cli.py eval opened the default ledger: their Lium and OpenRouter
+    spend went against the humanizer's dynamic pool instead of the detector instance's."""
+    import re
+
+    from detector_eval import evaluate
+    from humanizer_eval import budget, paths
+
+    monkeypatch.setattr(paths, "var_dir", lambda: tmp_path / "var")
+    seen = {}
+
+    def fake_open(settings=None, *, billing_db=None, path=None):
+        seen.update(billing_db=billing_db, path=path)
+        return "LED"
+
+    monkeypatch.setattr(budget, "open_ledger", fake_open)
+    assert evaluate.detector_ledger(SETTINGS) == "LED"
+    det = tmp_path / "var" / "detector-intake"
+    assert seen == {"billing_db": det / "billing.sqlite", "path": det / "spend.sqlite"}
+    evaluate.detector_ledger(SETTINGS, tmp_path / "other")
+    assert seen["path"] == tmp_path / "other" / "spend.sqlite"
+    for script in ("build_detector_period.py", "detector_cli.py", "detector_intake_server.py"):
+        src = (SCRIPTS / script).read_text()
+        assert not re.search(r"\bopen_ledger\(", src), script
+        assert "detector_ledger(" in src, script

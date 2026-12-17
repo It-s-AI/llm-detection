@@ -24,11 +24,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from detector_eval.evaluate import OWNER_POD_PREFIX, owner_lium_registry
+from detector_eval.evaluate import OWNER_POD_PREFIX, detector_ledger, owner_lium_registry
 from detector_eval.or_proxy import Proxy, serve
 from detector_eval.period import builder_rows
 from detector_eval.plan import allowed_remote, estimate_remote_usd, load_config, make_plan, set_count
-from humanizer_eval.budget import open_ledger
 from humanizer_eval.config import get_settings
 from humanizer_eval.evaluation.runners import rank_executors
 from humanizer_eval.llm.openrouter import ModelPricing, OpenRouter
@@ -89,11 +88,13 @@ def main() -> int:
     ap.add_argument("--gpu", default="H100", help="machine-name substring of the pod's GPU")
     ap.add_argument("--ssh-key", default=str(Path.home() / ".ssh" / "lium_sn124"))
     ap.add_argument("--exclude-executor", default="", help="comma-separated executor ids to skip (bad network)")
+    ap.add_argument("--state-dir", default=None, help="the detector instance's state (default <var>/detector-intake): "
+                    "its spend ledger and dynamic pool pay for the build")
     ap.add_argument("--yes", action="store_true")
     a = ap.parse_args()
 
     s = get_settings()
-    led = open_ledger(s)
+    led = detector_ledger(s, a.state_dir)  # the detector's pool, not the humanizer's
     plan = make_plan(load_config(), seed=a.seed, n_texts=a.n_texts, backends=tuple(a.backends.split(",")))
     if a.models:
         keep = set(a.models.split(","))
