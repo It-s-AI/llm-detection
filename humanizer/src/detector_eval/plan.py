@@ -1,8 +1,14 @@
 """The generation plan of a period: how many texts each model writes (``configs/detector_period.json``).
 
 ``make_plan`` turns the config into the plan ``detection/validator/period_generator.py`` runs: the human
-count, and per model its backend, its count and its request extras. Counts are split by largest
-remainder, so they always add up to the total; ``scale`` makes a pilot of the same shape.
+count, and per model its backend, its count, its request extras and how many of its texts are made in
+each mode. Counts are split by largest remainder, so they always add up to the total.
+
+Modes (owner 2026-12-17, the validator's intent): of all texts ``mode_mix`` = 25% human, 25% pure AI
+(``ai``: the model's continuation alone) and 50% mixed: ``human_then_ai`` (the human prompt, then the
+continuation) and ``in_the_middle`` (a human text whose middle the model rewrote), the latter only for the
+models that can (``in_the_middle``) and at ``in_the_middle_of_mixed`` of their mixed texts. The validator
+draws the mode at random per text; a period pins the counts, so its mix is exact.
 """
 
 from __future__ import annotations
@@ -60,13 +66,43 @@ def make_plan(cfg: dict[str, Any], *, seed: int, n_texts: int | None = None,
                                "in_the_middle": m.get("in_the_middle", False), "extra": m.get("extra", {}),
                                "max_tokens": m.get("max_tokens", 3000),
                                "sampling": m.get("sampling", {})})  # fmt: skip
+    models = [m for m in models if m["n"] > 0]
+    mix = cfg.get("mode_mix")
+    if mix:
+        _assign_modes(models, n_pure=round(n * mix["ai"]), itm_of_mixed=float(cfg["in_the_middle_of_mixed"]))
     return {
         "seed": int(seed),
         "n_human": n_human,
         "in_the_middle_frac": cfg["in_the_middle_frac"],
         "proxy": proxy,
-        "models": [m for m in models if m["n"] > 0],
+        "models": models,
     }
+
+
+def _carry(targets: list[float]) -> list[int]:
+    """Round each target so that every running sum is rounded too: the total is exact and each model is
+    within one of its own target."""
+    out, acc, done = [], 0.0, 0
+    for t in targets:
+        acc += t
+        k = round(acc) - done
+        out.append(k)
+        done += k
+    return out
+
+
+def _assign_modes(models: list[dict[str, Any]], *, n_pure: int, itm_of_mixed: float) -> None:
+    n_ai = sum(m["n"] for m in models)
+    if n_ai <= 0:
+        return
+    n_pure = min(n_pure, n_ai)
+    pure = _carry([m["n"] * n_pure / n_ai for m in models])
+    mixed = [m["n"] - a for m, a in zip(models, pure, strict=True)]
+    itm = _carry([k * itm_of_mixed if m.get("in_the_middle") else 0.0
+                  for m, k in zip(models, mixed, strict=True)])  # fmt: skip
+    for m, a, k, i in zip(models, pure, mixed, itm, strict=True):
+        i = max(0, min(i, k))
+        m["modes"] = {"ai": a, "human_then_ai": k - i, "in_the_middle": i}
 
 
 def allowed_remote(plan: dict[str, Any]) -> dict[str, int]:

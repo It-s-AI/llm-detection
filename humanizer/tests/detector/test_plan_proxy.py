@@ -95,3 +95,25 @@ def test_proxy_run_cap_and_ledger_refusal():
 def test_proxy_rejects_bad_messages():
     p = Proxy(FakeOR(), {"a/m": 900}, max_usd=1)
     assert p.handle({"model": "a/m", "messages": "x"})[0] == 400
+
+
+def test_modes_are_pinned_25_25_50():
+    """Owner 2026-12-17: 25% human, 25% pure AI, 50% mixed (human_then_ai + in_the_middle), exactly."""
+    cfg = load_config()
+    assert cfg["period_days"] == 7
+    for n in (10000, 400, 37):
+        plan = make_plan(cfg, seed=1, n_texts=n)
+        tot = {"ai": 0, "human_then_ai": 0, "in_the_middle": 0}
+        for m in plan["models"]:
+            assert sum(m["modes"].values()) == m["n"] and min(m["modes"].values()) >= 0
+            if not m.get("in_the_middle"):
+                assert m["modes"]["in_the_middle"] == 0
+            for k, v in m["modes"].items():
+                tot[k] += v
+        assert plan["n_human"] == round(n * 0.25)
+        assert tot["ai"] == round(n * 0.25)
+        assert plan["n_human"] + sum(tot.values()) == n
+    # full size: in_the_middle stays at ~15% of the mixed half, as full1 came out (739 of 5004)
+    plan = make_plan(cfg, seed=1)
+    itm = sum(m["modes"]["in_the_middle"] for m in plan["models"])
+    assert 650 <= itm <= 850

@@ -79,8 +79,10 @@ class _NoLock:
 
 
 def ai_row(model, mode, prompt_ds, segm, aug, min_len=MIN_TEXT_LENGTH, lock=None):
-    """One AI row of ``model``: ``mode`` is ``continuation`` or ``in_the_middle``. Raises on a model error.
-    ``lock`` guards what threads share (the prompt stream, the augmenter); the model call runs outside it."""
+    """One AI row of ``model``. ``mode``: ``in_the_middle``; ``ai`` / ``human_then_ai`` (a continuation, the
+    prompt dropped or kept: the plan pins the mode); ``continuation`` (the validator's random choice between
+    the two, ``merge_prompt_text``). Raises on a model error. ``lock`` guards what threads share (the prompt
+    stream, the augmenter); the model call runs outside it."""
     lock = lock or _NoLock()
     for _ in range(20):  # prompts that cannot give a long enough text are skipped, as DataGenerator
         with lock:
@@ -94,7 +96,12 @@ def ai_row(model, mode, prompt_ds, segm, aug, min_len=MIN_TEXT_LENGTH, lock=None
             sub_mode = "in_the_middle"
         else:
             completion = model(el["prompt"], text_completion_mode=True)
-            text, cnt_first_human = segm.merge_prompt_text(el["prompt"], completion)
+            if mode == "ai":  # merge_prompt_text's two branches, the plan choosing which
+                text, cnt_first_human = completion, 0
+            elif mode == "human_then_ai":
+                text, cnt_first_human = el["prompt"] + completion, len(el["prompt"].split())
+            else:
+                text, cnt_first_human = segm.merge_prompt_text(el["prompt"], completion)
             labels = [0] * cnt_first_human + [1] * (len(text.split()) - cnt_first_human)
             sub_mode = "human_then_ai" if cnt_first_human else "ai"
         with lock:
@@ -105,7 +112,8 @@ def ai_row(model, mode, prompt_ds, segm, aug, min_len=MIN_TEXT_LENGTH, lock=None
     raise RuntimeError("no usable prompt in 20 tries")
 
 
-def _counts(path):
+def _counts(path, by_mode=False):
+    """Rows already made: per model (``human`` for the human rows), or per (model, mode)."""
     n = {}
     if os.path.exists(path):
         with open(path) as f:
@@ -114,8 +122,24 @@ def _counts(path):
                     r = json.loads(line)
                 except ValueError:
                     continue
-                n[r.get("model_name") or "human"] = n.get(r.get("model_name") or "human", 0) + 1
+                k = r.get("model_name") or "human"
+                if by_mode:
+                    k = (k, r.get("mode"))
+                n[k] = n.get(k, 0) + 1
     return n
+
+
+def _todo_modes(spec, have_modes):
+    """The modes of the texts still to make, shuffled (seeded): the plan's per-mode counts minus the rows
+    already made in each mode. None for a plan without modes (the validator's random choice per text)."""
+    modes = spec.get("modes")
+    if not modes:
+        return None
+    todo = []
+    for m in ("ai", "human_then_ai", "in_the_middle"):
+        todo += [m] * max(0, int(modes.get(m, 0)) - have_modes.get((spec["name"], m), 0))
+    random.shuffle(todo)
+    return todo
 
 
 def _make_model(spec, proxy):
@@ -208,12 +232,15 @@ class Prefetcher:
 
 
 def _run_model(spec, plan, prompt_ds, segm, aug, lock, write, rep, max_failures, concurrency, drop_ollama_models,
-               prefetch=None):
+               prefetch=None, have_modes=None):
     """All texts of one model, ``concurrency`` requests at a time (each with its own sampling parameters)."""
     import copy
     from concurrent.futures import ThreadPoolExecutor, as_completed
 
-    name, need = spec["name"], spec["n"] - rep["done"]
+    name = spec["name"]
+    with lock:
+        todo = _todo_modes(spec, have_modes or {})
+    need = len(todo) if todo is not None else spec["n"] - rep["done"]
     if need <= 0:
         return
     if prefetch is not None and not prefetch.wait(name):
@@ -229,14 +256,17 @@ def _run_model(spec, plan, prompt_ds, segm, aug, lock, write, rep, max_failures,
     stop = []
     streak = [0]  # failures in a row: a model that fails 5 times running is skipped at once
 
-    def one(_):
+    def one(k):
         if stop:
             return None
         m = copy.copy(model)
         with lock:
             m.init_model()  # fresh sampling parameters per text (DataGenerator: per model and batch)
-            mode = ("in_the_middle" if m.in_the_middle_generation
-                    and random.random() < plan.get("in_the_middle_frac", 10 / 75) else "continuation")
+            if todo is not None:
+                mode = todo[k]
+            else:
+                mode = ("in_the_middle" if m.in_the_middle_generation
+                        and random.random() < plan.get("in_the_middle_frac", 10 / 75) else "continuation")
         return ai_row(m, mode, prompt_ds, segm, aug, lock=lock)
 
     with ThreadPoolExecutor(max_workers=max(1, concurrency)) as ex:
@@ -283,6 +313,7 @@ def run(plan, out, max_failures=None, drop_ollama_models=True, remote_concurrenc
     np.random.seed(plan["seed"] % 2**32)
     segm, aug = SegmentationProcesser(), DataAugmentator(0)
     have = _counts(out)
+    have_modes = _counts(out, by_mode=True)
     # each stream keeps a 100k-document shuffle buffer of the Pile: a resumed build that has its human texts
     # does not open the human one (memory: the pod's container was killed at ~15 GB on 2026-12-16)
     human_ds = HumanDataset() if plan["n_human"] > have.get("human", 0) else None
@@ -319,7 +350,7 @@ def run(plan, out, max_failures=None, drop_ollama_models=True, remote_concurrenc
                 pf = prefetch if backend == "ollama" and spec["name"] in (prefetch.ready if prefetch else {}) else None
                 try:
                     _run_model(spec, plan, prompt_ds, segm, aug, lock, write, report["models"][spec["name"]],
-                               max_failures, conc, drop_ollama_models, pf)
+                               max_failures, conc, drop_ollama_models, pf, have_modes)
                 finally:
                     if pf is not None:
                         pf.release()  # its disk slot: the next model may be pulled
