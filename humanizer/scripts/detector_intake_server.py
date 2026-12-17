@@ -113,6 +113,18 @@ def payments_loop(svc: Any, stop: threading.Event, every_s: float = 30.0) -> Non
         stop.wait(every_s)
 
 
+def king_score(state: Path, store_for, sid: str) -> float | None:
+    """A king's S from its stored record, in whichever period it was crowned: searched on disk (every period's
+    submissions), not only among the stores this process happens to have opened since it started."""
+    root = state / "periods"
+    pids = sorted(p.parent.name for p in root.glob("*/submissions") if (p / sid).is_dir()) if root.exists() else []
+    for pid in pids:
+        rec = store_for(pid).load_record(sid)
+        if rec:
+            return rec.get("crown", {}).get("s_challenger")
+    return None
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--host", default="127.0.0.1")
@@ -238,11 +250,7 @@ def main() -> int:
     lb_cache: dict[str, Any] = {}
 
     def score_of(sid: str) -> float | None:
-        for st in stores.values():
-            rec = st.load_record(sid)
-            if rec:
-                return rec.get("crown", {}).get("s_challenger")
-        return None
+        return king_score(state, store_for, sid)
 
     def leaderboard() -> dict[str, Any]:
         now = time.time()

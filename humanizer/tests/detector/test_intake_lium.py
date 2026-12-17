@@ -199,3 +199,24 @@ def test_owner_builds_and_evals_book_on_the_detector_ledger_not_the_humanizers(t
         src = (SCRIPTS / script).read_text()
         assert not re.search(r"\bopen_ledger\(", src), script
         assert "detector_ledger(" in src, script
+
+
+def test_leaderboard_score_of_a_king_is_found_after_a_restart_and_in_an_earlier_period(tmp_path):
+    """score_of searched only the stores opened since the start: S=null for every king after a restart, and for
+    a king crowned on an earlier period."""
+    from humanizer_eval.evaluation.pipeline import SubmissionStore
+
+    srv = _server()
+    key = b"k" * 32
+    state = tmp_path / "state"
+    SubmissionStore(state / "periods" / "d1" / "submissions", key).save_record("s1", {"crown": {"s_challenger": 0.61}})
+    SubmissionStore(state / "periods" / "d2" / "submissions", key).save_record("s2", {"crown": {"s_challenger": 0.7}})
+    stores = {}  # a fresh process: nothing opened yet
+
+    def store_for(pid):
+        return stores.setdefault(pid, SubmissionStore(state / "periods" / pid / "submissions", key))
+
+    assert srv.king_score(state, store_for, "s1") == 0.61
+    assert srv.king_score(state, store_for, "s2") == 0.7
+    assert srv.king_score(state, store_for, "nope") is None
+    assert srv.king_score(tmp_path / "empty", store_for, "s1") is None
