@@ -16,6 +16,7 @@ from __future__ import annotations
 import time
 import uuid
 from collections.abc import Sequence
+from pathlib import Path
 from typing import Any
 
 from humanizer_eval.billing.accounts import Accounts, BillingError
@@ -24,11 +25,14 @@ from humanizer_eval.billing.tao import WEI, SlippageTooHigh, TaoRail, usdc
 
 
 class BillingService:
-    def __init__(self, card: PriceCard, accounts: Accounts, tao: TaoRail | None = None, now=time.time):
+    def __init__(self, card: PriceCard, accounts: Accounts, tao: TaoRail | None = None, now=time.time,
+                 card_archive_root: str | Path = "configs/price_cards"):  # fmt: skip
         self.card = card
         self.accounts = accounts
         self.tao = tao
         self._now = now
+        # every card this instance ever quoted with (the detector keeps its own: configs/detector_price_cards)
+        self.card_archive_root = Path(card_archive_root)
 
     def _rail(self) -> TaoRail:
         if self.tao is None:
@@ -94,10 +98,10 @@ class BillingService:
         sha = self.accounts.hold_card(submission_id)
         if sha is None or sha == self.card.sha256:
             return self.card
-        card = card_archive().get(sha)
+        card = card_archive(self.card_archive_root).get(sha)
         if card is None:
             raise BillingError(
-                f"the price card {sha[:12]} of {submission_id}'s quote is not in configs/price_cards"
+                f"the price card {sha[:12]} of {submission_id}'s quote is not in {self.card_archive_root}"
             )
         return card
 

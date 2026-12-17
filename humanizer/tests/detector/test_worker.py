@@ -572,3 +572,47 @@ def test_approve_never_reruns_the_king_or_counts_a_failure(tmp_path):
         with pytest.raises(RuntimeError, match="not stored"):
             w.approve("s2")
     assert w.halted() is None and not (tmp_path / "infra").exists()
+
+
+def _new_card_billing(w, archive_root):
+    import copy
+
+    raw = copy.deepcopy(PriceCard.load(CARD).raw)
+    raw["version"], raw["lium"]["rate_per_hour_usd"] = "detector-2099-01-01", 9.0
+    return BillingService(PriceCard(raw), w.billing.accounts, card_archive_root=archive_root)
+
+
+def test_a_card_change_settles_held_runs_with_the_quotes_card_from_the_detector_archive(tmp_path):
+    """Held under the old card, the server restarts with a new one: the run is settled with the quote's card,
+    found in the detector's own archive (configs/detector_price_cards), not the humanizer's."""
+    import shutil
+
+    w, _ = _setup(tmp_path, FakeRunner(_answers(_period(), smart=False)))
+    _submit(w)
+    arch = tmp_path / "detector_price_cards"
+    arch.mkdir()
+    shutil.copy(CARD, arch / "old.json")
+    w.billing = _new_card_billing(w, arch)
+    assert w.run_once()["state"] == "done"
+    h = w.billing.accounts.hold("s1")
+    assert h.status == "settled" and h.charged_cents == 225  # the quote's $4.5/h, not the new $9/h
+
+
+def test_the_shipped_detector_card_is_in_the_detector_archive():
+    from humanizer_eval.billing.prices import card_archive
+
+    root = CARD.parent / "detector_price_cards"
+    assert PriceCard.load(CARD).sha256 in card_archive(root)
+
+
+def test_a_missing_quote_card_publishes_no_score(tmp_path):
+    w, _ = _setup(tmp_path, FakeRunner(_answers(_period(), smart=False)))
+    _submit(w)
+    w.billing = _new_card_billing(w, tmp_path / "empty")
+    try:
+        w.run_once()
+    except Exception:
+        pass
+    assert w.billing.accounts.hold("s1").status != "settled"
+    st = w.env.store_for("p1").status("s1") or {}
+    assert st.get("stage") not in ("done", "archiving") and "S" not in st

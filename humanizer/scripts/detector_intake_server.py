@@ -179,7 +179,9 @@ def main() -> int:
                            TaoConfig(buffer=args.tao_buffer, max_slippage=args.tao_max_slippage),
                            alert=lambda m: alerter.send(f"detector: {m}", dedupe="dtao-" + m[:40]),
                            signer_lock=var_dir() / "keys" / "tao_treasury.lock")  # fmt: skip
-    billing = BillingService(PriceCard.load(args.card), accounts, tao_rail)
+    # a quote is settled with its own card: every detector card version is kept in configs/detector_price_cards
+    billing = BillingService(PriceCard.load(args.card), accounts, tao_rail,
+                             card_archive_root=Path("configs/detector_price_cards"))
     queue = SubmissionQueue(state / "queue.sqlite")
     if args.dev_any_hotkey:
 

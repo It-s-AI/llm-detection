@@ -417,9 +417,10 @@ class DetectorWorker(QueueWorker):
                                                   "decided_at": self._now()},
                       "run": {"status": run.status, "pod_seconds": run.pod_seconds, "reason": run.reason},
                       "crown_pending": crowned}  # fmt: skip
+            # the quote's card before anything is published: a card that cannot be found leaves no score out
+            card = self.billing.card_for(row.id) if hasattr(self.billing, "card_for") else self.billing.card
             store.save_record(row.id, record)
             store.set_stage(row.id, row.hotkey, "archiving" if crowned else "done", **public)
-            card = self.billing.card_for(row.id) if hasattr(self.billing, "card_for") else self.billing.card
             st = make_statement(card, detector_words={}, judge_tokens={}, pod_hours=run.pod_seconds / 3600.0,
                                 meta={"submission_id": row.id, "period_id": ctx.period_id})  # fmt: skip
             settlement = self.billing.finish(row.id, st)
