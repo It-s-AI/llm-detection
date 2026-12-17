@@ -84,10 +84,10 @@ def _setup(tmp_path, runner, review=False):
     return w, ctx
 
 
-def _submit(w, sid="s1", hk="5Fminer", reg_block=1):
+def _submit(w, sid="s1", hk="5Fminer", reg_block=1, sha=SHA):
     q = w.billing.make_quote(hk, [30] * 80)
     w.billing.accounts.record_payment(f"tao:{sid}", hk, q["hold_cents"], 0)
-    w.queue.create(sid, hk, bundle_url="https://example.org/b.tar", bundle_sha256=SHA, bundle_bytes=10,
+    w.queue.create(sid, hk, bundle_url="https://example.org/b.tar", bundle_sha256=sha, bundle_bytes=10,
                    period_id="p1", quote_id=q["id"], hold_cents=q["hold_cents"], reg_block=reg_block)
     w.billing.start(q["id"], sid)
     w.queue.enqueue(sid)
@@ -321,3 +321,132 @@ def test_a_run_longer_than_the_hold_is_charged_the_hold(tmp_path):
     w.run_once()
     assert w.billing.accounts.hold("s1").charged_cents == 900
     assert w.billing.accounts.available("5Fminer") == 0
+
+
+# --- crowns decided against the king of now; bans hold at crown time -----------------------------------
+def _perfect(ctx):
+    return {it["id"]: json.dumps([1.0 if w.startswith("AI") else 0.0 for w in it["text"].split()])
+            for it in ctx.items}  # fmt: skip
+
+
+class BySub(FakeRunner):
+    def __init__(self, by_sid):
+        super().__init__({})
+        self.by_sid = by_sid
+
+    def run(self, sub, items, seed, workdir):
+        self.calls += 1
+        return RunOutput("ok", dict(self.by_sid[sub.submission_id]), 1800.0, "")
+
+
+class FlakyArchive(FakeArchive):
+    def __init__(self, fail=()):
+        super().__init__()
+        self.fail = set(fail)
+
+    def store(self, sid, url, sha, max_bytes):
+        if sid in self.fail:
+            raise OSError("hf down")
+        super().store(sid, url, sha, max_bytes)
+
+
+def _retry(w, sid):
+    w.queue.update(sid, state="queued", retry_at=None)
+    return w.run_once()
+
+
+def test_a_crown_that_waited_is_decided_again_against_the_newer_king(tmp_path):
+    """A won against the baseline but its archive failed; B was crowned meanwhile. A's crown used to be
+    applied on top of B without A ever meeting B."""
+    ctx = _period()
+    w, _ = _setup(tmp_path, BySub({"A": _answers(ctx, smart=True), "B": _perfect(ctx)}))
+    w.env.archive = FlakyArchive(fail={"A"})
+    _submit(w, sid="A", hk="5Fa")
+    assert w.run_once()["state"] == "paused" and w.billing.accounts.hold("A").status == "settled"
+    _submit(w, sid="B", hk="5Fb", reg_block=2, sha="cd" * 32)
+    assert w.run_once()["crowned"] is True and w._current_king_id() == "B"
+    w.env.archive.fail.clear()
+    out = _retry(w, "A")
+    assert out["crowned"] is False and w._current_king_id() == "B"
+    assert w.env.king_outputs.load("p1").submission_id == "B"
+    st = w.env.store_for("p1").status("A")
+    assert st["stage"] == "done" and st["crowned"] is False
+
+
+def _half(ctx):
+    """Right on 3 texts of 4, all AI words missed on the rest: beats the baseline, not a perfect detector."""
+    out = _perfect(ctx)
+    for k, it in enumerate(ctx.items):
+        if k % 4 == 1:
+            out[it["id"]] = json.dumps([0.1] * len(it["text"].split()))
+    return out
+
+
+def test_a_crown_that_waited_and_still_wins_is_crowned_over_the_newer_king(tmp_path):
+    ctx = _period()
+    w, _ = _setup(tmp_path, BySub({"A": _perfect(ctx), "B": _half(ctx)}))
+    w.env.archive = FlakyArchive(fail={"A"})
+    _submit(w, sid="A", hk="5Fa")
+    w.run_once()
+    _submit(w, sid="B", hk="5Fb", reg_block=2, sha="cd" * 32)
+    assert w.run_once()["crowned"] is True
+    w.env.archive.fail.clear()
+    assert _retry(w, "A")["crowned"] is True and w._current_king_id() == "A"
+    assert w.env.store_for("p1").load_record("A")["crown_redecided"]["king"] == "B"
+
+
+def test_a_hotkey_banned_while_its_crown_waited_is_not_crowned(tmp_path):
+    ctx = _period()
+    w, _ = _setup(tmp_path, BySub({"A": _answers(ctx, smart=True)}))
+    w.env.archive = FlakyArchive(fail={"A"})
+    _submit(w, sid="A", hk="5Fa")
+    w.run_once()
+    w.ban("5Fa", "abuse")
+    w.env.archive.fail.clear()
+    assert _retry(w, "A")["crowned"] is False
+    assert w._current_king_id() == BASELINE_ID
+
+
+def test_a_hotkey_banned_during_its_run_is_not_crowned(tmp_path):
+    ctx = _period()
+    w, _ = _setup(tmp_path, None)
+
+    class BanMidRun(FakeRunner):
+        def run(self, sub, items, seed, workdir):
+            w.ban("5Fa", "abuse")
+            return super().run(sub, items, seed, workdir)
+
+    w.env.runner_for = lambda sub: BanMidRun(_answers(ctx, smart=True))
+    _submit(w, sid="A", hk="5Fa")
+    assert w.run_once()["crowned"] is False and w._current_king_id() == BASELINE_ID
+
+
+def test_approve_refuses_a_banned_hotkey(tmp_path):
+    w, _ = _setup(tmp_path, FakeRunner(_answers(_period(), smart=True)), review=True)
+    _submit(w)
+    w.run_once()
+    w.ban("5Fminer", "abuse")
+    assert w.approve("s1")["crowned"] is False and w._current_king_id() == BASELINE_ID
+
+
+def test_no_decision_against_a_stale_king_when_the_king_of_now_is_unavailable(tmp_path):
+    """The king changed during the run and its answers on this period cannot be had: the challenger used to
+    be decided (and charged) against the old king's answers."""
+    ctx = _period()
+    w, _ = _setup(tmp_path, None)
+
+    class KingChangesMidRun(FakeRunner):
+        def run(self, sub, items, seed, workdir):
+            st = w._state()
+            from datetime import UTC, datetime
+
+            st.apply_crown("s9", "5Fz", datetime(2030, 1, 1, tzinfo=UTC), 0.01)  # no answers of s9 on p1
+            Path(w.env.king_state_path).write_text(st.to_json())
+            return super().run(sub, items, seed, workdir)
+
+    w.env.runner_for = lambda sub: KingChangesMidRun(_answers(ctx, smart=True))
+    _submit(w, sid="A", hk="5Fa")
+    out = w.run_once()
+    assert out["state"] == "paused"
+    assert w.billing.accounts.hold("A").status == "open"  # nothing charged
+    assert w.env.store_for("p1").load_run("A") is not None  # the pod is never paid twice

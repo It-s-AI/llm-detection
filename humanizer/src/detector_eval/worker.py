@@ -14,7 +14,9 @@ parking for the owner and the restart recovery are inherited unchanged. One subm
 6. a winner's bundle is copied to the **private** archive (encrypted; never published, DD-03) and the crown
    is applied at once (DD-04, owner 2026-12-17: presumption of innocence; the owner checks kings now and
    then and bans an abuser with ``scripts/detector_crown.py ban <hotkey>``). With ``require_review``
-   (opt-in) the crown waits for the owner's review instead (``approve|reject <id>``).
+   (opt-in) the crown waits for the owner's review instead (``approve|reject <id>``). A crown that waited (its
+   archive failed) while another was crowned is decided again against the king of now (stored answers, no
+   pod); a hotkey banned meanwhile is never crowned.
 
 A failure on our side (no pod, a pod that died, a crash of ours) is never charged, and never retried on a
 timer (owner 2026-12-17): the submission gets ONE more run at once on another executor (the failed ones
@@ -287,7 +289,8 @@ class DetectorWorker(QueueWorker):
         if settled:  # charged before a restart: its result stands; only a crown may be left to finish
             rec = store.load_record(row.id) or {}
             if rec.get("crown_pending"):
-                return self._finish_crown_step(row, ctx, store, rec)
+                with self._crown_lock:  # decided again against the king of now (_finish_crown_step)
+                    return self._finish_crown_step(row, ctx, store, rec)
             self._close(row, "done", note="recovered after settlement")
             return {"submission_id": row.id, "state": "done"}
         if h is None or h.status != "open":
@@ -339,10 +342,14 @@ class DetectorWorker(QueueWorker):
                           run: RunOutput) -> dict[str, Any]:  # fmt: skip
         result = score_outputs(ctx.items, ctx.gold, run.outputs)  # a miner error scores what it answered
         with self._crown_lock:
-            with contextlib.suppress(KingUnavailable):  # dethroned while this one ran: the king of now
+            try:  # dethroned while this one ran: the king of now
                 cur = self._king(ctx)
                 if cur.submission_id != king.submission_id:
                     king = cur
+            except KingUnavailable as e:
+                if self._current_king_id() != king.submission_id:  # never decided against a stale king:
+                    # the run stays stored, the hold open (nothing charged), tried again with the backoff
+                    return self._crown_wait(row, store, f"the current king's answers: {e}")
             verdict = self._verdict(ctx, king, run.outputs)
             crowned = verdict.crowned and run.status == "ok"
             public = {"S": round(verdict.s_challenger, 6), "S_king": round(verdict.s_king, 6),
@@ -392,6 +399,33 @@ class DetectorWorker(QueueWorker):
         pending = {"submission_id": row.id, "hotkey": row.hotkey, "period_id": ctx.period_id,
                    "h_id": ctx.h_id, "reg_block": row.reg_block, "delta": rec["crown"]["delta"],
                    "king": rec["crown"]["king"], "decided_at": rec["crown"]["decided_at"]}  # fmt: skip
+        if row.hotkey in self._bans():  # banned while it ran or waited: no crown (the run stays charged)
+            self._no_crown(row.id, row.hotkey, store, "the hotkey is banned from the detector competition")
+            self._close(row, "done", note="no crown: the hotkey is banned")
+            return {"submission_id": row.id, "state": "done", "crowned": False}
+        applied = any(e.submission_id == row.id for e in self._state().history)  # a kill after the crown
+        if not self.env.require_review and not applied and self._current_king_id() != pending["king"]:
+            # a crown that waited (its archive failed) while another was crowned: decided again against the
+            # king of now on the stored answers (no pod for the challenger), as approve() does
+            try:
+                same_period = self.env.period().period_id == ctx.period_id
+            except Exception:
+                same_period = False
+            if not same_period:
+                return self._park_settled(row, store, "the king and the period changed while its crown waited: "
+                                          "decide by hand")  # fmt: skip
+            try:
+                king = self._king(ctx)
+            except KingUnavailable as e:
+                return self._crown_wait(row, store, f"the current king's answers: {e}")
+            v = self._verdict(ctx, king, outputs)
+            if not v.crowned:
+                self._no_crown(row.id, row.hotkey, store, f"no longer beats the current king {king.submission_id}")
+                self._close(row, "done", note="no crown: a newer king was crowned meanwhile and still wins")
+                return {"submission_id": row.id, "state": "done", "crowned": False}
+            pending["delta"], pending["king"] = v.delta, king.submission_id
+            store.save_record(row.id, {**rec, "crown_redecided": {**v.to_dict(), "king": king.submission_id,
+                                                                   "decided_at": self._now()}})  # fmt: skip
         if self.env.require_review:
             from humanizer_eval.period.crypto import write_private
 
@@ -429,6 +463,14 @@ class DetectorWorker(QueueWorker):
         self._alert(f"new detector king: {pending['submission_id']} ({pending['hotkey']}), "
                     f"dS {float(pending['delta']):+.4f}", dedupe=f"dcrown-{pending['submission_id']}")  # fmt: skip
 
+    def _no_crown(self, sid: str, hotkey: str, store: SubmissionStore, why: str) -> None:
+        rec = store.load_record(sid) or {}
+        store.save_record(sid, {**rec, "crown_pending": False, "no_crown": why, "no_crown_at": self._now()})
+        cur = store.status(sid) or {}
+        skip = ("submission_id", "hotkey", "stage", "updated_at", "crowned", "note")
+        store.set_stage(sid, hotkey, "done", **{k: v for k, v in cur.items() if k not in skip},
+                        crowned=False, note=f"no crown: {why}")  # fmt: skip
+
     def approve(self, sid: str) -> dict[str, Any]:
         """The owner reviewed the code (DD-04): the crown counts, unless a newer king was crowned since and the
         winner no longer beats it (then it is decided again on the stored answers, no pod)."""
@@ -439,6 +481,10 @@ class DetectorWorker(QueueWorker):
         if run is None:
             raise RuntimeError(f"no stored run of {sid}")
         with self._crown_lock:
+            if pending["hotkey"] in self._bans():
+                self._no_crown(sid, pending["hotkey"], store, "the hotkey is banned from the detector competition")
+                p.rename(p.with_suffix(".banned"))
+                return {"submission_id": sid, "crowned": False, "why": "the hotkey is banned"}
             if self._current_king_id() != pending["king"]:
                 ctx = self.env.period()
                 if ctx.period_id != pending["period_id"]:
