@@ -240,3 +240,25 @@ def test_ban_of_a_previous_king_closes_ranks(tmp_path):
     st = KingState.from_json((tmp_path / "king_state.json").read_text())
     assert [e.submission_id for e in st.history] == [BASELINE_ID, "s9"]
 
+
+
+def test_hold_is_two_hours_at_the_max_price_and_the_rest_comes_back(tmp_path):
+    """Owner 2026-12-17: hold the maximum (2 h at the card's pod price), charge the hours used, return the rest;
+    a run longer than the hold is charged the hold at most."""
+    card = PriceCard.load(CARD)
+    assert card.raw["lium"] == {"rate_per_hour_usd": 4.5, "quote_hours": 2.0}
+    w, _ = _setup(tmp_path, FakeRunner(_answers(_period(), smart=False), seconds=900.0))  # 15 min
+    q = _submit(w)
+    assert q["hold_cents"] == 900
+    assert w.billing.accounts.available("5Fminer") == 0  # all of it held
+    w.run_once()
+    assert w.billing.accounts.hold("s1").charged_cents == 113  # 0.25 h x $4.5, rounded up
+    assert w.billing.accounts.available("5Fminer") == 900 - 113  # the rest is back on the balance
+
+
+def test_a_run_longer_than_the_hold_is_charged_the_hold(tmp_path):
+    w, _ = _setup(tmp_path, FakeRunner(_answers(_period(), smart=False), seconds=3 * 3600.0))
+    _submit(w)
+    w.run_once()
+    assert w.billing.accounts.hold("s1").charged_cents == 900
+    assert w.billing.accounts.available("5Fminer") == 0
