@@ -1,5 +1,6 @@
 """DetectorWorker end to end with fakes: queue and billing are real (sqlite), the pod is a fake runner."""
 
+import contextlib
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -609,10 +610,8 @@ def test_a_missing_quote_card_publishes_no_score(tmp_path):
     w, _ = _setup(tmp_path, FakeRunner(_answers(_period(), smart=False)))
     _submit(w)
     w.billing = _new_card_billing(w, tmp_path / "empty")
-    try:
+    with contextlib.suppress(Exception):
         w.run_once()
-    except Exception:
-        pass
     assert w.billing.accounts.hold("s1").status != "settled"
     st = w.env.store_for("p1").status("s1") or {}
     assert st.get("stage") not in ("done", "archiving") and "S" not in st
