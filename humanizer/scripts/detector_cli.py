@@ -3,6 +3,7 @@
     python scripts/detector_cli.py assemble --period d1 --seed 123
     python scripts/detector_cli.py eval --period d1 --bundle b.tar.gz --name const [--local | --yes]
     python scripts/detector_cli.py crown --period d1 --king const --challenger roberta-openai
+    python scripts/detector_cli.py king-baseline --period d1 --run roberta-openai [--state-dir var/detector-intake]
 
 Periods live in ``<var>/detector_periods/<period>/``: the builder's ``rows.jsonl``, then (``assemble``)
 ``items.enc``/``gold.enc`` (encrypted at rest with ``<var>/keys/detector_period.key``) and
@@ -103,6 +104,26 @@ def cmd_crown(a) -> int:
     return 0
 
 
+def cmd_king_baseline(a) -> int:
+    """The owner's baseline as the starting king of a period (DD-34): its stored run's answers become the
+    king's answers the intake compares challengers with."""
+    from detector_eval.context import load_period
+    from detector_eval.kings import KingOutputs, KingRunOutputs
+    from humanizer_eval.intake.worker import BASELINE_ID
+
+    d = _pdir(a.period)
+    ctx = load_period(d, _key())
+    outs = json.loads(decrypt_at_rest(_key(), (d / "runs" / a.run / "outputs.enc").read_bytes()))
+    missing = [it["id"] for it in ctx.items if it["id"] not in outs]
+    if missing:
+        raise SystemExit(f"run {a.run} has no answer for {len(missing)} texts of {a.period}")
+    state = Path(a.state_dir) if a.state_dir else var_dir() / "detector-intake"
+    ko = KingRunOutputs(a.period, ctx.h_id, BASELINE_ID, "owner-baseline", outs)
+    KingOutputs(state / "kings", _key()).save(ko)
+    print(f"baseline {a.run} is the king's answers on {a.period} ({len(outs)} texts)")
+    return 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     sp = ap.add_subparsers(dest="cmd", required=True)
@@ -128,8 +149,13 @@ def main() -> int:
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--n-boot", type=int, default=1000)
     p.add_argument("--delta-min", type=float, default=0.005)
+    p = sp.add_parser("king-baseline")
+    p.add_argument("--period", required=True)
+    p.add_argument("--run", required=True, help="a run made by `eval` on this period")
+    p.add_argument("--state-dir", default=None)
     a = ap.parse_args()
-    return {"assemble": cmd_assemble, "eval": cmd_eval, "crown": cmd_crown}[a.cmd](a)
+    cmds = {"assemble": cmd_assemble, "eval": cmd_eval, "crown": cmd_crown, "king-baseline": cmd_king_baseline}
+    return cmds[a.cmd](a)
 
 
 if __name__ == "__main__":

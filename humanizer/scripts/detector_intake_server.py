@@ -1,0 +1,193 @@
+"""The detector competition's miner API and queue worker (v5): a separate instance of the humanizer's intake.
+
+    python scripts/detector_intake_server.py --dev-any-hotkey --state-dir var/detector-intake-dev --port 8033
+
+Same API, signing, payments and queue as ``intake_server.py``; what differs:
+* the period: ``<var>/detector_periods/CURRENT`` (``detector_eval/context.py``), its own key;
+* the price card: ``configs/detector_price_card.json`` (the pod line only, DD-40);
+* the evaluation: ``detector_eval/worker.py`` (``harness_detector`` on a Lium pod, the reward, the crown);
+* closed source (DD-03): crowned bundles go to the encrypted private archive, ``/v1/kings`` is off, the
+  leaderboard (``sn32-detector-leaderboard/1``) carries hotkeys and scores only;
+* the owner reviews a winner's code before the crown counts (DD-04, ``scripts/detector_crown.py``);
+* its own state dir (queue, billing, kings), port and keys. TAO deposit addresses come from their own key
+  (``tao_deposits_detector.key``): the humanizer's instance credits its own deposit addresses, and the same
+  address watched by both would credit one payment twice.
+
+Not deployed (v5 is developed on the local branch); before a deployment decide how the dynamic spend limit
+counts this instance's miners' money (``open_ledger(billing_db=...)`` reads one billing db).
+"""
+
+from __future__ import annotations
+
+import argparse
+import logging
+import sys
+import threading
+import time
+from pathlib import Path
+from typing import Any
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from detector_eval.context import CurrentDetectorPeriod, load_period
+from detector_eval.evaluate import lium_runner
+from detector_eval.kings import KingOutputs, PrivateArchive
+from detector_eval.leaderboard import build_payload, load_or_create_signing_key, sign
+from detector_eval.worker import DetectorEnv, DetectorWorker
+from humanizer_eval.billing import Accounts, BillingService, PriceCard
+from humanizer_eval.budget import open_ledger
+from humanizer_eval.config import get_settings
+from humanizer_eval.evaluation import SubmissionStore
+from humanizer_eval.intake import (
+    IntakeLimits,
+    IntakeService,
+    MetagraphSnapshot,
+    NonceStore,
+    SubmissionQueue,
+    Verifier,
+)
+from humanizer_eval.intake.api import create_app
+from humanizer_eval.intake.hf import HubClient
+from humanizer_eval.paths import var_dir
+from humanizer_eval.period.crypto import load_or_create_key
+from humanizer_eval.runner.lium import LiumClient, Registry
+from humanizer_eval.scoring.crown import KingState
+
+GPU_MAX_PRICE = 4.5  # the humanizer's H100 limit (intake_server.py)
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--host", default="127.0.0.1")
+    ap.add_argument("--port", type=int, default=8033)
+    ap.add_argument("--state-dir", type=Path, default=None, help="default <var>/detector-intake")
+    ap.add_argument("--period", default=None, help="fixed period (default: detector_periods/CURRENT)")
+    ap.add_argument("--card", type=Path, default=Path("configs/detector_price_card.json"))
+    ap.add_argument("--metagraph", type=Path, default=None)
+    ap.add_argument("--dev-any-hotkey", action="store_true")
+    ap.add_argument("--netuid", type=int, default=32)
+    ap.add_argument("--n-boot", type=int, default=1000)
+    ap.add_argument("--delta-min", type=float, default=0.005)
+    ap.add_argument("--no-review", action="store_true", help="development only: crowns count without review")
+    ap.add_argument("--closed", action="store_true", help="read-only")
+    ap.add_argument("--mode", choices=("prod", "test"), default="test")
+    ap.add_argument("--max-evals-per-day", type=int, default=None)
+    ap.add_argument("--no-worker", action="store_true")
+    args = ap.parse_args()
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
+    if (args.metagraph is None) == (not args.dev_any_hotkey):
+        raise SystemExit("give exactly one of --metagraph, --dev-any-hotkey")
+
+    s = get_settings()
+    state = args.state_dir or (var_dir() / "detector-intake")
+    state.mkdir(parents=True, exist_ok=True)
+    key = load_or_create_key(var_dir() / "keys" / "detector_period.key")
+    periods = var_dir() / "detector_periods"
+    if args.period:
+        fixed = load_period(periods / args.period, key)
+
+        def period():
+            return fixed
+    else:
+        period = CurrentDetectorPeriod(periods, key)
+    stores: dict[str, SubmissionStore] = {}
+
+    def store_for(pid: str) -> SubmissionStore:
+        return stores.setdefault(pid, SubmissionStore(state / "periods" / pid / "submissions", key))
+
+    led = open_ledger(s, billing_db=state / "billing.sqlite")
+    accounts = Accounts(state / "billing.sqlite")
+    tao_rail = None
+    if args.mode == "prod":
+        from intake_server import load_or_create_secret  # scripts/ is on sys.path when run as a script
+
+        from humanizer_eval.billing.evm import ForeverMoneyBaseRoute, RouteConfig
+        from humanizer_eval.billing.tao import TaoConfig, TaoRail
+
+        rc = RouteConfig(**{k: v for k, v in (("bittensor_rpc", s.tao_rpc), ("base_rpc", s.base_rpc)) if v})
+        route = ForeverMoneyBaseRoute(load_or_create_secret(var_dir() / "keys" / "tao_treasury.key"), rc)
+        tao_rail = TaoRail(state / "tao.sqlite", route,
+                           load_or_create_secret(var_dir() / "keys" / "tao_deposits_detector.key"), accounts,
+                           TaoConfig())  # fmt: skip
+    billing = BillingService(PriceCard.load(args.card), accounts, tao_rail)
+    queue = SubmissionQueue(state / "queue.sqlite")
+    if args.dev_any_hotkey:
+
+        def registration(hk):
+            return 0
+
+        def is_registered(hk, reg):
+            return True
+
+        snap = None
+    else:
+        snap = MetagraphSnapshot(args.metagraph, netuid=args.netuid)
+        registration, is_registered = snap.registration, snap.is_registered
+    hub = HubClient(read_token=s.hf_read_token or None, read_account=s.hf_read_account or None)
+    secret_key = load_or_create_key(var_dir() / "keys" / "detector_intake_secrets.key")
+    limits = IntakeLimits(max_evals_per_day=args.max_evals_per_day, submissions_open=not args.closed,
+                          closed_message="detector submissions are not open yet")  # fmt: skip
+    svc = IntakeService(queue, billing, period, store_for, registration, limits=limits,
+                        commitment=None if snap is None else snap.commitment, hub=hub, secret_key=secret_key,
+                        about={"mode": args.mode, "competition": "detector", "netuid": args.netuid,
+                               "closed_source": True},
+                        uid=None if snap is None else snap.uid)  # fmt: skip
+    client = LiumClient(s.lium_api_key, led, Registry(var_dir() / "lium" / "registry.json"),
+                        enabled=s.lium_enabled, floor_hours=s.lium_balance_floor_hours,
+                        max_price_per_hour=GPU_MAX_PRICE, max_hours=3)  # fmt: skip
+    runner = lium_runner(client, Path.home() / ".ssh" / "humeval_lium_ed25519")
+    env = DetectorEnv(
+        period=period,
+        store_for=store_for,
+        runner_for=lambda sub: runner,
+        king_outputs=KingOutputs(state / "kings", key),
+        king_state_path=state / "king_state.json",
+        archive=PrivateArchive(state / "archive", key),
+        key=key,
+        workdir=state / "work",
+        crown_kw={"n_boot": args.n_boot, "alpha": 0.05, "delta_min": args.delta_min},
+        require_review=not args.no_review,
+        is_registered=is_registered,
+        hub=hub,
+        secret_key=secret_key,
+    )
+    from humanizer_eval.ops.alerts import from_settings as alerter_from_settings
+
+    alerter = alerter_from_settings(state_path=state / "alerts_state.json")
+    worker = DetectorWorker(queue, svc, billing, env, alerter=alerter)
+    stop = threading.Event()
+    if not args.no_worker:
+        threading.Thread(target=worker.serve, args=(stop,), kwargs={"idle_s": 5}, daemon=True).start()
+
+    lb_key = load_or_create_signing_key(var_dir() / "keys" / "detector_leaderboard_ed25519.key")
+    lb_cache: dict[str, Any] = {}
+
+    def score_of(sid: str) -> float | None:
+        for st in stores.values():
+            rec = st.load_record(sid)
+            if rec:
+                return rec.get("crown", {}).get("s_challenger")
+        return None
+
+    def leaderboard() -> dict[str, Any]:
+        now = time.time()
+        if lb_cache.get("t", 0) < now - 60:
+            sp = env.king_state_path
+            st = KingState.from_json(sp.read_text()) if sp.exists() else None
+            lb_cache.update(t=now, env=sign(build_payload(st, score_of, netuid=args.netuid, now=now,
+                                                          is_registered=is_registered), lb_key))  # fmt: skip
+        return lb_cache["env"]
+
+    verifier = Verifier(NonceStore(state / "nonces.sqlite", ttl=600), max_skew=300)
+    app = create_app(svc, verifier, leaderboard=leaderboard, kings=None)  # closed source: no /v1/kings
+    import uvicorn
+
+    try:
+        uvicorn.run(app, host=args.host, port=args.port, log_level="info")
+    finally:
+        stop.set()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

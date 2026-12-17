@@ -1,0 +1,76 @@
+"""The owner's review of a detector crown (detector-spec DD-04): nobody else reads a king's code.
+
+    python scripts/detector_crown.py list   [--state-dir var/detector-intake]
+    python scripts/detector_crown.py unpack <submission_id> --to /secure/dir   # decrypt the bundle to read it
+    python scripts/detector_crown.py approve <submission_id>
+    python scripts/detector_crown.py reject <submission_id> --reason "reads the gold from the filesystem"
+
+``approve`` applies the crown (decided again on the stored answers if a newer king came since); ``reject``
+refuses it (the run was charged like any run). Run it on the evaluator's host with the server's state dir.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from detector_eval.context import CurrentDetectorPeriod
+from detector_eval.kings import KingOutputs, PrivateArchive
+from detector_eval.worker import DetectorEnv, DetectorWorker
+from humanizer_eval.evaluation import SubmissionStore
+from humanizer_eval.intake import SubmissionQueue
+from humanizer_eval.paths import var_dir
+from humanizer_eval.period.crypto import load_or_create_key
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("cmd", choices=("list", "unpack", "approve", "reject"))
+    ap.add_argument("sid", nargs="?")
+    ap.add_argument("--state-dir", type=Path, default=None)
+    ap.add_argument("--to", type=Path, default=None)
+    ap.add_argument("--reason", default="")
+    a = ap.parse_args()
+    state = a.state_dir or (var_dir() / "detector-intake")
+    key = load_or_create_key(var_dir() / "keys" / "detector_period.key")
+    archive = PrivateArchive(state / "archive", key)
+    reviews = state / "reviews"
+    if a.cmd == "list":
+        for p in sorted(reviews.glob("*.json")):
+            print(json.dumps(json.loads(p.read_text())))
+        return 0
+    if not a.sid:
+        raise SystemExit("give a submission id")
+    if a.cmd == "unpack":
+        if a.to is None:
+            raise SystemExit("--to: a private directory to decrypt the bundle into")
+        a.to.mkdir(parents=True, exist_ok=True, mode=0o700)
+        print(archive.open_to(a.sid, a.to / f"{a.sid}.tar"))
+        return 0
+    env = DetectorEnv(
+        period=CurrentDetectorPeriod(var_dir() / "detector_periods", key),
+        store_for=lambda pid: SubmissionStore(state / "periods" / pid / "submissions", key),
+        runner_for=lambda sub: (_ for _ in ()).throw(RuntimeError("no pod runs from the review tool")),
+        king_outputs=KingOutputs(state / "kings", key),
+        king_state_path=state / "king_state.json",
+        archive=archive,
+        key=key,
+        workdir=state / "work",
+    )
+    w = DetectorWorker(SubmissionQueue(state / "queue.sqlite"), SimpleNamespace(enqueue_ready=lambda: None), None, env)
+    if a.cmd == "approve":
+        print(json.dumps(w.approve(a.sid)))
+    else:
+        if not a.reason:
+            raise SystemExit("--reason: what the code does wrong (kept in the private record)")
+        print(json.dumps(w.reject(a.sid, a.reason)))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

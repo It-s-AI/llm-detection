@@ -89,5 +89,6 @@ ignore = ["S101", "RUF001", "RUF002", "RUF003", "SIM905"]  # SIM905: "a b c".spl
 # detector competition (v5): the period's seeded shuffle; the local runner runs the harness as a subprocess
 "src/detector_eval/period.py" = ["S311", "E501"]
 "src/detector_eval/evaluate.py" = ["S603"]
+"src/detector_eval/worker.py" = ["E501"]
 # dev-only local runner of trusted bundles (harness/run.py as a subprocess)
 "src/humanizer_eval/evaluation/runners.py" = ["S603"]

@@ -1,0 +1,85 @@
+"""The current period of the detector competition, as the intake and the worker see it.
+
+A period directory (``detector_eval/period.py``: ``items.enc``, ``gold.enc``, ``manifest.json``) is loaded
+into a ``DetectorPeriod``. It offers what ``IntakeService`` reads from a humanizer ``PeriodContext``
+(``period_id``, ``n``, ``detectors``, ``input_words()``), so the same intake serves both competitions; the
+quote of the detector card has no per-word lines, so the word counts only fill the interface.
+
+The current period is the one named in ``<periods>/CURRENT`` (one line, the period id), as the humanizer's.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import threading
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from detector_eval.period import load
+
+
+@dataclass
+class DetectorPeriod:
+    period_id: str
+    items: list[dict[str, Any]]
+    gold: dict[str, dict[str, Any]]
+    seed: int
+    dir: Path | None = None
+    detectors: tuple[str, ...] = ()  # no paid detectors in this competition (IntakeService reads it)
+    meta: dict[str, Any] = field(default_factory=dict)
+
+    @property
+    def n(self) -> int:
+        return len(self.items)
+
+    @property
+    def h_id(self) -> str:
+        """Fingerprint of the texts: a king run made on other texts is never reused."""
+        h = hashlib.sha256()
+        for it in self.items:
+            h.update(it["id"].encode())
+            h.update(b"\0")
+            h.update(it["text"].encode())
+            h.update(b"\0")
+        return h.hexdigest()[:16]
+
+    def input_words(self) -> list[int]:
+        return [len(it["text"].split()) for it in self.items]
+
+
+def period_seed(period_id: str) -> int:
+    """The crown's bootstrap seed, fixed by the period (anyone can recompute the verdict after the reveal)."""
+    return int(hashlib.sha256(f"sn32-detector/{period_id}".encode()).hexdigest()[:8], 16)
+
+
+def load_period(pdir: Path, key: bytes) -> DetectorPeriod:
+    items, gold = load(pdir, key)
+    return DetectorPeriod(pdir.name, items, gold, period_seed(pdir.name), dir=pdir)
+
+
+class CurrentDetectorPeriod:
+    """``<periods>/CURRENT`` -> the loaded period, reloaded when the name changes."""
+
+    def __init__(self, periods: Path, key: bytes,
+                 loader: Callable[[Path, bytes], DetectorPeriod] = load_period):  # fmt: skip
+        self.periods = Path(periods)
+        self.key = key
+        self.loader = loader
+        self._cache: dict[str, DetectorPeriod] = {}
+        self._lock = threading.Lock()
+
+    def _get(self, pid: str) -> DetectorPeriod:
+        with self._lock:
+            if pid not in self._cache:
+                self._cache = {pid: self.loader(self.periods / pid, self.key), **self._cache}
+                for old in list(self._cache)[2:]:  # the current and the previous period stay loaded
+                    del self._cache[old]
+            return self._cache[pid]
+
+    def __call__(self) -> DetectorPeriod:
+        pid = (self.periods / "CURRENT").read_text().strip()
+        if not pid or "/" in pid or pid.startswith("."):
+            raise RuntimeError("periods/CURRENT must name a period directory")
+        return self._get(pid)
