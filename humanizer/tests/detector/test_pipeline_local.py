@@ -165,7 +165,7 @@ def test_generator_cuts_a_partial_last_row(tmp_path):
     src = (Path(__file__).resolve().parents[3] / "detection" / "validator" / "period_generator.py").read_text()
     fn = next(n for n in ast.parse(src).body if isinstance(n, ast.FunctionDef) and n.name == "_drop_partial_tail")
     ns = {"os": os}
-    exec(compile(ast.Module([fn], []), "period_generator", "exec"), ns)  # noqa: S102
+    exec(compile(ast.Module([fn], []), "period_generator", "exec"), ns)
     p = tmp_path / "rows.jsonl"
     good = '{"a": 1}\n' + '{"b": ' + "x" * 70000 + "}\n"
     p.write_text(good + '{"c": "cut' + "y" * 100000)

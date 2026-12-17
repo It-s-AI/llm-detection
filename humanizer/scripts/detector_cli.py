@@ -76,9 +76,9 @@ def cmd_eval(a) -> int:
     if a.local:
         runner = LocalRunner()
     else:
+        from detector_eval.evaluate import OWNER_POD_PREFIX, owner_lium_registry
         from humanizer_eval.budget import open_ledger
         from humanizer_eval.config import get_settings
-        from detector_eval.evaluate import OWNER_POD_PREFIX, owner_lium_registry
         from humanizer_eval.runner.lium import LiumClient
 
         s = get_settings()
