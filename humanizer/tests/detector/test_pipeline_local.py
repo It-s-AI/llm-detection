@@ -91,3 +91,28 @@ def test_assemble_load_and_run(tmp_path):
     v = crown_test(word_table(ids, labels, results["const"][0].outputs),
                    word_table(ids, labels, results["smart"][0].outputs), seed=0, n_boot=200)  # fmt: skip
     assert v.crowned
+
+
+def test_assemble_leaves_no_plaintext_gold(tmp_path):
+    """rows.jsonl (texts + per-word labels) stayed in plaintext next to items.enc/gold.enc for the period."""
+    import importlib.util
+    import stat
+    import sys
+    from pathlib import Path
+
+    scripts = Path(__file__).resolve().parents[2] / "scripts"
+    sys.path.insert(0, str(scripts))
+    spec = importlib.util.spec_from_file_location("detector_cli", scripts / "detector_cli.py")
+    cli = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cli)
+    key = b"k" * 32
+    d = tmp_path / "p"
+    d.mkdir()
+    (d / "rows.jsonl").write_text("".join(json.dumps(r) + "\n" for r in _rows()))
+    m1 = cli.assemble_period(d, 3, "p0", key)
+    assert not (d / "rows.jsonl").exists()
+    enc = d / "rows.jsonl.enc"
+    assert stat.S_IMODE(enc.stat().st_mode) == 0o600 and b"text_auged" not in enc.read_bytes()
+    assert cli.assemble_period(d, 3, "p0", key) == m1  # again, from the encrypted copy
+    items, _ = load(d, key)
+    assert len(items) == 40

@@ -8,7 +8,7 @@
 
 Periods live in ``<var>/detector_periods/<period>/``: the builder's ``rows.jsonl``, then (``assemble``)
 ``items.enc``/``gold.enc`` (encrypted at rest with ``<var>/keys/detector_period.key``) and
-``manifest.json``; ``eval`` writes ``runs/<name>/{outputs.json, result.json}`` (outputs encrypted too:
+``manifest.json``, the rows themselves encrypted to ``rows.jsonl.enc`` (the plaintext removed); ``eval`` writes ``runs/<name>/{outputs.json, result.json}`` (outputs encrypted too:
 they are a miner's predictions on hidden data).
 """
 
@@ -26,6 +26,7 @@ from detector_eval.evaluate import LocalRunner, lium_runner, score_outputs
 from detector_eval.metric import word_table
 from detector_eval.period import assemble, load, write
 from detector_eval.plan import load_config
+from detector_eval.worker import scrub_workdir
 from humanizer_eval.evaluation.runners import Submission
 from humanizer_eval.paths import var_dir
 from humanizer_eval.period.crypto import decrypt_at_rest, encrypt_at_rest, load_or_create_key, write_private
@@ -39,13 +40,25 @@ def _pdir(p: str) -> Path:
     return var_dir() / "detector_periods" / p
 
 
-def cmd_assemble(a) -> int:
-    d = _pdir(a.period)
-    rows = [json.loads(x) for x in (d / "rows.jsonl").read_text().splitlines() if x.strip()]
+def assemble_period(d: Path, seed: int, period_id: str, key: bytes) -> dict:
+    """The builder's rows -> ``items.enc``/``gold.enc``/``manifest.json``. The plaintext ``rows.jsonl`` (texts,
+    per-word labels, models: the whole answer key) is then encrypted to ``rows.jsonl.enc`` and removed, so
+    no plaintext gold stays next to the encrypted period; a second assemble reads the encrypted copy."""
+    plain, enc = d / "rows.jsonl", d / "rows.jsonl.enc"
+    text = plain.read_text() if plain.exists() else decrypt_at_rest(key, enc.read_bytes()).decode()
+    rows = [json.loads(x) for x in text.splitlines() if x.strip()]
     cfg = load_config()
     tiers = {m["name"]: t for t, v in cfg["proprietary_tiers"].items() for m in v["models"]}
-    items, gold, manifest = assemble(rows, seed=a.seed, period_id=a.period, tiers=tiers)
-    write(d, items, gold, manifest, _key())
+    items, gold, manifest = assemble(rows, seed=seed, period_id=period_id, tiers=tiers)
+    write(d, items, gold, manifest, key)
+    if plain.exists():
+        write_private(enc, encrypt_at_rest(key, text.encode()))
+        plain.unlink()
+    return manifest
+
+
+def cmd_assemble(a) -> int:
+    manifest = assemble_period(_pdir(a.period), a.seed, a.period, _key())
     print(json.dumps(manifest, indent=1))
     return 0
 
@@ -75,8 +88,12 @@ def cmd_eval(a) -> int:
             kw["rank"] = lambda ex: rank_executors(ex, a.max_price, gpus=(a.gpu,))
         runner = lium_runner(client, Path(a.ssh_key), max_price=a.max_price, max_hours=a.max_hours,
                              time_limit_s=a.time_limit, **kw)  # fmt: skip
-    r = runner.run(sub, items, seed=a.seed, workdir=run_dir / "work")
     run_dir.mkdir(parents=True, exist_ok=True)
+    run_dir.chmod(0o700)
+    try:
+        r = runner.run(sub, items, seed=a.seed, workdir=run_dir / "work")
+    finally:  # the period's texts and the plaintext answers: kept encrypted only (outputs.enc)
+        scrub_workdir(run_dir / "work")
     write_private(run_dir / "outputs.enc", encrypt_at_rest(_key(), json.dumps(r.outputs).encode()))
     res = {"status": r.status, "reason": r.reason, "pod_seconds": r.pod_seconds, "cost_usd": r.cost_usd,
            "meta": {k: v for k, v in (r.meta or {}).items() if k in ("seconds", "n_items", "n_outputs", "n_invalid",

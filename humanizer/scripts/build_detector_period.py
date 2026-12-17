@@ -102,6 +102,7 @@ def main() -> int:
         plan["n_human"] = a.n_human
     out_dir = var_dir() / "detector_periods" / a.period
     out_dir.mkdir(parents=True, exist_ok=True)
+    out_dir.chmod(0o700)  # rows.jsonl is the period's plaintext answer key until `detector_cli.py assemble`
     (out_dir / "plan.json").write_text(json.dumps(plan, indent=1))
     pricing = ModelPricing(cache_path=var_dir() / "openrouter_prices.json")
     have: dict[str, int] = {}
@@ -237,6 +238,7 @@ def main() -> int:
                     try:
                         tmp = out_dir / (f + ".fetch")
                         sess.get(f"/work/{f}", tmp, timeout=900)
+                        tmp.chmod(0o600)
                         old = out_dir / f
                         # never replace the rows with fewer (a pod that lost its file must not erase what we have)
                         if f != "rows.jsonl" or not old.exists() or tmp.stat().st_size >= old.stat().st_size:
