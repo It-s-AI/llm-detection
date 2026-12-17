@@ -58,7 +58,8 @@ def make_plan(cfg: dict[str, Any], *, seed: int, n_texts: int | None = None,
             for m, k in zip(ms, _split(k_tier, [m.get("weight", 1) for m in ms]), strict=True):
                 models.append({"name": m["name"], "backend": "remote", "n": k, "tier": tier,
                                "in_the_middle": m.get("in_the_middle", False), "extra": m.get("extra", {}),
-                               "max_tokens": m.get("max_tokens", 3000)})  # fmt: skip
+                               "max_tokens": m.get("max_tokens", 3000),
+                               "sampling": m.get("sampling", {})})  # fmt: skip
     return {
         "seed": int(seed),
         "n_human": n_human,

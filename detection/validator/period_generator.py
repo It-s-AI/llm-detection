@@ -121,7 +121,8 @@ def _counts(path):
 def _make_model(spec, proxy):
     if spec["backend"] == "remote":
         return RemoteModel(spec["name"], base_url=proxy, in_the_middle_generation=spec.get("in_the_middle", False),
-                           extra=spec.get("extra"), num_predict=spec.get("max_tokens", 3000))
+                           extra=spec.get("extra"), num_predict=spec.get("max_tokens", 3000),
+                           sampling=spec.get("sampling"))
     from detection.validator.text_completion import OllamaModel  # needs langchain_ollama and a server
 
     class BoundedOllama(OllamaModel):

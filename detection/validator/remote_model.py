@@ -36,12 +36,15 @@ class RemoteModelError(RuntimeError):
 
 class RemoteModel:
     def __init__(self, model_name, base_url="http://127.0.0.1:8765", num_predict=3000,
-                 in_the_middle_generation=False, extra=None, max_attempts=3, timeout=300):
+                 in_the_middle_generation=False, extra=None, max_attempts=3, timeout=300, sampling=None):
         self.model_name = model_name
         self.base_url = base_url.rstrip("/")
         self.num_predict = num_predict
         self.in_the_middle_generation = in_the_middle_generation
         self.extra = dict(extra or {})  # per-model request fields of the plan, e.g. {"reasoning": {...}}
+        # per-model limits of the sampling draw: {"top_p": false} (Kimi K3.1 Pro answers 400 to any top_p),
+        # {"min_temperature": 0.3} (Mistral Large 4 at temperature 0 loops in its reasoning: empty texts)
+        self.sampling = dict(sampling or {})
         self.max_attempts = max_attempts
         self.timeout = timeout
         self.params = {}
@@ -53,7 +56,10 @@ class RemoteModel:
         top_p = float(np.random.uniform(low=0.5, high=1))
         if random.random() < 0.1:
             temperature = 0.0
+        temperature = max(temperature, float(self.sampling.get("min_temperature", 0.0)))
         self.params = {"temperature": temperature, "top_p": top_p}
+        if self.sampling.get("top_p") is False:
+            del self.params["top_p"]
 
     def _chat(self, messages) -> str:
         body = {"model": self.model_name, "messages": messages, "max_tokens": self.num_predict,
