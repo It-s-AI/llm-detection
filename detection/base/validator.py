@@ -138,10 +138,9 @@ class BaseValidatorNeuron(BaseNeuron):
             Exception: For unforeseen errors during the miner's operation, which are logged for diagnosis.
         """
 
-        # Check that validator is registered on the network.
-        self.sync()
-
-        bt.logging.info(f"Validator starting at block: {self.block}")
+        # The registration check and the first sync run inside the loop's guarded step: an RPC error at
+        # start (a node still catching up after a restart) is retried there instead of ending the thread.
+        bt.logging.info("Validator starting")
 
         # This loop maintains the validator's operations until intentionally stopped. v5: no queries to the
         # miners any more (the online detection mechanism is retired); the loop only syncs the metagraph and

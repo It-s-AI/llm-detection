@@ -45,5 +45,9 @@ class Validator(BaseValidatorNeuron):
 # The main function parses the configuration and runs the validator.
 if __name__ == "__main__":
     with Validator() as validator:
-        while True:
+        # the weight-setting loop runs in a daemon thread: if it ever ends, the process exits so that pm2
+        # restarts it (a live process that no longer sets weights looks healthy)
+        while validator.thread is None or validator.thread.is_alive():
             time.sleep(60)
+        bt.logging.error("the validator loop ended: exiting for a restart")
+        raise SystemExit(1)
