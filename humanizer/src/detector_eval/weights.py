@@ -1,13 +1,10 @@
-"""PLACEHOLDER — the detector competition's share of the validator's weights is NOT decided (detector-spec
-DD-02). Nothing here is wired into the validator; ``DETECTOR_SHARE`` stays ``None`` until the owner decides.
+"""The detector competition's share of the validator's weights (detector-spec DD-02, owner 2026-12-17).
 
-When it is decided, the validator (``detection/validator/``, next to ``humanizer_mechanism.py``) will:
-1. fetch ``/v1/leaderboard`` of the detector evaluator and check it with ``detector_eval.leaderboard.verify``
-   (pinned public key, subnet, ``mechid`` 2, expiry, ``seq`` never going back);
-2. give ``DETECTOR_SHARE`` of its weights to the kings by ``payout_shares`` (85/10/5, missing slots to the
-   current king), the rest as today.
-
-Until then ``detector_weights`` returns ``{}`` whatever it is given: the validator's weights do not change.
+The humanizer and detector competitions get 50% each; the v1-v4 axon detection mechanism is retired. The
+validator applies it in ``detection/validator/humanizer_mechanism.py`` (``DETECTOR_SHARE``, ``combine``):
+it fetches ``/v1/detector/leaderboard``, checks it like the humanizer's (pinned key, subnet, ``mechid`` 2,
+expiry, ``seq`` never going back) and gives 85/10/5 to the kings; a competition with no king gives its half
+to the other. ``detector_weights`` is the same rule on the evaluator's side (displays, tests).
 """
 
 from __future__ import annotations
@@ -16,15 +13,13 @@ from typing import Any
 
 from humanizer_eval.scoring.crown import payout_shares
 
-#: share of all weights for the detector competition's kings; None = not decided (DD-02): no weights
-DETECTOR_SHARE: float | None = None
+#: share of all weights for the detector competition's kings (the validator's DETECTOR_SHARE)
+DETECTOR_SHARE: float = 0.5
 
 
-def detector_weights(
-    payload: dict[str, Any] | None, share: float | None = DETECTOR_SHARE
-) -> dict[str, float]:
-    """``{hotkey: weight}`` for a verified detector leaderboard payload; ``{}`` while DD-02 is open."""
-    if share is None or not payload:
+def detector_weights(payload: dict[str, Any] | None, share: float = DETECTOR_SHARE) -> dict[str, float]:
+    """``{hotkey: weight}`` for a verified detector leaderboard payload (no king: ``{}``)."""
+    if not payload:
         return {}
     if not 0.0 < share <= 1.0:
         raise ValueError("DETECTOR_SHARE must be in (0, 1]")

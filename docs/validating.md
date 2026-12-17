@@ -130,6 +130,17 @@ pm2 start run.sh --name llm_detection_validators_autoupdate -- --wallet.name YOU
 ```
 
 
+## v5: the detector competition replaces axon detection
+
+From v5 a validator sets its weights from two signed leaderboards only, 50/50: the **humanizer
+competition** (`/v1/leaderboard`, schema `sn32-humanizer-leaderboard/2`) and the **detector competition**
+(`/v1/detector/leaderboard`, schema `sn32-detector-leaderboard/1`, its own pinned key). Each gives 85/10/5
+to its current and two previous kings; a competition with no king to pay gives its half to the other, and
+with no king at all the weights are spread evenly. The validator no longer generates texts or queries the
+miners: **no GPU and no Ollama are needed any more** (the sections above about drivers and models are for
+v4 and older). New flags: `--detector.disable`, `--detector.urls`, `--detector.public_key`,
+`--neuron.loop_sleep_s` (60). The v4 query flags are still accepted and ignored.
+
 ## Humanizer competition (v4)
 
 From v4 the subnet runs two competitions on **one** set of weights; there is no second mechanism.

@@ -15,18 +15,22 @@
 
 </div>
 
-## v4: two competitions, one set of weights <!-- omit in toc -->
+## v5: two competitions, one set of weights <!-- omit in toc -->
 
-* **Detection** (this repository's miners and validators, unchanged): 65% of every validator's weights.
-* **Humanizer competition**: 35%, split 85/10/5 between the current king and the two previous kings.
+* **Detector competition** (new in v5): 50% of every validator's weights, split 85/10/5 between the current
+  king and the two previous kings. Miners submit an AI-text detector (per-word probabilities); the subnet
+  owner's evaluator scores it on a weekly period of human and AI texts (open-source and proprietary models)
+  with the validator's reward. Closed source: only the owner sees the submitted detectors. Miner guide:
+  [`humanizer/docs/detector-miners.md`](humanizer/docs/detector-miners.md).
+* **Humanizer competition**: 50%, split 85/10/5 between the current king and the two previous kings.
   Miners submit a model that rewrites AI text so that commercial AI detectors take it for human writing
-  while the meaning and quality are kept. The subnet owner's evaluator judges every submission and
-  publishes who the kings are in a signed leaderboard; the split and the shares are fixed in the validator
-  code, and validators apply them without running anything new. While no miner is king, the 35% goes to
-  detection. The evaluator's code, rules and miner guide are in
-  [`humanizer/`](humanizer) ([rules](humanizer/docs/rules.md), [miners](humanizer/docs/miners.md),
-  [validators](humanizer/docs/validators.md)). A one-page overview of the subnet:
-  [`overview.pdf`](humanizer/docs/overview/overview.pdf).
+  while the meaning and quality are kept ([rules](humanizer/docs/rules.md), [miners](humanizer/docs/miners.md),
+  [validators](humanizer/docs/validators.md)).
+* **The axon detection mechanism of v1-v4 is retired**: validators no longer query the miners' axons and
+  no longer need a GPU or Ollama. Both competitions publish their kings in signed leaderboards; the split
+  and the shares are fixed in the validator code. A competition with no king gives its half to the other.
+
+A one-page overview of the subnet: [`overview.pdf`](humanizer/docs/overview/overview.pdf).
 
 # About
 

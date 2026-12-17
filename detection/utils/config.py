@@ -130,6 +130,36 @@ def add_args(cls, parser):
         )
 
         parser.add_argument(
+            "--detector.disable",
+            action="store_true",
+            help="Leave the detector competition out of the weights (not recommended: your weights then "
+            "differ from the other validators').",
+            default=False,
+        )
+
+        parser.add_argument(
+            "--detector.urls",
+            type=str,
+            help="Comma-separated URLs of the signed detector leaderboard (default: built-in list).",
+            default="",
+        )
+
+        parser.add_argument(
+            "--detector.public_key",
+            type=str,
+            help="Hex ed25519 public key of the detector leaderboard signer (default: built-in).",
+            default="",
+        )
+
+        parser.add_argument(
+            "--neuron.loop_sleep_s",
+            type=int,
+            help="Seconds between two syncs of the validator loop (v5: it only syncs and sets weights).",
+            default=60,
+        )
+
+        # kept so that existing run scripts keep working; unused since v5 (no queries to the miners)
+        parser.add_argument(
             "--neuron.num_concurrent_forwards",
             type=int,
             help="The number of concurrent forwards running at any time.",

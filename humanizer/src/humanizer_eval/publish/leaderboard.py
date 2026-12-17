@@ -1,12 +1,13 @@
 """Signed leaderboard of the humanizer competition (D-12, D-92): who its kings are.
 
-The weights themselves are constants of the validator code (owner's decision 2026-12-05): detection 65%,
-humanizer 35%, and inside the humanizer part 85/10/5 to the current king and the two previous distinct
-kings, the shares of missing slots to the current king. Nothing is burned. The evaluator only tells the
+The weights themselves are constants of the validator code: from v5 (owner's decision 2026-12-17) the
+humanizer and the detector competitions get 50% each (before: detection 65%, humanizer 35%), and inside each
+part 85/10/5 to the current king and the two previous distinct kings, the shares of missing slots to the
+current king. Nothing is burned. The evaluator only tells the
 validators who the kings are: their hotkeys, newest first, signed with a dedicated ed25519 key. Validators
 pin its public key, check the signature, the subnet, the competition id ("mechid": 1, a label), the expiry
 and that the sequence number never goes back; with no king (the owner's baseline reigns) or no valid
-leaderboard ever received, the humanizer part goes to detection.
+leaderboard ever received, the humanizer part goes to the other competition.
 
 Envelope (JSON)::
 

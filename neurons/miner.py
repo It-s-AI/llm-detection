@@ -40,6 +40,10 @@ hf_logging.set_verbosity(40)
 
 class Miner(BaseMinerNeuron):
     """
+    RETIRED in v5: validators no longer query miners' axons, so this axon miner earns nothing. Detection is
+    now the detector competition: submit a detector to the subnet owner's evaluator, see
+    humanizer/docs/detector-miners.md. This file is kept for reference.
+
     Your miner neuron class. You should use this class to define your miner's behavior. In particular, you should replace the forward function with your own logic. You may also want to override the blacklist and priority functions according to your needs.
 
     This class inherits from the BaseMinerNeuron class, which in turn inherits from BaseNeuron. The BaseNeuron class takes care of routine tasks such as setting up wallet, subtensor, metagraph, logging directory, parsing config, etc. You can override any of the methods in BaseNeuron if you need to customize the behavior.

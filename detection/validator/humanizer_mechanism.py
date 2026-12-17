@@ -1,26 +1,32 @@
 # The MIT License (MIT)
 # Copyright © 2026 It's AI
-"""The humanizer competition's share of the validator's weights (one weight vector for both competitions).
+"""The validator's weights (v5): two competitions judged by the subnet owner's evaluator, one weight vector.
 
-SN32 runs two competitions on one set of weights. The split is a constant of this code, the same for every
-validator running it: detection ``1 - HUMANIZER_SHARE`` (65%), humanizer ``HUMANIZER_SHARE`` (35%). Inside the
-humanizer part the current king gets 85%, the two previous kings with distinct hotkeys 10% and 5%
+SN32 runs two competitions on one set of weights, with the split a constant of this code, the same for
+every validator running it: the humanizer competition ``HUMANIZER_SHARE`` (50%) and the detector
+competition ``DETECTOR_SHARE`` (50%). The old online detection mechanism (validators querying the miners'
+axons with generated texts) is retired in v5: the detector competition replaces it. Inside each
+competition the current king gets 85%, the two previous kings with distinct hotkeys 10% and 5%
 (``KING_SHARES``); the share of a missing slot goes to the current king. Nothing is burned.
 
-The only thing a validator learns from outside is WHO the kings are: the subnet owner's evaluator runs the
-miners' humanizers against paid AI detectors and publishes the kings' hotkeys, newest first, in a
-leaderboard signed with a dedicated ed25519 key. A validator:
+The only thing a validator learns from outside is WHO the kings are: the evaluator publishes each
+competition's kings' hotkeys, newest first, in a leaderboard signed with a dedicated ed25519 key (one key
+and one schema per competition). For each competition a validator:
 
 1. fetches the envelope from the configured URLs (any of them; first valid wins),
 2. checks the signature against the pinned public key, the schema, netuid, competition id, the expiry and
    that the sequence number never goes back (a replayed older leaderboard is refused),
-3. drops kings whose hotkeys are not in the metagraph and gives the rest 85/10/5 by their order,
-4. blends: ``(1 - HUMANIZER_SHARE) * detection + HUMANIZER_SHARE * humanizer``.
+3. drops kings whose hotkeys are not in the metagraph and gives the rest 85/10/5 by their order.
 
-The validator keeps the last valid envelope on disk. When no fresh one can be had (the owner's server is
-down, a bad signature), the kings of the last valid leaderboard keep their share, even past its expiry.
-With no king (the owner's baseline reigns, or none of the kings is registered) or no valid leaderboard ever
-received, the detection weights are used alone: the humanizer part goes to detection.
+Then ``combine``: ``HUMANIZER_SHARE * humanizer + DETECTOR_SHARE * detector``. A competition with no king
+to pay (the owner's baseline reigns, none of its kings is registered, or no valid leaderboard was ever
+received) gives its half to the other competition's kings. With no king in either, the validator sends
+all-zero weights, which ``process_weights_for_netuid`` spreads evenly over the UIDs (as before v5 with no
+detection scores).
+
+The validator keeps the last valid envelope of each competition on disk. When no fresh one can be had
+(the owner's server is down, a bad signature), the kings of the last valid leaderboard keep their share,
+even past its expiry.
 """
 
 from __future__ import annotations
@@ -34,13 +40,22 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 SCHEMA = "sn32-humanizer-leaderboard/2"
 #: competition id in the signed payload ("mechid": 1 = the humanizer competition); not a chain mechanism
 MECHID = 1
-#: share of the weights that goes to the humanizer competition; the rest stays with detection
-HUMANIZER_SHARE = 0.35
+#: the detector competition's leaderboard (humanizer/src/detector_eval/leaderboard.py): its own schema and key
+DETECTOR_SCHEMA = "sn32-detector-leaderboard/1"
+DETECTOR_MECHID = 2
+#: shares of the weights: the humanizer competition and the detector competition, 50/50 (owner, 2026-12-17)
+HUMANIZER_SHARE = 0.5
+DETECTOR_SHARE = 0.5
 #: the current king, the previous distinct king, the one before; a missing slot goes to the current king
 KING_SHARES: Tuple[float, ...] = (0.85, 0.10, 0.05)
 # the public key of the subnet owner's leaderboard signing key and where the leaderboard is served
 DEFAULT_PUBLIC_KEY = "68e3af98273b94279c06381deaaef3811723304f238478e489d7f95fc7d880cf"
 DEFAULT_URLS: Tuple[str, ...] = ("https://188.245.168.78/v1/leaderboard",)
+#: the public key of the detector leaderboard's signing key (<var>/keys/detector_leaderboard_ed25519.key on
+#: the evaluator): TO BE PINNED at deployment. Empty = the detector competition has no king to pay yet, and
+#: its half goes to the humanizer kings.
+DETECTOR_PUBLIC_KEY = ""
+DETECTOR_URLS: Tuple[str, ...] = ("https://188.245.168.78/v1/detector/leaderboard",)
 
 
 class LeaderboardError(ValueError):
@@ -56,6 +71,7 @@ def verify_envelope(
     now: Optional[float] = None,
     min_seq: int = 0,
     allow_expired: bool = False,
+    schema: str = SCHEMA,
 ) -> Dict[str, Any]:
     """The payload of a valid envelope (the same rules as humanizer/src/humanizer_eval/publish/leaderboard.py).
     ``allow_expired``: the last accepted envelope, kept on disk, stays usable after its expiry."""
@@ -69,7 +85,7 @@ def verify_envelope(
         p = json.loads(body)
     except (KeyError, TypeError, ValueError, BadSignatureError) as e:
         raise LeaderboardError(f"bad envelope or signature: {type(e).__name__}") from e
-    if p.get("schema") != SCHEMA or p.get("netuid") != netuid or p.get("mechid") != mechid:
+    if p.get("schema") != schema or p.get("netuid") != netuid or p.get("mechid") != mechid:
         raise LeaderboardError("leaderboard is for another schema, subnet or mechanism")
     if now < p["issued_at"] - 300 or (now >= p["expires_at"] and not allow_expired):
         raise LeaderboardError("leaderboard expired or not yet valid")
@@ -135,7 +151,7 @@ def _http_get_json(url: str, timeout: float) -> Dict[str, Any]:
     return r.json()
 
 
-class HumanizerLeaderboard:
+class KingsLeaderboard:
     def __init__(
         self,
         urls: Sequence[str],
@@ -144,6 +160,8 @@ class HumanizerLeaderboard:
         *,
         state_path: Optional[str] = None,
         mechid: int = MECHID,
+        schema: str = SCHEMA,
+        name: str = "humanizer",
         timeout: float = 10.0,
         fetch: Callable[[str, float], Dict[str, Any]] = _http_get_json,
         now: Callable[[], float] = time.time,
@@ -153,6 +171,8 @@ class HumanizerLeaderboard:
         self.public_key_hex = public_key_hex
         self.netuid = netuid
         self.mechid = mechid
+        self.schema = schema
+        self.name = name
         self.state_path = state_path
         self.timeout = timeout
         self._fetch = fetch
@@ -174,10 +194,11 @@ class HumanizerLeaderboard:
             env = st.get("envelope")
             if env is not None:
                 self.payload = verify_envelope(env, self.public_key_hex, netuid=self.netuid,
-                                               mechid=self.mechid, now=self._now(), allow_expired=True)
+                                               mechid=self.mechid, now=self._now(), allow_expired=True,
+                                               schema=self.schema)
                 self.envelope = env
         except (OSError, ValueError, LeaderboardError) as e:
-            self._log(f"humanizer leaderboard state not used: {e}")
+            self._log(f"{self.name} leaderboard state not used: {e}")
 
     def _save(self) -> None:
         if not self.state_path:
@@ -192,56 +213,80 @@ class HumanizerLeaderboard:
         """Fetch a newer valid leaderboard if any URL has one. Returns the newest accepted payload, even
         past its expiry (its kings keep their share through an outage), or None if there never was one."""
         if not self.public_key_hex:
-            self._log("humanizer leaderboard: no public key configured")
+            self._log(f"{self.name} leaderboard: no public key configured")
             return None
         for url in self.urls:
             try:
                 env = self._fetch(url, self.timeout)
                 p = verify_envelope(env, self.public_key_hex, netuid=self.netuid, mechid=self.mechid,
-                                    now=self._now(), min_seq=self.seq)
+                                    now=self._now(), min_seq=self.seq, schema=self.schema)
             except Exception as e:  # network, JSON, signature, stale: try the next URL
-                self._log(f"humanizer leaderboard from {url} not used: {e}")
+                self._log(f"{self.name} leaderboard from {url} not used: {e}")
                 continue
             if int(p["seq"]) >= self.seq:
                 self.seq, self.envelope, self.payload = int(p["seq"]), env, p
                 try:  # a full disk must not freeze the payouts on the old kings: the new board is used anyway
                     self._save()
                 except OSError as e:
-                    self._log(f"humanizer leaderboard state not saved: {e}")
+                    self._log(f"{self.name} leaderboard state not saved: {e}")
             break
         if self.payload is not None and self._now() >= self.payload["expires_at"]:
-            self._log("humanizer leaderboard: no fresh one; the kings of the last valid one keep their share")
+            self._log(f"{self.name} leaderboard: no fresh one; the kings of the last valid one keep their share")
         elif self.payload is None:
-            self._log("humanizer leaderboard: none received yet; its share goes to detection")
+            self._log(f"{self.name} leaderboard: none received yet; its share goes to the other competition")
         return self.payload
 
     # --- weights ---------------------------------------------------------------------------------
     def dense(
         self, hotkeys: Sequence[str], registered_at: Optional[Sequence[int]] = None
     ) -> Optional[List[float]]:
-        """The humanizer part as one value per UID (``len(hotkeys)`` values summing to 1), or None when
+        """This competition's part as one value per UID (``len(hotkeys)`` values summing to 1), or None when
         there is no king to pay (no valid leaderboard ever, the owner's baseline reigns, or no king is
-        registered): then the detection weights are used alone."""
+        registered): then its half goes to the other competition."""
         p = self.refresh()
         if p is None:
             return None
         return king_shares(p["kings"], hotkeys, p.get("king_registered_at"), registered_at)
 
 
-def blend(
-    detection: Sequence[float], humanizer: Optional[Sequence[float]], share: float = HUMANIZER_SHARE
-) -> List[float]:
-    """One weight vector for both competitions: ``(1 - share) * detection + share * humanizer``.
+#: the v4 name (one leaderboard class serves both competitions)
+HumanizerLeaderboard = KingsLeaderboard
 
-    ``detection`` is normalized here; non-finite values count as 0, and with no detection weight at all its
-    part is spread evenly (the kings never get more than ``share``). ``humanizer`` None (no king, or
-    disabled) leaves the detection weights unchanged. The humanizer vector is aligned to the detection one
-    by UID: missing UIDs count as 0, extra ones are cut."""
-    det = [float(x) if math.isfinite(float(x)) and float(x) > 0 else 0.0 for x in detection]
-    if humanizer is None:
+
+def detector_leaderboard(urls: Sequence[str], public_key_hex: str, netuid: int, **kw: Any) -> KingsLeaderboard:
+    return KingsLeaderboard(urls, public_key_hex, netuid, mechid=DETECTOR_MECHID, schema=DETECTOR_SCHEMA,
+                            name="detector", **kw)
+
+
+def _clean(v: Optional[Sequence[float]], n: int) -> Optional[List[float]]:
+    """``v`` aligned to ``n`` UIDs (missing count 0, extra cut), non-finite or negative as 0, normalized;
+    None when nothing is left to pay."""
+    if v is None:
+        return None
+    out = []
+    for i in range(n):
+        x = float(v[i]) if i < len(v) else 0.0
+        out.append(x if math.isfinite(x) and x > 0 else 0.0)
+    total = sum(out)
+    return [x / total for x in out] if total > 0 else None
+
+
+def combine(
+    humanizer: Optional[Sequence[float]],
+    detector: Optional[Sequence[float]],
+    n: int,
+    shares: Tuple[float, float] = (HUMANIZER_SHARE, DETECTOR_SHARE),
+) -> List[float]:
+    """One weight vector of ``n`` UIDs for both competitions: ``shares[0] * humanizer + shares[1] * detector``.
+
+    A competition with nothing to pay (None, or all zero) gives its share to the other one; with nothing to
+    pay in either the vector is all zero (``process_weights_for_netuid`` then spreads the weights evenly)."""
+    hum, det = _clean(humanizer, n), _clean(detector, n)
+    if hum is None and det is None:
+        return [0.0] * n
+    if hum is None:
         return det
-    total = sum(det)
-    n = len(det)
-    det = [x / total for x in det] if total > 0 else [1.0 / n] * n if n else det
-    hum = [float(humanizer[i]) if i < len(humanizer) else 0.0 for i in range(len(det))]
-    return [(1.0 - share) * d + share * h for d, h in zip(det, hum)]
+    if det is None:
+        return hum
+    a, b = shares
+    return [a * h + b * d for h, d in zip(hum, det)]

@@ -28,7 +28,8 @@ from traceback import print_exception
 
 from detection.base.neuron import BaseNeuron
 from detection.validator.humanizer_mechanism import (
-    DEFAULT_PUBLIC_KEY, DEFAULT_URLS, HUMANIZER_SHARE, HumanizerLeaderboard, blend
+    DEFAULT_PUBLIC_KEY, DEFAULT_URLS, DETECTOR_PUBLIC_KEY, DETECTOR_SHARE, DETECTOR_URLS, HUMANIZER_SHARE,
+    KingsLeaderboard, combine, detector_leaderboard
 )
 from detection import (
     __version__, WANDB_PROJECT,
@@ -56,10 +57,6 @@ class BaseValidatorNeuron(BaseNeuron):
 
         # Init KeyPair to sign messages to wandb
         self.keypair = self.wallet.hotkey
-
-        # Dendrite lets us send messages to other nodes (axons) in the network.
-        self.dendrite = bt.Dendrite(wallet=self.wallet)
-        bt.logging.info(f"Dendrite: {self.dendrite}")
 
         # Set up initial scoring weights for validation
         bt.logging.info("Building validation weights.")
@@ -123,23 +120,14 @@ class BaseValidatorNeuron(BaseNeuron):
             )
             pass
 
-    async def concurrent_forward(self):
-        coroutines = [
-            self.forward()
-            for _ in range(self.config.neuron.num_concurrent_forwards)
-        ]
-        await asyncio.gather(*coroutines)
-
     def run(self):
         """
         Initiates and manages the main loop for the miner on the Bittensor network. The main loop handles graceful shutdown on keyboard interrupts and logs unforeseen errors.
 
         This function performs the following primary tasks:
         1. Check for registration on the Bittensor network.
-        2. Continuously forwards queries to the miners on the network, rewarding their responses and updating the scores accordingly.
-        3. Periodically resynchronizes with the chain; updating the metagraph with the latest network state and setting weights.
-
-        The essence of the validator's operations is in the forward function, which is called every step. The forward function is responsible for querying the network and scoring the responses.
+        2. Periodically resynchronizes with the chain; updating the metagraph with the latest network state and
+           setting the weights of the two competitions (v5: the validator no longer queries the miners).
 
         Note:
             - The function leverages the global configurations set during the initialization of the miner.
@@ -155,13 +143,12 @@ class BaseValidatorNeuron(BaseNeuron):
 
         bt.logging.info(f"Validator starting at block: {self.block}")
 
-        # This loop maintains the validator's operations until intentionally stopped.
+        # This loop maintains the validator's operations until intentionally stopped. v5: no queries to the
+        # miners any more (the online detection mechanism is retired); the loop only syncs the metagraph and
+        # sets the weights of the two competitions (``competition_weights``) every epoch.
         try:
             while True:
                 bt.logging.info(f"step({self.step}) block({self.block})")
-
-                # Run multiple forwards concurrently.
-                self.loop.run_until_complete(self.concurrent_forward())
 
                 # Check if we should exit.
                 if self.should_exit:
@@ -171,6 +158,10 @@ class BaseValidatorNeuron(BaseNeuron):
                 self.sync()
 
                 self.step += 1
+                for _ in range(max(1, int(self.config.neuron.loop_sleep_s))):
+                    if self.should_exit:
+                        break
+                    time.sleep(1)
 
         # If someone intentionally stops the validator, it'll safely terminate operations.
         except KeyboardInterrupt:
@@ -246,19 +237,9 @@ class BaseValidatorNeuron(BaseNeuron):
         """
         Sets the validator weights to the metagraph hotkeys based on the scores it has received from the miners. The weights determine the trust and incentive level the validator assigns to miner nodes on the network.
         """
-        # Check if self.scores contains any NaN values and log a warning if it does.
-        if torch.isnan(self.scores).any():
-            bt.logging.warning(
-                f"Scores contain NaN values. This may be due to a lack of responses from miners, or a bug in your reward functions."
-            )
-
-        # Calculate the average reward for each uid across non-zero values.
-        # Replace any NaN values with 0.
-        # m = torch.nn.Softmax()
-        # raw_weights = m(self.scores * 4)
-        raw_weights = torch.nn.functional.normalize(self.scores, p=1, dim=0)
-        # v4: the humanizer competition's share, from the owner's signed leaderboard (one weight vector)
-        raw_weights = self.add_humanizer_share(raw_weights)
+        # v5: the weights are the two competitions' kings (humanizer 50%, detector 50%), from the owner's
+        # signed leaderboards; no score of the validator's own any more
+        raw_weights = self.competition_weights()
 
         bt.logging.info("raw_weights", raw_weights)
         bt.logging.info("raw_weight_uids", self.metagraph.uids)
@@ -308,75 +289,94 @@ class BaseValidatorNeuron(BaseNeuron):
             bt.logging.info("set_weights on chain successfully!")
         else:
             bt.logging.error(f"set_weights failed {msg}")
-
-    def add_humanizer_share(self, detection: torch.FloatTensor) -> torch.FloatTensor:
-        """Both competitions in one weight vector, with the split fixed in code: detection keeps
-        ``1 - HUMANIZER_SHARE`` (80%), the humanizer competition gets ``HUMANIZER_SHARE`` (20%), 85/10/5 to
-        its kings named by the owner's signed leaderboard (the last valid one's through an outage). With
-        no king to pay, no valid leaderboard ever, or --humanizer.disable, the detection weights are used
-        alone. If this round's computation fails, the previous humanizer vector is reused."""
-        key = self.config.humanizer.public_key or DEFAULT_PUBLIC_KEY
-        self.humanizer_status = {"share": HUMANIZER_SHARE, "applied": False}
-        if self.config.humanizer.disable or not key:
-            self.humanizer_status["reason"] = "disabled" if self.config.humanizer.disable else "no public key"
-            return detection
         try:
-            if getattr(self, "humanizer", None) is None:
-                urls = [u.strip() for u in (self.config.humanizer.urls or "").split(",") if u.strip()]
-                self.humanizer = HumanizerLeaderboard(
-                    urls or list(DEFAULT_URLS),
-                    key,
-                    self.config.netuid,
-                    state_path=os.path.join(self.config.neuron.full_path, "humanizer_leaderboard.json"),
-                    log=bt.logging.warning,
-                )
+            self.log_weights()
+        except Exception as e:  # wandb down must never stop the weights
+            bt.logging.warning(f"wandb log failed: {e}")
+
+    def _kings_vector(self, name: str, make_board) -> "list | None":
+        """One competition's kings as one value per UID (summing to 1), or None with no king to pay.
+        If this round's computation fails, the previous vector is reused for the UIDs that still hold the
+        same hotkey."""
+        st = {"applied": False}
+        self.competition_status[name] = st
+        try:
+            if self._boards.get(name) is None:
+                self._boards[name] = make_board()
             regs = getattr(self.metagraph, "block_at_registration", None)
             regs = [int(b) for b in regs] if regs is not None and len(regs) == len(self.metagraph.hotkeys) else None
-            self._humanizer_vector = self.humanizer.dense(list(self.metagraph.hotkeys), regs)
-            self._humanizer_hotkeys = list(self.metagraph.hotkeys)
-            self._humanizer_ok = True
-            self.humanizer_status["reason"] = "ok"
+            self._vectors[name] = self._boards[name].dense(list(self.metagraph.hotkeys), regs)
+            self._vector_hotkeys[name] = list(self.metagraph.hotkeys)
+            self._vector_ok[name] = True
+            st["reason"] = "ok"
         except Exception as e:
-            self.humanizer_status["error"] = str(e)[:300]
-            if not getattr(self, "_humanizer_ok", False):
-                bt.logging.error(f"humanizer share not applied: {e}")
-                self.humanizer_status["reason"] = "error, never applied"
-                return detection
-            self.humanizer_status["reason"] = "error, previous vector reused"
-            # the previous vector is by UID: reuse it only for UIDs that still hold the same hotkey
-            prev, hks = self._humanizer_vector, getattr(self, "_humanizer_hotkeys", None)
+            st["error"] = str(e)[:300]
+            if not self._vector_ok.get(name):
+                bt.logging.error(f"{name} share not applied: {e}")
+                st["reason"] = "error, never applied"
+                return None
+            st["reason"] = "error, previous vector reused"
+            prev, hks = self._vectors.get(name), self._vector_hotkeys.get(name)
             now = list(self.metagraph.hotkeys)
             if prev is not None and hks is not None:
                 keep = [w if i < len(now) and i < len(hks) and now[i] == hks[i] else 0.0 for i, w in enumerate(prev)]
                 total = sum(keep)
-                self._humanizer_vector = [w / total for w in keep] if total > 0 else None
-                self._humanizer_hotkeys = now
-            bt.logging.error(f"humanizer share: reusing the previous vector ({e})")
-        hum = self._humanizer_vector
-        p = getattr(getattr(self, "humanizer", None), "payload", None)
+                self._vectors[name] = [w / total for w in keep] if total > 0 else None
+                self._vector_hotkeys[name] = now
+            bt.logging.error(f"{name} share: reusing the previous vector ({e})")
+        vec = self._vectors.get(name)
+        p = getattr(self._boards.get(name), "payload", None)
         if p is not None:  # what the signed leaderboard said (the same for every honest validator)
-            now = time.time()
-            self.humanizer_status.update(
+            t = time.time()
+            st.update(
                 leaderboard_seq=int(p.get("seq", 0)),
-                leaderboard_age_s=round(now - float(p.get("issued_at", now)), 1),
-                leaderboard_fresh=now < float(p.get("expires_at", 0)),
+                leaderboard_age_s=round(t - float(p.get("issued_at", t)), 1),
+                leaderboard_fresh=t < float(p.get("expires_at", 0)),
                 kings=list(p.get("kings") or []),
                 king_registered_at=list(p.get("king_registered_at") or []),
             )
-        if hum is None:
-            bt.logging.info("humanizer share: no king to pay; detection gets all the weights")
-            self.humanizer_status["reason"] = "no king to pay: the share went to detection"
-            return detection
-        out = blend(detection.cpu().tolist(), hum, HUMANIZER_SHARE)
-        self.humanizer_status.update(
-            applied=True,
-            king_weights={str(uid): round(w * HUMANIZER_SHARE, 6) for uid, w in enumerate(hum) if w > 0},
-        )
-        bt.logging.info(
-            "humanizer share",
-            {uid: round(w * HUMANIZER_SHARE, 6) for uid, w in enumerate(hum) if w > 0},
-        )
-        return torch.tensor(out, dtype=detection.dtype)
+        if vec is None:
+            st["reason"] = st.get("reason", "") + "; no king to pay"
+        else:
+            st["applied"] = True
+        return vec
+
+    def competition_weights(self) -> torch.FloatTensor:
+        """Both competitions in one weight vector, with the split fixed in code: the humanizer competition
+        ``HUMANIZER_SHARE`` (50%), the detector competition ``DETECTOR_SHARE`` (50%), 85/10/5 to the kings
+        each one's signed leaderboard names (the last valid one's through an outage). A competition with
+        no king to pay (or disabled with its flag) gives its half to the other; with no king at all the
+        vector is all zero and ``process_weights_for_netuid`` spreads the weights evenly."""
+        if not hasattr(self, "competition_status"):
+            self.competition_status, self._boards, self._vectors = {}, {}, {}
+            self._vector_hotkeys, self._vector_ok = {}, {}
+        n = len(self.metagraph.hotkeys)
+        hum = det = None
+        if self.config.humanizer.disable:
+            self.competition_status["humanizer"] = {"applied": False, "reason": "disabled"}
+        else:
+            key = self.config.humanizer.public_key or DEFAULT_PUBLIC_KEY
+            urls = [u.strip() for u in (self.config.humanizer.urls or "").split(",") if u.strip()]
+            hum = self._kings_vector("humanizer", lambda: KingsLeaderboard(
+                urls or list(DEFAULT_URLS), key, self.config.netuid,
+                state_path=os.path.join(self.config.neuron.full_path, "humanizer_leaderboard.json"),
+                log=bt.logging.warning))
+        if self.config.detector.disable:
+            self.competition_status["detector"] = {"applied": False, "reason": "disabled"}
+        else:
+            key = self.config.detector.public_key or DETECTOR_PUBLIC_KEY
+            urls = [u.strip() for u in (self.config.detector.urls or "").split(",") if u.strip()]
+            det = self._kings_vector("detector", lambda: detector_leaderboard(
+                urls or list(DETECTOR_URLS), key, self.config.netuid,
+                state_path=os.path.join(self.config.neuron.full_path, "detector_leaderboard.json"),
+                log=bt.logging.warning))
+        out = combine(hum, det, n)
+        self.competition_status["weights"] = {str(uid): round(w, 6) for uid, w in enumerate(out) if w > 0}
+        self.competition_status["shares"] = {"humanizer": HUMANIZER_SHARE, "detector": DETECTOR_SHARE}
+        if not any(out):
+            bt.logging.warning("no king in either competition: all-zero weights (spread evenly on chain)")
+        bt.logging.info("competition weights", self.competition_status["weights"])
+        return torch.tensor(out, dtype=torch.float32)
 
     def update_has_enough_stake(self):
         self.has_enough_stake = torch.zeros(len(self.hotkeys), dtype=torch.float32)
@@ -430,37 +430,6 @@ class BaseValidatorNeuron(BaseNeuron):
         self.hotkeys = copy.deepcopy(self.metagraph.hotkeys)
         self.update_has_enough_stake()
 
-    def update_scores(self, rewards: torch.FloatTensor, uids: List[int]):
-        """Performs exponential moving average on the scores based on the rewards received from the miners."""
-
-        # Check if rewards contains NaN values.
-        if torch.isnan(rewards).any():
-            bt.logging.warning(f"NaN values detected in rewards: {rewards}")
-            # Replace any NaN values in rewards with 0.
-            rewards = torch.nan_to_num(rewards, 0)
-
-        # Compute forward pass rewards, assumes uids are mutually exclusive.
-        # shape: [ metagraph.n ]
-        scattered_rewards: torch.FloatTensor = self.scores.scatter(
-            0, torch.tensor(uids), rewards
-        )
-        bt.logging.info(f"Scattered rewards: {rewards}")
-
-        # Update scores with rewards produced by this step.
-        # shape: [ metagraph.n ]
-        alpha: float = self.config.neuron.moving_average_alpha
-        alpha_early: float = self.config.neuron.moving_average_alpha_early
-        counter_threshold: int = self.config.neuron.counter_threshold
-
-        real_alpha = torch.where(self.counter < counter_threshold, alpha_early, alpha)
-
-        print(f"real_alpha: {real_alpha}")
-
-        self.scores: torch.FloatTensor = real_alpha * scattered_rewards + (
-                1 - real_alpha
-        ) * self.scores
-        bt.logging.debug(f"Updated moving avg scores: {self.scores}")
-
     def save_state(self):
         """Saves the state of the validator to a file."""
         bt.logging.info("Saving validator state to {}".format(self.config.neuron.full_path + "/state.pt"))
@@ -511,76 +480,27 @@ class BaseValidatorNeuron(BaseNeuron):
 
         bt.logging.debug(f"Started a new wandb run: {name}")
 
-    def log_step(
-            self,
-            uids,
-            metrics,
-            rewards
-    ):
-        # If we have already completed X steps then we will complete the current wandb run and make a new one.     
-        if self.step % MAX_RUN_STEPS_PER_WANDB_RUN == 0:
-            step_log = {
-                "timestamp": time.time(),
-                "uids": uids.tolist(),
-                "uid_metrics": {},
-            }
-            bt.logging.info(
-                f"Validator has completed {self.step} run steps. Creating a new wandb run."
-            )
+    def log_weights(self):
+        """Log what this validator applied to wandb after each set_weights (v5: no per-step miner metrics)."""
+        if self.step % MAX_RUN_STEPS_PER_WANDB_RUN == 0 and self.wandb_run is not None:
             self.wandb_run.finish()
             self.new_wandb_run()
-
-            for i, uid in enumerate(uids):
-                step_log["uid_metrics"][str(uid.item())] = {
-                    "uid": uid.item(),
-                    "weight": self.scores[uid].item(),
-                    "reward": rewards[i].item()
-                }
-                step_log["uid_metrics"][str(uid.item())].update(metrics[i])
-
-            graphed_data = {
-                "block": self.metagraph.block.item(),
-                "uid_data": {
-                    str(uids[i].item()): rewards[i].item() for i in range(len(uids))
-                },
-                "weight_data": {str(uid.item()): self.scores[uid].item() for uid in uids},
-            }
-
-            bt.logging.info(
-                f"step_log: {step_log}"
-            )
-            bt.logging.info(
-                f"graphed_data: {graphed_data}"
-            )
-            original_format_json = json.dumps(step_log)
-
-            signed_msg = f'0x{self.keypair.sign(original_format_json).hex()}'
-            bt.logging.info("Logging to Wandb")
-            hs = getattr(self, "humanizer_status", None) or {}
-            humanizer_log = {  # the humanizer competition as this validator applied it (v4)
-                "humanizer/applied": int(bool(hs.get("applied"))),
-                "humanizer/share": hs.get("share"),
-                "humanizer/n_kings": len(hs.get("kings") or []),
-                "humanizer/leaderboard_seq": hs.get("leaderboard_seq"),
-                "humanizer/leaderboard_age_s": hs.get("leaderboard_age_s"),
-                "humanizer/leaderboard_fresh": int(bool(hs.get("leaderboard_fresh"))),
-                "humanizer/king_weights": hs.get("king_weights") or {},
-                "humanizer/status_json": json.dumps(hs, default=str),
-            }
-            ws = getattr(self, "last_weights_set", None)
-            weights_log = {} if ws is None else {
-                "weights_set/ok": int(ws["ok"]),
-                "weights_set/block": ws["block"],
-                "weights_set/json": json.dumps(ws),
-            }
-            self.wandb_run.log(
-                {
-                    **graphed_data,
-                    **humanizer_log,
-                    **weights_log,
-                    "original_format_json": original_format_json,
-                    "signed_msg": signed_msg
-                },
-                step=self.step,
-            )
-            bt.logging.info("Logged")
+        cs = getattr(self, "competition_status", None) or {}
+        log = {"block": int(self.metagraph.block.item())}
+        for name in ("humanizer", "detector"):
+            st = cs.get(name) or {}
+            log.update({
+                f"{name}/applied": int(bool(st.get("applied"))),
+                f"{name}/n_kings": len(st.get("kings") or []),
+                f"{name}/leaderboard_seq": st.get("leaderboard_seq"),
+                f"{name}/leaderboard_age_s": st.get("leaderboard_age_s"),
+                f"{name}/leaderboard_fresh": int(bool(st.get("leaderboard_fresh"))),
+                f"{name}/status_json": json.dumps(st, default=str),
+            })
+        ws = getattr(self, "last_weights_set", None)
+        if ws is not None:
+            log.update({"weights_set/ok": int(ws["ok"]), "weights_set/block": ws["block"],
+                        "weights_set/json": json.dumps(ws)})
+        body = json.dumps({"weights": cs.get("weights") or {}, "block": log["block"]}, sort_keys=True)
+        log.update(original_format_json=body, signed_msg=f"0x{self.keypair.sign(body).hex()}")
+        self.wandb_run.log(log, step=self.step)

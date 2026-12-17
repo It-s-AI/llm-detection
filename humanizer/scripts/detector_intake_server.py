@@ -180,6 +180,8 @@ def main() -> int:
 
     verifier = Verifier(NonceStore(state / "nonces.sqlite", ttl=600), max_skew=300)
     app = create_app(svc, verifier, leaderboard=leaderboard, kings=None)  # closed source: no /v1/kings
+    # the URL validators fetch through the public host (nginx: /v1/detector/ -> this instance)
+    app.add_api_route("/v1/detector/leaderboard", leaderboard, methods=["GET"])
     import uvicorn
 
     try:

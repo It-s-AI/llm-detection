@@ -13,8 +13,8 @@ Payload::
      "shares_bp": [8500, 1000, 500],                                    # the payout rule, for display
      "scores": [{"hotkey": ..., "S": <reward at the crown>, "crowned_at": <iso>}, ...]}   # same order
 
-Validators pin the public key and check it exactly as the humanizer's (``verify``); how much of the weights
-the competition gets is not decided (DD-02, ``detector_eval/weights.py``).
+Validators pin the public key and check it exactly as the humanizer's (``verify``); the competition gets 50%
+of the weights (DD-02, ``detector_eval/weights.py``, ``detection/validator/humanizer_mechanism.py``).
 """
 
 from __future__ import annotations

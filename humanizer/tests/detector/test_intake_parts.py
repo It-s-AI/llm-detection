@@ -165,10 +165,10 @@ def test_leaderboard_verify_rejects_humanizer_schema_and_extra_fields():
         dlb.verify(dlb.sign(p, sk), pk, netuid=32, now=1000.0 + 4 * 3600)  # expired
 
 
-# --- weights placeholder (DD-02) ------------------------------------------------------------------
-def test_weights_placeholder_gives_nothing_until_decided():
-    assert DETECTOR_SHARE is None
+# --- weights (DD-02: 50/50 with the humanizer) -----------------------------------------------------
+def test_detector_weights_are_half_of_all():
+    assert DETECTOR_SHARE == 0.5
     p = {"kings": ["5D", "5C", "5B"]}
-    assert detector_weights(p) == {}
-    w = detector_weights(p, share=0.2)
-    assert w == pytest.approx({"5D": 0.17, "5C": 0.02, "5B": 0.01})
+    assert detector_weights(p) == pytest.approx({"5D": 0.425, "5C": 0.05, "5B": 0.025})
+    assert detector_weights({"kings": []}) == {}
+    assert detector_weights(None) == {}
