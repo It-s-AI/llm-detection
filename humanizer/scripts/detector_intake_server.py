@@ -16,7 +16,8 @@ Same API, signing, payments and queue as ``intake_server.py``; what differs:
   address watched by both would credit one payment twice.
 
 Spend limit (owner 2026-12-17): separate from the humanizer's. This instance's ledger counts only its own
-miners' money (``open_ledger(billing_db=<state>/billing.sqlite)``).
+spend (``<state>/spend.sqlite``) against its own miners' money (``<state>/billing.sqlite``). Lium: its own
+registry (``<state>/lium_registry.json``) and pod prefix (``humdet-``), see ``make_lium``.
 """
 
 from __future__ import annotations
@@ -57,6 +58,23 @@ from humanizer_eval.runner.lium import LiumClient, Registry
 from humanizer_eval.scoring.crown import KingState
 
 GPU_MAX_PRICE = 4.5  # the humanizer's H100 limit (intake_server.py)
+POD_PREFIX = "humdet-"  # not the humanizer's "humeval-": neither instance's sweep or guards touch the other's pods
+POD_MAX_HOURS = 3  # setup + 60 min (detector-spec) + grace; the rent's hard limit, billed as used
+TIME_LIMIT_S = 3600  # the detector's 60 minutes (docs/detector-miners.md)
+MAX_CONCURRENT = 2  # one evaluation at a time (the king re-run follows it), plus slack for a pod whose delete failed
+
+
+def make_lium(s: Any, led: Any, state: Path, *, transport: Any = None) -> tuple[LiumClient, Any]:
+    """The detector instance's Lium client and runner: its OWN registry (``<state>/lium_registry.json``) and
+    pod-name prefix, so the humanizer's pods never fill its slots and the humanizer's sweep at start never
+    deletes its running pods (and vice versa), and the runner's rent limits inside the client's guards."""
+    client = LiumClient(s.lium_api_key, led, Registry(state / "lium_registry.json"), enabled=s.lium_enabled,
+                        auto_topup=s.lium_auto_topup, floor_hours=s.lium_balance_floor_hours,
+                        max_price_per_hour=GPU_MAX_PRICE, max_hours=POD_MAX_HOURS, max_concurrent=MAX_CONCURRENT,
+                        transport=transport, prefix=POD_PREFIX)  # fmt: skip
+    runner = lium_runner(client, Path.home() / ".ssh" / "humeval_lium_ed25519", max_price=GPU_MAX_PRICE,
+                         max_hours=POD_MAX_HOURS, time_limit_s=TIME_LIMIT_S)  # fmt: skip
+    return client, runner
 
 
 def main() -> int:
@@ -98,7 +116,9 @@ def main() -> int:
     def store_for(pid: str) -> SubmissionStore:
         return stores.setdefault(pid, SubmissionStore(state / "periods" / pid / "submissions", key))
 
-    led = open_ledger(s, billing_db=state / "billing.sqlite")
+    # its own ledger file: the dynamic limit compares this instance's spend (not the humanizer's) with this
+    # instance's miners' payments
+    led = open_ledger(s, billing_db=state / "billing.sqlite", path=state / "spend.sqlite")
     accounts = Accounts(state / "billing.sqlite")
     tao_rail = None
     if args.mode == "prod":
@@ -141,10 +161,10 @@ def main() -> int:
                         about={"mode": args.mode, "competition": "detector", "netuid": args.netuid,
                                "closed_source": True},
                         uid=None if snap is None else snap.uid)  # fmt: skip
-    client = LiumClient(s.lium_api_key, led, Registry(var_dir() / "lium" / "registry.json"),
-                        enabled=s.lium_enabled, floor_hours=s.lium_balance_floor_hours,
-                        max_price_per_hour=GPU_MAX_PRICE, max_hours=3)  # fmt: skip
-    runner = lium_runner(client, Path.home() / ".ssh" / "humeval_lium_ed25519")
+    client, runner = make_lium(s, led, state)
+    if not args.no_worker:  # the one process renting into this registry: pods left by a previous run are orphans
+        for pid in client.sweep_orphans():
+            logging.getLogger("lium").warning("deleted detector pod %s left by a previous run of the server", pid)
     env = DetectorEnv(
         period=period,
         store_for=store_for,
