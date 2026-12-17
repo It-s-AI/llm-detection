@@ -55,6 +55,19 @@ class LocalRunner:
         )
 
 
+# the owner's own pods (period builds, king-baseline / test evals): their own registry and pod-name prefix, so
+# neither intake's sweep at start (it deletes every pod of its registry and adopts live pods with its prefix)
+# deletes a running build, and those pods never take an intake's rent slots
+OWNER_POD_PREFIX = "humdbld-"
+
+
+def owner_lium_registry():
+    from humanizer_eval.paths import var_dir
+    from humanizer_eval.runner.lium import Registry
+
+    return Registry(var_dir() / "detector-build" / "lium_registry.json")
+
+
 def lium_runner(client, ssh_key: Path, **kw):
     from humanizer_eval.evaluation.runners import LiumRunner
 

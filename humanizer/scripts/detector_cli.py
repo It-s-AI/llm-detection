@@ -75,12 +75,13 @@ def cmd_eval(a) -> int:
     else:
         from humanizer_eval.budget import open_ledger
         from humanizer_eval.config import get_settings
-        from humanizer_eval.runner.lium import LiumClient, Registry
+        from detector_eval.evaluate import OWNER_POD_PREFIX, owner_lium_registry
+        from humanizer_eval.runner.lium import LiumClient
 
         s = get_settings()
-        client = LiumClient(s.lium_api_key, open_ledger(s), Registry(var_dir() / "lium" / "registry.json"),
+        client = LiumClient(s.lium_api_key, open_ledger(s), owner_lium_registry(),
                             enabled=a.yes, floor_hours=s.lium_balance_floor_hours, max_price_per_hour=a.max_price,
-                            max_hours=a.max_hours)  # fmt: skip
+                            max_hours=a.max_hours, prefix=OWNER_POD_PREFIX)  # fmt: skip
         kw = {}
         if a.gpu:  # tests on a cheaper GPU; the competition itself runs on H100/H200 only (DD-21)
             from humanizer_eval.evaluation.runners import rank_executors

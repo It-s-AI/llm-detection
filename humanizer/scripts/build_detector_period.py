@@ -24,6 +24,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
+from detector_eval.evaluate import OWNER_POD_PREFIX, owner_lium_registry
 from detector_eval.or_proxy import Proxy, serve
 from detector_eval.plan import allowed_remote, estimate_remote_usd, load_config, make_plan
 from humanizer_eval.budget import open_ledger
@@ -32,7 +33,7 @@ from humanizer_eval.evaluation.runners import rank_executors
 from humanizer_eval.llm.openrouter import ModelPricing, OpenRouter
 from humanizer_eval.paths import var_dir
 from humanizer_eval.runner.evaluate import TEMPLATE_DIND, WORKDIR_SETUP, PodSession, _ssh_target
-from humanizer_eval.runner.lium import LiumClient, Registry, RentRefused
+from humanizer_eval.runner.lium import LiumClient, RentRefused
 
 REPO = Path(__file__).resolve().parents[2]  # llm-detection: the validator's code runs on the pod
 REPO_PARTS = ("detection", "cc_net", "neurons", "prompting", "setup.py", "requirements.txt", "README.md")
@@ -122,9 +123,9 @@ def main() -> int:
         print("estimate above the run cap: refusing")
         return 1
 
-    client = LiumClient(s.lium_api_key, led, Registry(var_dir() / "lium" / "registry.json"), enabled=a.yes,
+    client = LiumClient(s.lium_api_key, led, owner_lium_registry(), enabled=a.yes,
                         floor_hours=s.lium_balance_floor_hours, max_price_per_hour=a.max_price,
-                        max_hours=a.max_hours)  # fmt: skip
+                        max_hours=a.max_hours, prefix=OWNER_POD_PREFIX)  # fmt: skip
     # --gpu is a comma-separated preference list: every match of the first, then of the next, ...
     exs, ranked = client.executors(), []
     for g in a.gpu.split(","):

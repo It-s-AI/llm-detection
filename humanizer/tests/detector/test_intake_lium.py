@@ -127,3 +127,25 @@ def test_trusted_executors_restrict_the_ranking(tmp_path):
     _, runner = srv.make_lium(SETTINGS, led, tmp_path / "b")
     assert [e["id"] for e in runner.rank(ex)] == ["e2"]
     assert [e["id"] for e in open_runner.rank(ex)] == ["e0", "e1", "e2"]  # unrestricted: cheapest first
+
+
+def test_owner_build_pods_survive_both_intakes_sweeps(tmp_path, monkeypatch):
+    """build_detector_period.py / detector_cli.py eval rented into the humanizer's registry with its prefix:
+    a humanizer intake restart deleted a running period build (and its unfetched rows)."""
+    from detector_eval import evaluate
+    from humanizer_eval import paths
+
+    monkeypatch.setattr(paths, "var_dir", lambda: tmp_path / "var")
+    fake = ManyPods(balance=500.0)
+    led = SpendLedger(tmp_path / "own_spend.sqlite", {"lium": 100.0})
+    reg = evaluate.owner_lium_registry()
+    assert reg.path != Registry(tmp_path / "lium" / "registry.json").path
+    own = LiumClient("k", led, reg, enabled=True, max_hours=8, prefix=evaluate.OWNER_POD_PREFIX,
+                     transport=httpx.MockTransport(fake.handler))  # fmt: skip
+    own.http.sleep = lambda _s: None
+    bp = own.rent(EXEC, purpose="detper-d1", ssh_public_key="k", max_hours=8)
+    hum = _humanizer(tmp_path, fake)
+    srv, det, _ = _detector(tmp_path, fake)
+    assert hum.sweep_orphans() == [] and det.sweep_orphans() == []
+    assert ("DELETE", f"/pods/{bp.pod_id}") not in fake.calls
+    assert not evaluate.OWNER_POD_PREFIX.startswith((hum.prefix, srv.POD_PREFIX))
