@@ -30,7 +30,17 @@ class Proxy:
         self.spent = 0.0
         self.calls = 0
         self.by_model: dict[str, dict[str, float]] = {}
+        self._inflight = 0.0  # worst-case cost of the calls under way (the pod sends several at once)
         self._lock = threading.Lock()
+
+    def _estimate(self, model: str, messages: list[dict[str, Any]], max_tokens: int) -> float:
+        pricing = getattr(self.client, "pricing", None)
+        if pricing is None:
+            return 0.0
+        try:
+            return float(pricing.estimate(model, sum(len(m["content"]) for m in messages), max_tokens))
+        except Exception:  # unknown price: the client refuses the call itself
+            return 0.0
 
     def handle(self, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
         model = body.get("model")
@@ -42,9 +52,11 @@ class Proxy:
         ):
             return 400, {"error": "messages must be a list of {role, content}"}
         max_tokens = min(int(body.get("max_tokens") or 900), self.allowed[model])
-        with self._lock:
-            if self.spent >= self.max_usd:
+        est = self._estimate(model, messages, max_tokens)
+        with self._lock:  # the cap counts the calls under way too: checked and reserved in one step
+            if self.spent >= self.max_usd or self.spent + self._inflight + est > self.max_usd:
                 return 402, {"error": f"run cap ${self.max_usd:.2f} reached"}
+            self._inflight += est
         kw: dict[str, Any] = {}
         if isinstance(body.get("reasoning"), dict):
             kw["reasoning"] = body["reasoning"]
@@ -55,10 +67,15 @@ class Proxy:
                                  temperature=float(body.get("temperature") or 0.0), policy=HIDDEN,
                                  purpose="detector-period", **kw)  # fmt: skip
         except BudgetExceededError as e:
+            with self._lock:
+                self._inflight -= est
             return 402, {"error": str(e)}
         except Exception as e:  # a provider error: the pod retries a few times, then skips the text
+            with self._lock:
+                self._inflight -= est
             return 502, {"error": f"{type(e).__name__}: {e}"[:500]}
         with self._lock:
+            self._inflight -= est
             self.spent += r.cost_usd
             self.calls += 1
             m = self.by_model.setdefault(model, {"calls": 0, "usd": 0.0, "completion_tokens": 0})

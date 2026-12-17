@@ -117,3 +117,34 @@ def test_modes_are_pinned_25_25_50():
     plan = make_plan(cfg, seed=1)
     itm = sum(m["modes"]["in_the_middle"] for m in plan["models"])
     assert 650 <= itm <= 850
+
+
+def test_proxy_run_cap_counts_calls_under_way():
+    """The cap was checked, then the call made outside the lock: 8 concurrent calls all passed a cap that one
+    call would reach. Each call's worst case is reserved under the lock now."""
+    import threading
+
+    gate = threading.Event()
+
+    class Slow(FakeOR):
+        pricing = SimpleNamespace(estimate=lambda model, chars, max_tokens: 0.4)
+
+        def chat(self, model, messages, **kw):
+            gate.wait(5)
+            return super().chat(model, messages, **kw)
+
+    p = Proxy(Slow(cost=0.3), {"a/m": 900}, max_usd=1)
+    codes = []
+    ts = [threading.Thread(target=lambda: codes.append(p.handle({"model": "a/m", "messages": _msg()})[0]))
+          for _ in range(8)]  # fmt: skip
+    for t in ts:
+        t.start()
+    for _ in range(100):
+        if len(codes) >= 6:
+            break
+        threading.Event().wait(0.02)
+    gate.set()
+    for t in ts:
+        t.join()
+    assert sorted(codes) == [200, 200] + [402] * 6
+    assert p.stats()["spent_usd"] <= 1 and p._inflight == 0
