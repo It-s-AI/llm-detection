@@ -1,0 +1,141 @@
+"""The kings of the detector competition: their outputs per period and their bundles (closed source).
+
+* ``KingOutputs``: the current king's answers on a period, encrypted at rest. A challenger is compared with
+  them (DD-01, D-11): the king is run once per period, never once per challenger.
+* ``PrivateArchive`` (DD-03, DD-04): the crowned bundle, downloaded again from the pinned commit and kept
+  **encrypted** under the owner's key, files mode 600 in a 700 directory. It is never mirrored or linked
+  publicly (there is no publisher for this archive: ``public`` is False and ``publish_url`` refuses), the
+  owner keeps the right to use it (the bundle's licence or ``OWNER-GRANT``), and king re-runs on later
+  periods decrypt it to a temporary file.
+
+The encryption is streamed in chunks (bundles reach 50 GB): ``[4-byte big-endian length][secretbox chunk]``
+repeated, each chunk with its own random nonce (``period.crypto.encrypt_at_rest``); the sha256 of the
+plaintext is checked when the bundle is stored and again when it is opened.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import struct
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from humanizer_eval.intake.archive import Archive, ArchiveError
+from humanizer_eval.period.crypto import decrypt_at_rest, encrypt_at_rest, write_private
+
+CHUNK = 16 << 20
+
+
+@dataclass
+class KingRunOutputs:
+    period_id: str
+    h_id: str  # the period's texts (DetectorPeriod.h_id)
+    submission_id: str
+    hotkey: str
+    outputs: dict[str, str]
+    pod_seconds: float = 0.0
+
+    def to_dict(self) -> dict[str, Any]:
+        return self.__dict__.copy()
+
+
+class KingOutputs:
+    """``<root>/<period_id>/king_outputs.enc``"""
+
+    def __init__(self, root: Path | str, key: bytes):
+        self.root = Path(root)
+        self.key = key
+
+    def path(self, period_id: str) -> Path:
+        return self.root / period_id / "king_outputs.enc"
+
+    def save(self, run: KingRunOutputs) -> None:
+        p = self.path(run.period_id)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        write_private(p, encrypt_at_rest(self.key, json.dumps(run.to_dict()).encode()))
+
+    def load(self, period_id: str) -> KingRunOutputs | None:
+        p = self.path(period_id)
+        if not p.exists():
+            return None
+        return KingRunOutputs(**json.loads(decrypt_at_rest(self.key, p.read_bytes())))
+
+
+def encrypt_file(key: bytes, src: Path, dest: Path) -> str:
+    """``src`` -> ``dest`` encrypted in chunks; returns the plaintext's sha256."""
+    h = hashlib.sha256()
+    tmp = dest.with_suffix(dest.suffix + ".part")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        with open(src, "rb") as f, os.fdopen(fd, "wb") as out:
+            while chunk := f.read(CHUNK):
+                h.update(chunk)
+                blob = encrypt_at_rest(key, chunk)
+                out.write(struct.pack(">I", len(blob)))
+                out.write(blob)
+        os.replace(tmp, dest)
+    finally:
+        tmp.unlink(missing_ok=True)
+    return h.hexdigest()
+
+
+def decrypt_file(key: bytes, src: Path, dest: Path) -> str:
+    h = hashlib.sha256()
+    fd = os.open(dest, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with open(src, "rb") as f, os.fdopen(fd, "wb") as out:
+        while head := f.read(4):
+            (n,) = struct.unpack(">I", head)
+            chunk = decrypt_at_rest(key, f.read(n))
+            h.update(chunk)
+            out.write(chunk)
+    return h.hexdigest()
+
+
+class PrivateArchive(Archive):
+    """The crowned bundles, encrypted at rest; the same interface as ``intake.archive.Archive`` (``has``,
+    ``store``, ``ids``, ``remove``), so the worker's crown rule (a crown counts once the bundle is here)
+    is the humanizer's."""
+
+    public = False
+
+    def __init__(self, root: Path | str, key: bytes, **kw: Any):
+        super().__init__(root, **kw)
+        self.key = key
+
+    def path(self, sid: str) -> Path:
+        return self.root / sid / "bundle.tar.enc"
+
+    def ids(self) -> list[str]:
+        return sorted(p.parent.name for p in self.root.glob("*/bundle.tar.enc")) if self.root.exists() else []
+
+    def store(self, sid: str, url: str, sha256: str, max_bytes: int) -> Path:
+        dest = self.path(sid)
+        if dest.exists():
+            return dest
+        self.root.mkdir(parents=True, exist_ok=True)
+        os.chmod(self.root, 0o700)
+        # the humanizer's download (https only, size cap, sha256 checked) to <root>/<sid>/bundle.tar
+        plain = Archive(self.root, http=self.http).store(sid, url, sha256, max_bytes)
+        try:
+            os.chmod(plain.parent, 0o700)
+            if encrypt_file(self.key, plain, dest) != sha256:
+                dest.unlink(missing_ok=True)
+                raise ArchiveError("bundle changed while it was encrypted")
+            (dest.parent / "sha256").write_text(sha256)
+        finally:
+            plain.unlink(missing_ok=True)  # the plaintext never stays on disk
+        return dest
+
+    def open_to(self, sid: str, dest: Path) -> Path:
+        """Decrypt the king's bundle to ``dest`` (a temporary file of the caller) and check its sha256."""
+        sha = (self.path(sid).parent / "sha256").read_text().strip()
+        if decrypt_file(self.key, self.path(sid), dest) != sha:
+            dest.unlink(missing_ok=True)
+            raise ArchiveError(f"archived bundle of {sid} does not match its sha256")
+        return dest
+
+    def publish_url(self, sid: str) -> str:
+        raise PermissionError("detector kings are closed source (DD-03): their bundles are never published")
