@@ -43,7 +43,8 @@ class RemoteModel:
         self.in_the_middle_generation = in_the_middle_generation
         self.extra = dict(extra or {})  # per-model request fields of the plan, e.g. {"reasoning": {...}}
         # per-model limits of the sampling draw: {"top_p": false} (Kimi K3.1 Pro answers 400 to any top_p),
-        # {"min_temperature": 0.3} (Mistral Large 4 at temperature 0 loops in its reasoning: empty texts)
+        # {"min_temperature": 0.3} (Mistral Large 4 at temperature 0 loops in its reasoning: empty texts),
+        # {"max_temperature": 1.0} (Kimi K3.1 Pro answers 400 above 1)
         self.sampling = dict(sampling or {})
         self.max_attempts = max_attempts
         self.timeout = timeout
@@ -57,6 +58,7 @@ class RemoteModel:
         if random.random() < 0.1:
             temperature = 0.0
         temperature = max(temperature, float(self.sampling.get("min_temperature", 0.0)))
+        temperature = min(temperature, float(self.sampling.get("max_temperature", 2.0)))
         self.params = {"temperature": temperature, "top_p": top_p}
         if self.sampling.get("top_p") is False:
             del self.params["top_p"]
