@@ -148,14 +148,20 @@ class BaseValidatorNeuron(BaseNeuron):
         # sets the weights of the two competitions (``competition_weights``) every epoch.
         try:
             while True:
-                bt.logging.info(f"step({self.step}) block({self.block})")
-
                 # Check if we should exit.
                 if self.should_exit:
                     break
 
-                # Sync metagraph and potentially set weights.
-                self.sync()
+                # One RPC error (the block number, the registration check) must not end the loop: the
+                # process would stay alive and never set weights again.
+                try:
+                    bt.logging.info(f"step({self.step}) block({self.block})")
+
+                    # Sync metagraph and potentially set weights.
+                    self.sync()
+                except Exception as err:
+                    bt.logging.error(f"validator step failed (retried next loop): {err}")
+                    bt.logging.debug(print_exception(type(err), err, err.__traceback__))
 
                 self.step += 1
                 for _ in range(max(1, int(self.config.neuron.loop_sleep_s))):
