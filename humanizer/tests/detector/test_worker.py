@@ -146,12 +146,71 @@ def test_crown_is_automatic_by_default(tmp_path):
     assert w._current_king_id() == "s1"
 
 
-def test_infra_error_pauses_without_charge(tmp_path):
-    w, _ = _setup(tmp_path, FakeRunner({}, status="infra_error"))
+class InfraRunner(FakeRunner):
+    """Fails on our side on the executors it is told are bad; records the ranking it was given."""
+
+    def __init__(self, outputs, bad=("ex1",), ok_after=None):
+        super().__init__(outputs)
+        self.bad, self.seen = set(bad), []
+        self.rank = lambda ex: ex
+
+    def run(self, sub, items, seed, workdir):
+        self.calls += 1
+        ranked = self.rank([{"id": "ex1"}, {"id": "ex2"}])
+        self.seen.append([e["id"] for e in ranked])
+        ex = ranked[0]["id"] if ranked else None
+        if ex is None or ex in self.bad:
+            return RunOutput("infra_error", {}, 120.0, "pod died", {"attempts": [{"executor": ex}]})
+        return RunOutput("ok", dict(self.outputs), 900.0, "")
+
+
+def test_infra_error_is_retried_once_at_once_on_another_executor(tmp_path):
+    r = InfraRunner(_answers(_period(), smart=False), bad=("ex1",))
+    w, _ = _setup(tmp_path, r)
     _submit(w)
     out = w.run_once()
-    assert out["state"] == "paused"
-    assert w.billing.accounts.hold("s1").status == "open"
+    assert out["state"] == "queued" and w.billing.accounts.hold("s1").status == "open"  # not charged
+    assert w.queue.get("s1").state == "queued"  # no timer: due at once
+    assert w.run_once()["state"] == "done"
+    assert r.seen == [["ex1", "ex2"], ["ex2"]]  # the failed executor left out
+    assert w.billing.accounts.hold("s1").charged_cents == 113  # only the good run's 15 min
+    assert w.halted() is None
+
+
+def test_second_infra_failure_parks_halts_and_alerts_then_resume(tmp_path):
+    r = InfraRunner(_answers(_period(), smart=False), bad=("ex1", "ex2"))
+    w, _ = _setup(tmp_path, r)
+    alerts = []
+    w._alert = lambda text, dedupe=None: alerts.append(text)
+    _submit(w)
+    w.run_once()
+    out = w.run_once()
+    assert out["state"] == "paused" and w.billing.accounts.hold("s1").status == "open"
+    assert w.env.store_for("p1").load_record("s1")["paused_infra"] == "pod died"
+    assert w.halted() is not None and any("HALTED" in a for a in alerts)
+    calls = r.calls
+    assert w.run_once() is None and r.calls == calls  # halted: nothing runs, no pod
+    r.bad = {"ex1"}  # the owner fixed something; a fresh retry budget
+    assert w.resume() == {"resumed": ["s1"]}
+    assert w.halted() is None
+    assert w.run_once()["state"] == "queued"  # ex1 still bad: once more, on ex2
+    assert w.run_once()["state"] == "done"
+    assert r.seen[-2:] == [["ex1", "ex2"], ["ex2"]]
+    assert w.billing.accounts.hold("s1").charged_cents == 113  # only the good run
+
+
+def test_failing_king_rerun_halts_after_two_tries(tmp_path):
+    w, ctx = _setup(tmp_path, FakeRunner(_answers(_period(), smart=True)))
+    _submit(w)
+    w.run_once()  # s1 is king on p1
+    w.env.archive.kept.add("s1")
+    w.env.archive.open_to = lambda sid, dest: (_ for _ in ()).throw(OSError("disk"))
+    ctx2 = DetectorPeriod("p2", ctx.items, ctx.gold, seed=8)
+    w.env.period = lambda: ctx2
+    assert w.run_once() is None and w.halted() is None  # first failure: once more
+    assert w.run_once() is None and w.halted() is not None  # second: halted
+    w.resume()
+    assert w.halted() is None
 
 
 def test_miner_error_is_charged_and_scores_as_wrong(tmp_path):

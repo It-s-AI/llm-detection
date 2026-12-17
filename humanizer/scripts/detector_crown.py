@@ -7,6 +7,7 @@ abuser:
     python scripts/detector_crown.py unpack <submission_id> --to /secure/dir    # decrypt a bundle to read it
     python scripts/detector_crown.py ban <hotkey> --reason "reads the gold from the filesystem"
     python scripts/detector_crown.py unban <hotkey>
+    python scripts/detector_crown.py resume      # after a HALT (our side failed twice): the queue runs again
 
 ``ban`` strikes the hotkey's crowns (the other kings close ranks; the leaderboard follows within a minute)
 and refuses its submissions. With the server's ``--review`` (opt-in) crowns wait instead:
@@ -37,7 +38,8 @@ from humanizer_eval.period.crypto import load_or_create_key
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("cmd", choices=("kings", "list", "unpack", "approve", "reject", "ban", "unban"))
+    ap.add_argument("cmd", choices=("kings", "list", "unpack", "approve", "reject", "ban", "unban", "resume",
+                                    "status"))
     ap.add_argument("sid", nargs="?")
     ap.add_argument("--state-dir", type=Path, default=None)
     ap.add_argument("--to", type=Path, default=None)
@@ -55,7 +57,11 @@ def main() -> int:
         sp = state / "king_state.json"
         print(sp.read_text() if sp.exists() else "no crown yet: the owner's baseline reigns")
         return 0
-    if not a.sid:
+    if a.cmd == "status":
+        h = state / "HALTED"
+        print(h.read_text() if h.exists() else "running (not halted)")
+        return 0
+    if not a.sid and a.cmd != "resume":
         raise SystemExit("give a submission id (or a hotkey for ban/unban)")
     if a.cmd == "unpack":
         if a.to is None:
@@ -74,7 +80,9 @@ def main() -> int:
         workdir=state / "work",
     )
     w = DetectorWorker(SubmissionQueue(state / "queue.sqlite"), SimpleNamespace(enqueue_ready=lambda: None), None, env)
-    if a.cmd == "approve":
+    if a.cmd == "resume":
+        print(json.dumps(w.resume()))
+    elif a.cmd == "approve":
         print(json.dumps(w.approve(a.sid)))
     elif a.cmd == "ban":
         if not a.reason:

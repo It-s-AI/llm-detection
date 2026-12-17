@@ -16,6 +16,12 @@ parking for the owner and the restart recovery are inherited unchanged. One subm
    then and bans an abuser with ``scripts/detector_crown.py ban <hotkey>``). With ``require_review``
    (opt-in) the crown waits for the owner's review instead (``approve|reject <id>``).
 
+A failure on our side (no pod, a pod that died, a crash of ours) is never charged, and never retried on a
+timer (owner 2026-12-17): the submission gets ONE more run at once on another executor (the failed ones
+excluded); if that fails too it is parked (its hold kept, ``paused_infra`` in its record), the detector
+queue HALTS (``<state>/HALTED``: no new evaluation starts) and the owner is alerted; after a look the owner
+runs ``scripts/detector_crown.py resume``. A king re-run that fails twice on a period halts the queue too.
+
 A banned hotkey (``<state>/banned.json``) loses its crowns (the kings after and before it close ranks, the
 leaderboard follows within a minute) and its submissions are refused (intake) or given up unpaid (queue).
 
@@ -27,6 +33,7 @@ owner's cost.
 from __future__ import annotations
 
 import contextlib
+import copy
 import json
 import logging
 import tempfile
@@ -47,7 +54,7 @@ from humanizer_eval.billing.prices import statement as make_statement
 from humanizer_eval.evaluation.pipeline import EvaluationPaused, SubmissionStore
 from humanizer_eval.evaluation.runners import Runner, RunOutput, Submission
 from humanizer_eval.intake.queue import Row, SubmissionQueue
-from humanizer_eval.intake.worker import BASELINE_ID, KING_RETRY_MAX_S, KingUnavailable, QueueWorker
+from humanizer_eval.intake.worker import BASELINE_ID, KingUnavailable, QueueWorker
 from humanizer_eval.runner.bundle import MAX_BUNDLE_BYTES
 from humanizer_eval.scoring.crown import KingState
 
@@ -114,21 +121,22 @@ class DetectorWorker(QueueWorker):
             ko = self.env.king_outputs.load(ctx.period_id)
             if ko is not None and ko.submission_id == want and ko.h_id == ctx.h_id:
                 return ko
-            at, wait, why = self._king_wait.get(ctx.period_id, (0.0, 0.0, ""))
-            if self._now() < at:
-                raise KingUnavailable(f"king re-run on {ctx.period_id} failed ({why}); next try later")
             cur = self._state().current_active(self.env.is_registered)
             if cur is None or not self.env.archive.has(want):
                 raise KingUnavailable(f"the bundle of king {want} is not in the private archive")
             try:
                 run = self._rerun_king(ctx, want, cur.hotkey)
             except Exception as e:
-                wait = min(KING_RETRY_MAX_S, max(self.retry_s, 2 * wait))
-                self._king_wait[ctx.period_id] = (self._now() + wait, wait, f"{type(e).__name__}: {e}")
-                self._alert(f"detector king {want} re-run on {ctx.period_id} failed: {e}",
-                            dedupe=f"dking-{ctx.period_id}")  # fmt: skip
+                why = f"{type(e).__name__}: {e}"
+                fails = self._infra_state(f"king-{ctx.period_id}").get("failures", 0) + 1
+                self._save_infra_state(f"king-{ctx.period_id}", {"failures": fails, "last": why[:300]})
+                if fails >= 2:
+                    self._halt(f"king {want} re-run on {ctx.period_id} failed twice ({why[:200]})")
+                else:
+                    self._alert(f"detector king {want} re-run on {ctx.period_id} failed: {e}; one more try",
+                                dedupe=f"dking-{ctx.period_id}")  # fmt: skip
                 raise KingUnavailable(f"king re-run on {ctx.period_id} failed: {e}") from e
-            self._king_wait.pop(ctx.period_id, None)
+            self._clear_infra_state(f"king-{ctx.period_id}")
             ko = KingRunOutputs(ctx.period_id, ctx.h_id, want, cur.hotkey, run.outputs, run.pod_seconds)
             self.env.king_outputs.save(ko)
             return ko
@@ -164,16 +172,106 @@ class DetectorWorker(QueueWorker):
         ko = self.env.king_outputs.load(ctx.period_id)
         return ko if ko is not None and ko.h_id == ctx.h_id else fallback
 
-    def _pause(self, row: Row, store: SubmissionStore, why: str) -> dict[str, Any]:
-        pauses = row.pauses + 1
-        if pauses > self.max_pauses:
-            return self._park(row, store, f"the evaluation stayed unavailable ({why})")
-        wait = min(self.pause_max_s, self.pause_base_s * 2 ** (pauses - 1))
-        self.queue.update(row.id, state="paused", pauses=pauses, retry_at=self._now() + wait)
-        self.queue.note(row.id, paused=why)
-        if pauses == 1:
-            self._alert(f"detector evaluation {row.id} paused: {why}", dedupe=f"paused-{row.id}")
-        return {"submission_id": row.id, "state": "paused"}
+    # --- failures on our side: one retry elsewhere, then park + halt (no timers) -----------------------
+    def _state_dir(self) -> Path:
+        return Path(self.env.king_state_path).parent
+
+    def _infra_path(self, key: str) -> Path:
+        return self._state_dir() / "infra" / f"{key}.json"
+
+    def _infra_state(self, key: str) -> dict[str, Any]:
+        try:
+            return json.loads(self._infra_path(key).read_text())
+        except (FileNotFoundError, ValueError):
+            return {}
+
+    def _save_infra_state(self, key: str, st: dict[str, Any]) -> None:
+        p = self._infra_path(key)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        tmp = p.with_suffix(".tmp")
+        tmp.write_text(json.dumps(st))
+        tmp.replace(p)
+
+    def _clear_infra_state(self, key: str) -> None:
+        with contextlib.suppress(FileNotFoundError):
+            self._infra_path(key).unlink()
+
+    def _runner(self, sub: Submission, sid: str) -> Runner:
+        """The runner, with the executors that failed this submission before left out of its ranking."""
+        runner = self.env.runner_for(sub)
+        excl = set(self._infra_state(sid).get("exclude") or [])
+        rank = getattr(runner, "rank", None)
+        if excl and callable(rank):
+            runner = copy.copy(runner)
+            def ranked(ex, _r=rank):  # left out while another executor is there
+                full = _r(ex)
+                return [e for e in full if str(e.get("id")) not in excl] or full
+
+            runner.rank = ranked  # type: ignore[attr-defined]
+        return runner
+
+    def halted(self) -> dict[str, Any] | None:
+        p = self._state_dir() / "HALTED"
+        if not p.exists():
+            return None
+        try:
+            return json.loads(p.read_text())
+        except ValueError:
+            return {"reason": "HALTED"}
+
+    def _halt(self, reason: str) -> None:
+        p = self._state_dir() / "HALTED"
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(json.dumps({"reason": reason, "at": self._now()}))
+        self._alert(f"detector queue HALTED: {reason}. Look, then: scripts/detector_crown.py resume",
+                    dedupe="dhalt")  # fmt: skip
+
+    def _infra_failure(self, row: Row, store: SubmissionStore, why: str, executors: list[str]) -> dict[str, Any]:
+        """Our side failed this run (never charged): once more at once on another executor; a second failure
+        parks the submission (hold kept) and halts the queue for the owner."""
+        st = self._infra_state(row.id)
+        fails = int(st.get("failures", 0)) + 1
+        excl = sorted({*map(str, st.get("exclude") or []), *map(str, executors)})
+        self._save_infra_state(row.id, {"failures": fails, "exclude": excl, "last": why[:300]})
+        if fails < 2:
+            self.queue.update(row.id, state="queued", retry_at=None)
+            self.queue.note(row.id, paused=f"our side: {why}; run again at once on another executor")
+            self._alert(f"detector evaluation {row.id}: {why}; run again on another executor",
+                        dedupe=f"dinfra-{row.id}")  # fmt: skip
+            return {"submission_id": row.id, "state": "queued"}
+        out = self._park_open(row, store, f"our side failed twice ({why})")
+        rec = store.load_record(row.id) or {}
+        store.save_record(row.id, {**rec, "paused_infra": why[:300], "paused_infra_at": self._now()})
+        self._halt(f"{row.id} failed twice on our side ({why[:200]})")
+        return out
+
+    def run_once(self) -> dict[str, Any] | None:
+        h = self.halted()
+        if h is not None:  # no new evaluation until the owner resumes (no pod rented, nothing retried)
+            self._alert(f"detector queue HALTED: {h.get('reason')}. Look, then: scripts/detector_crown.py resume",
+                        dedupe="dhalt")  # fmt: skip
+            return None
+        return super().run_once()
+
+    def resume(self) -> dict[str, Any]:
+        """After the owner's look: the queue runs again, the parked submissions with it (each with a fresh
+        retry budget); the king re-run counters are reset."""
+        resumed = []
+        d = self._state_dir() / "infra"
+        for p in sorted(d.glob("*.json")) if d.exists() else []:
+            key = p.stem
+            if key.startswith("king-"):
+                p.unlink()
+                continue
+            row = self.queue.get(key)
+            if row is not None and row.state == "paused":
+                p.unlink()
+                self.queue.update(key, state="queued", retry_at=None, attempts=0, pauses=0)
+                self.queue.note(key, paused="resumed by the owner")
+                resumed.append(key)
+        with contextlib.suppress(FileNotFoundError):
+            (self._state_dir() / "HALTED").unlink()
+        return {"resumed": resumed}
 
     def _run_claimed(self, row: Row, ctx: DetectorPeriod, king: KingRunOutputs) -> dict[str, Any] | None:  # type: ignore[override]
         h = self.billing.accounts.hold(row.id) if self.billing is not None else None
@@ -224,19 +322,17 @@ class DetectorWorker(QueueWorker):
             try:
                 sub = Submission(row.id, row.hotkey, bundle_url=self._pod_url(row), bundle_sha256=row.bundle_sha256,
                                  bundle_bytes=row.bundle_bytes, name=row.name or "", reg_block=row.reg_block)  # fmt: skip
-                run = self.env.runner_for(sub).run(sub, ctx.items, ctx.seed, self.env.workdir / row.id)
+                run = self._runner(sub, row.id).run(sub, ctx.items, ctx.seed, self.env.workdir / row.id)
             except EvaluationPaused as e:
-                return self._pause(row, store, str(e))
+                return self._infra_failure(row, store, str(e), [])
             except Exception as e:
                 log.exception("detector run of %s crashed", row.id)
-                if row.attempts - row.pauses >= self.max_attempts:
-                    return self._park(row, store, f"our evaluation kept failing ({type(e).__name__})")
-                self.queue.update(row.id, state="paused", retry_at=self._now() + self.retry_s)
-                self.queue.note(row.id, error=type(e).__name__)
-                return {"submission_id": row.id, "state": "paused"}
-            if run.status == "infra_error":  # our side (no pod, a pod that died): not charged, retried
-                return self._pause(row, store, run.reason or "pod run failed")
+                return self._infra_failure(row, store, f"our evaluation crashed ({type(e).__name__})", [])
+            if run.status == "infra_error":  # our side (no pod, a pod that died): not charged
+                tried = [t.get("executor") for t in (run.meta or {}).get("attempts", []) if t.get("executor")]
+                return self._infra_failure(row, store, run.reason or "pod run failed", tried)
             store.save_run(row.id, run)
+            self._clear_infra_state(row.id)
         return self._score_and_settle(row, ctx, king, store, run)
 
     def _score_and_settle(self, row: Row, ctx: DetectorPeriod, king: KingRunOutputs, store: SubmissionStore,
