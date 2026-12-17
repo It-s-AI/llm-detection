@@ -47,6 +47,8 @@ def parse_output(s: str, n_words: int) -> np.ndarray | None:
         a = np.asarray(v, dtype=float)
     except (TypeError, ValueError):
         return None
+    if a.shape != (n_words,):  # nested lists ([[0.1], ...]) would break the table (or blow it up to N x N)
+        return None
     if not np.all(np.isfinite(a)) or a.min(initial=0) < 0 or a.max(initial=0) > 1:
         return None
     return a

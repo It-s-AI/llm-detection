@@ -74,6 +74,17 @@ def test_missing_or_invalid_answers_are_fully_wrong():
     assert parse_output("[0.2, 0.3]", 2) is not None
 
 
+def test_nested_answers_are_missing_not_a_crash():
+    """[[0.1], [0.2]] has n entries and passed the checks as an (n, 1) array: the table then crashed (mixed with
+    1-D answers) or broadcast to N x N (all nested), and the run could never be scored or charged."""
+    assert parse_output("[[0.1], [0.2]]", 2) is None and parse_output("[[0.1, 0.9], [0.2, 0.8]]", 2) is None
+    labels = {"a": [0, 1], "b": [1, 1, 0]}
+    t = word_table(["a", "b"], labels, {"a": "[[0.1], [0.9]]", "b": "[0.9, 0.8, 0.1]"})
+    assert t.missing == 1
+    t = word_table(["a", "b"], labels, {"a": "[[0.1], [0.9]]", "b": "[[0.9], [0.8], [0.1]]"})
+    assert t.missing == 2
+
+
 def test_crown_needs_a_real_gain():
     ids, labels, good = _period(n=300, seed=5, quality=0.9)
     _, _, bad = _period(n=300, seed=5, quality=0.3)
