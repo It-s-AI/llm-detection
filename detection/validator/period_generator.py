@@ -112,6 +112,30 @@ def ai_row(model, mode, prompt_ds, segm, aug, min_len=MIN_TEXT_LENGTH, lock=None
     raise RuntimeError("no usable prompt in 20 tries")
 
 
+def _drop_partial_tail(path):
+    """A generator killed mid-row (the builder's pkill, an OOM kill) leaves a last line without its newline:
+    cut it off, or the next row is appended onto it and both are lost in one unparsable line."""
+    if not os.path.exists(path):
+        return
+    with open(path, "rb+") as f:
+        size = f.seek(0, os.SEEK_END)
+        if size == 0:
+            return
+        f.seek(size - 1)
+        if f.read(1) == b"\n":
+            return
+        pos = size
+        while pos > 0:  # back to the last newline, a block at a time
+            step = min(65536, pos)
+            f.seek(pos - step)
+            k = f.read(step).rfind(b"\n")
+            if k >= 0:
+                f.truncate(pos - step + k + 1)
+                return
+            pos -= step
+        f.truncate(0)
+
+
 def _counts(path, by_mode=False):
     """Rows already made: per model (``human`` for the human rows), or per (model, mode)."""
     n = {}
@@ -312,6 +336,7 @@ def run(plan, out, max_failures=None, drop_ollama_models=True, remote_concurrenc
     random.seed(plan["seed"])
     np.random.seed(plan["seed"] % 2**32)
     segm, aug = SegmentationProcesser(), DataAugmentator(0)
+    _drop_partial_tail(out)
     have = _counts(out)
     have_modes = _counts(out, by_mode=True)
     # each stream keeps a 100k-document shuffle buffer of the Pile: a resumed build that has its human texts
