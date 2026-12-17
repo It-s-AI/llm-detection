@@ -173,10 +173,12 @@ def main() -> int:
 
         rc = RouteConfig(**{k: v for k, v in (("bittensor_rpc", s.tao_rpc), ("base_rpc", s.base_rpc)) if v})
         route = ForeverMoneyBaseRoute(load_or_create_secret(var_dir() / "keys" / "tao_treasury.key"), rc)
+        # the humanizer's treasury key: its signing steps hold the same cross-process lock (no shared nonce)
         tao_rail = TaoRail(state / "tao.sqlite", route,
                            load_or_create_secret(var_dir() / "keys" / "tao_deposits_detector.key"), accounts,
                            TaoConfig(buffer=args.tao_buffer, max_slippage=args.tao_max_slippage),
-                           alert=lambda m: alerter.send(f"detector: {m}", dedupe="dtao-" + m[:40]))  # fmt: skip
+                           alert=lambda m: alerter.send(f"detector: {m}", dedupe="dtao-" + m[:40]),
+                           signer_lock=var_dir() / "keys" / "tao_treasury.lock")  # fmt: skip
     billing = BillingService(PriceCard.load(args.card), accounts, tao_rail)
     queue = SubmissionQueue(state / "queue.sqlite")
     if args.dev_any_hotkey:

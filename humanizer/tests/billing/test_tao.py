@@ -521,3 +521,31 @@ def test_a_refund_waits_while_the_treasury_lacks_the_usdc(tmp_path):
         with contextlib.suppress(Exception):
             r.drive_refund("k-w")
     assert r.refund_state("k-w")["stage"] == "delivered"
+
+
+def test_signer_lock_is_held_across_processes(tmp_path):
+    """The humanizer's and the detector's intakes sign with one treasury key (nonces from the node's pending
+    count) and serialized only per process: both could sign the same nonce, one tx dropped, its row stuck."""
+    import fcntl
+    import os
+
+    lock = tmp_path / "keys" / "tao_treasury.lock"
+    lock.parent.mkdir()
+    acc = Accounts(tmp_path / "b.sqlite")
+    r = TaoRail(tmp_path / "tao.sqlite", FakeRoute(), b"m" * 32, acc, TaoConfig(), signer_lock=lock)
+
+    def other_process_can_take_it():
+        fd = os.open(lock, os.O_RDWR | os.O_CREAT)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return True
+        except BlockingIOError:
+            return False
+        finally:
+            os.close(fd)
+
+    with r._lock, r._lock:  # re-entrant within the process (collect -> _advance_inbound)
+        assert not other_process_can_take_it()
+    assert other_process_can_take_it()
+    r.deposit("hk")
+    assert r.collect("hk") == 0  # the paths that sign still run under it

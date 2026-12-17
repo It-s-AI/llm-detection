@@ -157,6 +157,7 @@ class TaoRail:
         cfg: TaoConfig | None = None,
         now: Callable[[], float] = time.time,
         alert: Callable[[str], None] | None = None,
+        signer_lock: Path | str | None = None,
     ):
         if len(master_key) < 32:
             raise ValueError("the deposit master key needs 32 bytes")
@@ -168,7 +169,14 @@ class TaoRail:
         self.cfg = cfg or TaoConfig()
         self._now = now
         self._alert = alert or (lambda m: None)
-        self._lock = threading.RLock()
+        self._lock: Any = threading.RLock()
+        if signer_lock is not None:
+            # two processes signing with one treasury key (the humanizer's and the detector's intake) take
+            # nonces from the node's pending count: both could sign nonce N and one tx would be dropped (its
+            # row then stuck). Every step that signs runs under self._lock: held across processes too.
+            from humanizer_eval.runner.lium import _RegistryLock
+
+            self._lock = _RegistryLock(Path(signer_lock))
         with self._conn() as c:
             c.executescript(_SCHEMA)
             have = {row[1] for row in c.execute("PRAGMA table_info(refunds)")}

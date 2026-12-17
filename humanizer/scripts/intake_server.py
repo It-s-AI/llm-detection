@@ -195,9 +195,11 @@ def main() -> int:
     rc = RouteConfig(**{k: v for k, v in (("bittensor_rpc", s.tao_rpc), ("base_rpc", s.base_rpc)) if v})
     route = ForeverMoneyBaseRoute(load_or_create_secret(var_dir() / "keys" / "tao_treasury.key"), rc)
     tao_alert = _alerts(state_path=var_dir() / "ops" / "alerts_state.json")
+    # the detector intake signs with the same treasury key: signing steps hold a cross-process lock
     tao_rail = TaoRail(state / "tao.sqlite", route, load_or_create_secret(var_dir() / "keys" / "tao_deposits.key"),
                        accounts, TaoConfig(buffer=args.tao_buffer, max_slippage=args.tao_max_slippage),
-                       alert=lambda m: tao_alert.send(m, dedupe="tao-" + m[:40]))  # fmt: skip
+                       alert=lambda m: tao_alert.send(m, dedupe="tao-" + m[:40]),
+                       signer_lock=var_dir() / "keys" / "tao_treasury.lock")  # fmt: skip
     print(f"payments in TAO; treasury {route.treasury} (keep ~0.02 ETH on it on Base for refund bridge fees)")
     billing = BillingService(PriceCard.load("configs/price_card.json"), accounts, tao_rail)
     queue = SubmissionQueue(state / "queue.sqlite")
