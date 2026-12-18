@@ -62,7 +62,8 @@ def metrics(s: dict, now: float) -> dict:
         "intake/evals_last_24h": limits.get("evals_last_24h"),
         "intake/quote_usdc": float(info.get("quote_total_usdc") or 0),
         "crown/n_kings": len(board.get("kings") or []),
-        "crown/king_delta_s": king.get("delta_s"),
+        "crown/king_delta_s": king.get("delta_s"),  # the margin at the coronation (another period)
+        "crown/king_S_current": (info.get("king_on_period") or {}).get("S"),  # the bar of this period
         "leaderboard/seq": board.get("seq"),
         "leaderboard/age_s": round(now - float(board["issued_at"]), 1) if board.get("issued_at") else None,
         "results/n_finished": len((s["results"] or {}).get("results") or []),

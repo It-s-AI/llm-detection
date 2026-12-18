@@ -30,6 +30,7 @@ from humanizer_eval.config import get_settings
 from humanizer_eval.detectors.registry import CROWN_DETECTORS, build_detector
 from humanizer_eval.evaluation import EvalConfig, LiumRunner, ReplayRunner, SubmissionStore, load_period
 from humanizer_eval.evaluation.conditions import scoring_fingerprint
+from humanizer_eval.evaluation.context import KingRun
 from humanizer_eval.gates.judges import GateRunner
 from humanizer_eval.intake import (
     CurrentPeriod,
@@ -350,8 +351,15 @@ def main() -> int:
             )
         return lb_cache["env"]
 
+    svc.king_run = lambda ctx: KingRun.load(env.king_run_path(ctx), env.key)
+
+    def kings_public() -> dict[str, Any]:
+        """The kings, and the bar of the current period: the king's S on it (``delta_s`` is the margin at
+        the coronation, on another period: miners took it for the bar)."""
+        return {**publisher.public(), "king_on_period": svc.king_on_period()}
+
     app = create_app(svc, verifier, leaderboard=leaderboard,
-                     kings=publisher.public, periods_dir=periods,
+                     kings=kings_public, periods_dir=periods,
                      reveal_dir=var_dir() / "public" / "periods")  # fmt: skip
 
     import uvicorn

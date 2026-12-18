@@ -1224,3 +1224,21 @@ def test_snapshot_coldkeys_link_the_owners(tmp_path):
     assert seen == [{"5A": "5C", "5B": "5C", "5gone": "5C"}]
     m.registration("5A")  # unchanged file: not read again
     assert len(seen) == 1
+
+
+def test_info_and_kings_show_the_kings_score_on_this_period(tmp_path):
+    """2026-12-18: only the king's margin at his coronation (another period) was public; miners took it for
+    the bar. The bar is his run on this period: its S is shown with the period."""
+    from humanizer_eval.evaluation.context import KingRun
+
+    w = World(tmp_path)
+    assert w.svc.info()["king_on_period"] is None  # no king run reader: nothing claimed
+    w.svc.king_run = lambda ctx: KingRun.load(w.env.king_run_path(ctx), KEY)
+    assert w.svc.king_on_period() is None  # no run on this period yet
+    rid = "sub-k-kingrun-fp-x"
+    w.store_for(w.ctx.period_id).set_stage(rid, "5Fking", "done", S=0.1322)
+    KingRun("sub-k", "5Fking", [], [], {}, record_id=rid).save(w.env.king_run_path(w.ctx), KEY)
+    bar = w.svc.info()["king_on_period"]
+    assert bar["S"] == 0.1322 and bar["period_id"] == w.ctx.period_id and bar["submission_id"] == "sub-k"
+    KingRun("baseline-identity", "owner-baseline", [], [], {}).save(w.env.king_run_path(w.ctx), KEY)
+    assert w.svc.king_on_period() is None  # the fixed baseline has no record: no number made up
