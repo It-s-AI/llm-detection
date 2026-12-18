@@ -6,13 +6,15 @@ texts by continuing a human prompt (``merge_prompt_text``: human-then-AI or AI o
 the middle of a human text (``regenerated_in_the_middle``), then ``subsample_words`` and the
 augmentations (``DataAugmentator``). The only additions: models of the ``remote`` backend
 (``RemoteModel``, proprietary models behind the evaluator's proxy), a per-model sample count from a plan,
-and a crash-safe output (every row is appended as it is made; a re-run resumes).
+a crash-safe output (every row is appended as it is made; a re-run resumes), and the Pile documents: drawn
+uniformly from whole shards chosen by the plan's seed (``pile_pool``), not from a shard's head as the
+validator's online stream does (a head can be indexed and a text looked up).
 
     python -m detection.validator.period_generator --plan plan.json --out rows.jsonl
 
 plan.json::
 
-    {"seed": 123, "n_human": 2500, "in_the_middle_frac": 0.1333, "proxy": "http://127.0.0.1:8765",
+    {"seed": 123, "n_human": 2500, "in_the_middle_frac": 0.1333, "proxy": "http://127.0.0.1:8765", "pile_shards": 2,
      "models": [{"name": "llama3:70b", "backend": "ollama", "n": 120, "in_the_middle": true},
                 {"name": "openai/gpt-6.2-sol", "backend": "remote", "n": 80, "in_the_middle": true,
                  "extra": {"reasoning": {"enabled": false}}}]}
@@ -35,7 +37,8 @@ import numpy as np
 
 from detection.attacks.data_augmentation import DataAugmentator
 from detection.validator.data_generator import generation_prompts, regenerated_in_the_middle, summary_prompts
-from detection.validator.my_datasets import HumanDataset, PromptDataset
+from detection.validator import pile_shards
+from detection.validator.my_datasets import PILE_PROB, HumanDataset, PromptDataset
 from detection.validator.remote_model import RemoteModel, RemoteModelError
 from detection.validator.segmentation_processer import SegmentationProcesser
 
@@ -328,6 +331,23 @@ def _run_model(spec, plan, prompt_ds, segm, aug, lock, write, rep, max_failures,
             subprocess.run(["ollama", "rm", name], capture_output=True)  # the pod's disk holds a few at a time
 
 
+def pile_pool(plan, out, have, download=None):
+    """The period's Pile documents (``pile_shards.PileShardPool``): whole shards chosen by the plan's seed,
+    documents drawn uniformly from all of them, never from a shard's head. Shared by the human and the
+    prompt dataset, so no document is used twice. ``plan["pile_shards"]`` (default 2, ~11 GB each) shards
+    into ``plan["pile_dir"]`` (default ``pile/`` next to ``out``); 0 is the validator's online stream (dev
+    only). A resumed build draws other documents from the same shards (salted by the rows it has)."""
+    n_shards = int(plan.get("pile_shards", pile_shards.DEFAULT_SHARDS))
+    need = max(0, plan["n_human"] - have.get("human", 0)) + sum(
+        max(0, s["n"] - have.get(s["name"], 0)) for s in plan["models"])
+    if n_shards <= 0 or need == 0:
+        return None
+    n_docs = int(need * PILE_PROB * 2) + 1000  # failures and short texts take more prompts than texts
+    cache = plan.get("pile_dir") or os.path.join(os.path.dirname(os.path.abspath(out)), "pile")
+    kw = {"download": download} if download else {}
+    return pile_shards.PileShardPool(plan["seed"], n_docs, cache, n_shards=n_shards, salt=sum(have.values()), **kw)
+
+
 def run(plan, out, max_failures=None, drop_ollama_models=True, remote_concurrency=8, ollama_concurrency=4):
     """Human texts first; then the open-source models (one at a time on the GPU) and the remote ones (one at a
     time through the proxy) as two streams side by side, each model with several requests in flight."""
@@ -339,10 +359,11 @@ def run(plan, out, max_failures=None, drop_ollama_models=True, remote_concurrenc
     _drop_partial_tail(out)
     have = _counts(out)
     have_modes = _counts(out, by_mode=True)
-    # each stream keeps a 100k-document shuffle buffer of the Pile: a resumed build that has its human texts
-    # does not open the human one (memory: the pod's container was killed at ~15 GB on 2026-12-16)
-    human_ds = HumanDataset() if plan["n_human"] > have.get("human", 0) else None
-    prompt_ds = PromptDataset()
+    pool = pile_pool(plan, out, have)
+    # (the online stream keeps a 100k-document shuffle buffer per dataset: a resumed build that has its human
+    # texts does not open the human one; memory: the pod's container was killed at ~15 GB on 2026-12-16)
+    human_ds = HumanDataset(pile_pool=pool) if plan["n_human"] > have.get("human", 0) else None
+    prompt_ds = PromptDataset(pile_pool=pool)
     report = {"models": {}, "started": time.time()}
     lock, flock = threading.RLock(), threading.Lock()
     f = open(out, "a")

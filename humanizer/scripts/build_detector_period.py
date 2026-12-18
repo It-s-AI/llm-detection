@@ -1,6 +1,6 @@
 """Build the texts of a detector-competition period on a rented GPU pod (v5).
 
-    python scripts/build_detector_period.py --period d1 --seed 123 [--n-texts 10000] [--backends ollama,remote]
+    python scripts/build_detector_period.py --period d1 [--seed N] [--n-texts 10000] [--backends ollama,remote]
         [--max-usd 60] [--max-hours 8] [--yes]
 
 The pod is set up like a validator and runs ``detection/validator/period_generator.py`` (the validator's
@@ -8,6 +8,9 @@ own data pipeline). Proprietary models are reached through a local proxy (``dete
 over an ssh reverse tunnel: the pod never holds a key, every call is booked in the spend ledger and the
 proxy refuses models outside the plan and anything past ``--max-usd``. The rows come back to
 ``<var>/detector_periods/<period>/rows.jsonl`` (with ``.report.json``); the pod is deleted in ``finally``.
+The pod's Pile documents (human texts and prompts) come uniformly from ``pile_shards`` whole shards chosen by
+the seed (``detection/validator/pile_shards.py``; 2 shards, ~22 GB downloaded per period), not from the head
+of a shard, which an n-gram index of shard heads could look up.
 Without ``--yes`` the Lium guard refuses to rent (a dry run prints the plan and the cost estimate).
 """
 
@@ -15,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import secrets
 import socket
 import subprocess
 import sys
@@ -76,7 +80,9 @@ def tunnel(sess: PodSession, local_port: int) -> subprocess.Popen:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--period", required=True)
-    ap.add_argument("--seed", type=int, required=True)
+    ap.add_argument("--seed", type=int, default=None,
+                    help="the period's build seed (default: the one in its plan.json, else a fresh secret 63-bit one); "
+                    "it decides the Pile shards and documents, so it stays secret until the period's reveal")
     ap.add_argument("--n-texts", type=int, default=None)
     ap.add_argument("--backends", default="ollama,remote")
     ap.add_argument("--models", default="", help="comma-separated subset of the plan's models (pilots)")
@@ -95,6 +101,10 @@ def main() -> int:
 
     s = get_settings()
     led = detector_ledger(s, a.state_dir)  # the detector's pool, not the humanizer's
+    out_dir = var_dir() / "detector_periods" / a.period
+    if a.seed is None:  # a resumed build keeps its seed: the same shards (other documents, salted by the rows it has)
+        old = out_dir / "plan.json"
+        a.seed = json.loads(old.read_text())["seed"] if old.exists() else secrets.randbits(63)
     plan = make_plan(load_config(), seed=a.seed, n_texts=a.n_texts, backends=tuple(a.backends.split(",")))
     if a.models:
         keep = set(a.models.split(","))
@@ -104,7 +114,6 @@ def main() -> int:
             set_count(m, a.per_model)  # its per-mode counts too: the generator follows those
     if a.n_human is not None:
         plan["n_human"] = a.n_human
-    out_dir = var_dir() / "detector_periods" / a.period
     out_dir.mkdir(parents=True, exist_ok=True)
     out_dir.chmod(0o700)  # rows.jsonl is the period's plaintext answer key until `detector_cli.py assemble`
     (out_dir / "plan.json").write_text(json.dumps(plan, indent=1))
@@ -123,6 +132,8 @@ def main() -> int:
     rest = {**plan, "models": [{**m, "n": max(0, m["n"] - have.get(m["name"], 0))} for m in plan["models"]]}
     est = estimate_remote_usd(rest, {m: pricing.per_token(m) for m in allowed_remote(plan)}, completion_tokens=900)
     print(f"plan: {plan['n_human']} human, " + ", ".join(f"{m['name']}={m['n']}" for m in plan["models"]))
+    # the pod draws its Pile documents uniformly from whole shards chosen by the seed, never a shard's head
+    print(f"Pile: {plan['pile_shards']} whole shards (~{plan['pile_shards'] * 11.15:.0f} GB download on the pod)")
     print(f"OpenRouter estimate ${sum(est.values()):.2f} (run cap ${a.max_usd:.2f}, "
           f"ledger room ${led.remaining('openrouter'):.2f}); Lium room ${led.remaining('lium'):.2f}")  # fmt: skip
     if sum(est.values()) > a.max_usd:

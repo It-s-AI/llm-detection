@@ -59,6 +59,18 @@ Statuses: **✅ accepted**, **🟡 default (can be changed)**, **⏳ decided by 
   in the spend ledger (D-91) and routes under the hidden-data policy (D-90).
 - **DD-14 ✅** A period's texts and gold are encrypted at rest; `manifest.json` (counts, sha256 of the texts
   and of the gold) is published at the start, the texts and gold at the reveal (D-01).
+- **DD-16 ✅** (owner 2026-12-18) **Pile documents are drawn uniformly, never from a shard's head.** The
+  validator's online stream reads the head of a shard (a 100k-document shuffle buffer), so an n-gram index of
+  shard heads would label a period's human texts (and the human prefix of `human_then_ai` texts). The builder
+  pod instead downloads `pile_shards` = **2 whole shards** of `monology/pile-uncopyrighted` (30 shards of
+  ~11.15 GB: **~22.3 GB per period**, ~12M documents), chosen by the period's build seed, and draws every Pile
+  document (human texts and prompts, one shared pool, none used twice) by reservoir sampling over all their
+  lines (`detection/validator/pile_shards.py`, `period_generator.pile_pool`). The seed makes the period
+  reproducible, so it is **secret until the reveal**: `build_detector_period.py` draws a 63-bit one when none
+  is given and keeps it in the period's private `plan.json`. A resumed build keeps the seed (same shards) and
+  draws other documents (salted by the rows it has). The validator's own online path is unchanged. Residual:
+  someone who indexes all 30 shards (~335 GB compressed) can still look texts up; CommonCrawl texts come from
+  random whole WET segments, as before.
 - **DD-15 🟡** Generation methods beyond the validator's (paraphrase attacks, humanizer outputs, other
   prompts) are left for later versions.
 
@@ -108,3 +120,4 @@ Statuses: **✅ accepted**, **🟡 default (can be changed)**, **⏳ decided by 
 | 2026-12-16 | Draft: the format, the data, the contract, the score and the closed-source rules (owner's request). |
 | 2026-12-17 | Owner's decisions: DD-02 50/50 with the humanizer, axon detection retired, a competition without king burned; DD-04 automatic crown + bans; DD-11 one week, mix pinned 25/25/50; DD-34 random baseline; DD-35 raw score; DD-40 2-hour hold; DD-41 one retry elsewhere, then halt. |
 | 2026-12-17 | Intake and worker (`detector_eval/worker.py`, `scripts/detector_intake_server.py`), pod-only price card (`configs/detector_price_card.json`, $4.5/h, $9 hold), encrypted private king archive, owner's review before a crown counts (`scripts/detector_crown.py`), signed leaderboard `sn32-detector-leaderboard/1` (hotkeys and scores), weights placeholder (`detector_eval/weights.py`, DD-02 open), miner docs (`detector-miners.md`). Not deployed. |
+| 2026-12-18 | DD-16: the builder's Pile documents are drawn uniformly from 2 whole shards chosen by the secret build seed (~22.3 GB per period), not from a shard's head. |

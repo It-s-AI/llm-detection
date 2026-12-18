@@ -74,6 +74,7 @@ def make_plan(cfg: dict[str, Any], *, seed: int, n_texts: int | None = None,
         "seed": int(seed),
         "n_human": n_human,
         "in_the_middle_frac": cfg["in_the_middle_frac"],
+        "pile_shards": int(cfg.get("pile_shards", 2)),  # whole Pile shards the pod downloads (~11 GB each)
         "proxy": proxy,
         "models": models,
     }
