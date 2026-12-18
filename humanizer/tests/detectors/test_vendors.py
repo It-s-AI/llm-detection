@@ -74,7 +74,7 @@ def test_gptzero_primary_is_ai_plus_mixed(tmp_path):
     det = GPTZero(http("gptzero"), ledger=ledger(tmp_path), cost_fn=gptzero_cost)
     s = det.score(TEXTS[:1])[0]
     assert s.score == pytest.approx(s.candidates["p_ai"] + s.candidates["p_mixed"])
-    assert s.version == "fake-gptzero-1"
+    assert s.version == GPTZero.VERSIONS["en"]
 
 
 def test_zerogpt_uses_fake_percentage_not_is_human(tmp_path):
@@ -359,3 +359,37 @@ def test_winston_names_the_language_and_refuses_arabic():
     arabic = "يعد التعليم من أهم ركائز التنمية في المجتمعات الحديثة، إذ يسهم في بناء الإنسان. " * 8
     a = det.score([arabic])[0]
     assert len(seen) == 1 and not a.ok and "'ar' is not supported" in a.error and a.cost_usd == 0.0
+
+
+def test_gptzero_pins_a_model_per_language_and_refuses_an_answer_from_another(tmp_path):
+    """2026-12-18: the Arabic model changed under the ``-base`` pin; Arabic texts now name their own pin."""
+    import json as _json
+
+    seen = []
+    led = ledger(tmp_path)
+    ar = "كان الطقس جميلا في ذلك اليوم فخرجنا إلى الحديقة القريبة من البيت وجلسنا تحت الأشجار"
+    det = GPTZero(_spy("gptzero", seen), ledger=led, cost_fn=gptzero_cost)
+    en_s, ar_s = det.score([TEXTS[0], ar])
+    sent = {_json.loads(r.content)["document"]: _json.loads(r.content)["version"] for r in seen}
+    assert sent[TEXTS[0]] == GPTZero.VERSIONS["en"] and sent[ar] == GPTZero.VERSIONS["ar"]
+    assert en_s.ok and ar_s.ok and ar_s.version == GPTZero.VERSIONS["ar"]
+
+    def newest(request):  # an old pin silently answered by the newest model
+        return httpx.Response(200, json={"version": "2027-01-01-multilingual", "documents": [
+            {"class_probabilities": {"human": 0.5, "ai": 0.5, "mixed": 0.0}}]})  # fmt: skip
+
+    bad = GPTZero(HttpClient("", transport=httpx.MockTransport(newest), sleep=lambda _s: None),
+                  ledger=led, cost_fn=gptzero_cost).score([ar])[0]  # fmt: skip
+    assert not bad.ok and "not the pinned" in bad.error
+    assert led.spent("gptzero") > 0  # the vendor billed the call
+
+
+def test_gptzero_cache_from_another_model_is_not_used(tmp_path):
+    from humanizer_eval.detectors.base import DetectorScore
+
+    ar = "كان الطقس جميلا في ذلك اليوم فخرجنا إلى الحديقة القريبة من البيت وجلسنا تحت الأشجار"
+    det = GPTZero(http("gptzero"), ledger=ledger(tmp_path), cost_fn=gptzero_cost)
+    stale = DetectorScore("gptzero", "x", 0.1, {}, "2026-11-25-multilingual")
+    fresh = DetectorScore("gptzero", "x", 0.1, {}, GPTZero.VERSIONS["ar"])
+    assert not det._cache_ok(stale, ar) and det._cache_ok(fresh, ar)
+    assert not det._cache_ok(fresh, TEXTS[0])

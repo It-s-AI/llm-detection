@@ -12,7 +12,7 @@ import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, ClassVar
 
 import httpx
 
@@ -91,11 +91,16 @@ class VendorDetector:
     def _extract(self, payload: dict[str, Any]) -> Extracted:
         raise NotImplementedError
 
+    def _cache_ok(self, hit: DetectorScore, text: str) -> bool:
+        """Whether a cached score may stand for a call now (a vendor pinning a model per language checks
+        that the cached answer came from today's pin)."""
+        return True
+
     def _one(self, text: str) -> DetectorScore:
         sha = text_hash(text)
         if self.cache is not None:
             hit = self.cache.get(self.name, self.config, sha)
-            if hit is not None:
+            if hit is not None and self._cache_ok(hit, text):
                 return hit
         est = self.cost_fn(word_count(text))
         res = None
@@ -181,10 +186,16 @@ def _clip01(x: float) -> float:
 
 class GPTZero(VendorDetector):
     name = service = "gptzero"
-    #: the model version asked for in every request (the API refuses an unknown one); a new version is taken
-    #: only at a period's start, since H and every run of a period must be scored by the same model
-    VERSION = "2026-11-04-base"
-    config = f"v2-predict-text@{VERSION}"
+    #: the model version asked for in every request, per language of the text: GPTZero scores English with a
+    #: ``-base`` model and Arabic with a ``-multilingual`` one, and a ``-base`` pin does not hold the latter
+    #: (2026-12-18: the Arabic model changed under the ``-base`` pin, 2026-11-25 -> 2026-12-16). A new version
+    #: is taken only at a period's start, since H and every run of a period must be scored by the same model.
+    #: The API refuses a retired version (400) but answers some listed old ones with its newest model
+    #: (2026-12-18: 2025-11-09-multilingual answered by 2026-12-16-multilingual), so an answer from another
+    #: version is an error, never a score.
+    VERSIONS: ClassVar[dict[str, str]] = {"en": "2026-11-04-base", "ar": "2026-12-16-multilingual"}
+    VERSION = VERSIONS["en"]
+    config = f"v2-predict-text@{VERSION}"  # unchanged: the English cache and the scoring fingerprint stay
     primary = "p_ai_plus_mixed"
     URL = "https://api.gptzero.me/v2/predict/text"
 
@@ -194,9 +205,22 @@ class GPTZero(VendorDetector):
         http = HttpClient(headers={"x-api-key": api_key}, rate_per_sec=4, burst=4, transport=transport)
         return cls(http, cost_fn=gptzero_cost, **kw)
 
+    @classmethod
+    def version_for(cls, text: str) -> str:
+        from humanizer_eval.lang import arabic_share
+
+        return cls.VERSIONS["ar" if arabic_share(text) >= 0.5 else "en"]
+
+    def _cache_ok(self, hit: DetectorScore, text: str) -> bool:
+        return not hit.version or hit.version == self.version_for(text)
+
     def _call(self, text: str) -> dict[str, Any]:
-        body = {"document": text, "version": self.VERSION}
-        return _check(self.http.request("POST", self.URL, json=body), "gptzero")
+        want = self.version_for(text)
+        p = _check(self.http.request("POST", self.URL, json={"document": text, "version": want}), "gptzero")
+        got = p.get("version") if isinstance(p, dict) else None
+        if got != want:  # billed, but another model answered: never a score
+            raise DetectorError(f"gptzero: answered by version {got!r}, not the pinned {want!r}")
+        return p
 
     def _extract(self, p: dict[str, Any]) -> Extracted:
         doc = p["documents"][0]
