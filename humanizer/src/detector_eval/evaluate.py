@@ -75,10 +75,35 @@ def detector_state_dir(state_dir: Path | str | None = None) -> Path:
     return Path(state_dir) if state_dir else var_dir() / "detector-intake"
 
 
+#: the period builds' own spend lines (owner 2026-12-18): the owner pays a period's data, never the miners'
+#: money, so these services are not in the dynamic pool (``PoolLimit.services``) and are reported apart
+#: (``detector_cli.py spend``). Prod: their caps are inf; each build is bounded by its --max-usd (the proxy)
+#: and --max-hours x --max-price (the rent's reservation)
+BUILD_SERVICES = {"openrouter": "detector_build_openrouter", "lium": "detector_build_lium"}
+
+
+def spend_report(led) -> dict[str, Any]:
+    """The detector ledger by line: the miners' dynamic pool (its services, what miners paid in and the room)
+    and the owner's period builds, apart."""
+    summ = led.summary()
+    pool = getattr(led, "pool", None)
+    pool_services = tuple(pool.services) if pool is not None else ("openrouter", "lium")
+    build = {k: v for k, v in summ.items() if k in BUILD_SERVICES.values()}
+    total = round(sum(v["spent"] + v["reserved"] for v in build.values()), 4)
+    out: dict[str, Any] = {
+        "detector_build": {**build, "total_usd": total},
+        "miners_pool": {k: v for k, v in summ.items() if k in pool_services},
+    }
+    if pool is not None:
+        out["miners_pool"]["paid_in_usd"] = pool.paid_in_usd()
+        out["miners_pool"]["allowance_usd"] = pool.allowance_usd()
+    return out
+
+
 def detector_ledger(settings, state_dir: Path | str | None = None):
     """The detector instance's spend ledger: its own file and its own dynamic pool (this instance's spend
     against this instance's miners' payments), never the humanizer's. The intake, the period builds and the
-    owner's evals all book here."""
+    owner's evals all book here; the builds on their own lines (``BUILD_SERVICES``), outside the pool."""
     from humanizer_eval.budget import open_ledger
 
     state = detector_state_dir(state_dir)

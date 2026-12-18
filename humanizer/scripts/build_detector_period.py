@@ -6,7 +6,11 @@
 The pod is set up like a validator and runs ``detection/validator/period_generator.py`` (the validator's
 own data pipeline). Proprietary models are reached through a local proxy (``detector_eval/or_proxy.py``)
 over an ssh reverse tunnel: the pod never holds a key, every call is booked in the spend ledger and the
-proxy refuses models outside the plan and anything past ``--max-usd``. The rows come back to
+proxy refuses models outside the plan and anything past ``--max-usd``. The owner pays the build, never the
+miners' money: its OpenRouter calls and its pod book to their own lines of the detector ledger
+(``detector_build_openrouter``, ``detector_build_lium``: ``detector_eval.evaluate.BUILD_SERVICES``), outside
+the dynamic pool; the build's own spend goes to ``build_spend.json``, the lines' totals to
+``detector_cli.py spend``. The rows come back to
 ``<var>/detector_periods/<period>/rows.jsonl`` (with ``.report.json``); the pod is deleted in ``finally``.
 The pod's Pile documents (human texts and prompts) come uniformly from ``pile_shards`` whole shards chosen by
 the seed (``detection/validator/pile_shards.py``; 2 shards, ~22 GB downloaded per period), not from the head
@@ -28,7 +32,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from detector_eval.evaluate import OWNER_POD_PREFIX, detector_ledger, owner_lium_registry
+from detector_eval.evaluate import BUILD_SERVICES, OWNER_POD_PREFIX, detector_ledger, owner_lium_registry
 from detector_eval.or_proxy import Proxy, serve
 from detector_eval.period import builder_rows
 from detector_eval.plan import allowed_remote, estimate_remote_usd, load_config, make_plan, set_count
@@ -88,19 +92,21 @@ def main() -> int:
     ap.add_argument("--models", default="", help="comma-separated subset of the plan's models (pilots)")
     ap.add_argument("--per-model", type=int, default=0, help="pilot: this many texts per model instead")
     ap.add_argument("--n-human", type=int, default=None)
-    ap.add_argument("--max-usd", type=float, default=60.0, help="OpenRouter cap of this run")
+    ap.add_argument("--max-usd", type=float, default=60.0, help="OpenRouter cap of this run (the proxy's)")
     ap.add_argument("--max-hours", type=int, default=8)
     ap.add_argument("--max-price", type=float, default=4.5)
     ap.add_argument("--gpu", default="H100", help="machine-name substring of the pod's GPU")
     ap.add_argument("--ssh-key", default=str(Path.home() / ".ssh" / "lium_sn124"))
     ap.add_argument("--exclude-executor", default="", help="comma-separated executor ids to skip (bad network)")
     ap.add_argument("--state-dir", default=None, help="the detector instance's state (default <var>/detector-intake): "
-                    "its spend ledger and dynamic pool pay for the build")
+                    "the build books to its ledger's own build lines, outside the miners' dynamic pool")
     ap.add_argument("--yes", action="store_true")
     a = ap.parse_args()
 
     s = get_settings()
-    led = detector_ledger(s, a.state_dir)  # the detector's pool, not the humanizer's
+    led = detector_ledger(s, a.state_dir)  # the detector's ledger; the build books to its own lines (owner-paid)
+    or_line, lium_line = BUILD_SERVICES["openrouter"], BUILD_SERVICES["lium"]
+    spent0 = {k: v["spent"] for k, v in led.summary().items() if k in (or_line, lium_line)}
     out_dir = var_dir() / "detector_periods" / a.period
     if a.seed is None:  # a resumed build keeps its seed: the same shards (other documents, salted by the rows it has)
         old = out_dir / "plan.json"
@@ -135,7 +141,7 @@ def main() -> int:
     # the pod draws its Pile documents uniformly from whole shards chosen by the seed, never a shard's head
     print(f"Pile: {plan['pile_shards']} whole shards (~{plan['pile_shards'] * 11.15:.0f} GB download on the pod)")
     print(f"OpenRouter estimate ${sum(est.values()):.2f} (run cap ${a.max_usd:.2f}, "
-          f"ledger room ${led.remaining('openrouter'):.2f}); Lium room ${led.remaining('lium'):.2f}")  # fmt: skip
+          f"{or_line} room ${led.remaining(or_line):.2f}); {lium_line} room ${led.remaining(lium_line):.2f}")  # fmt: skip
     if sum(est.values()) > a.max_usd:
         print("estimate above the run cap: refusing")
         return 1
@@ -143,6 +149,7 @@ def main() -> int:
     client = LiumClient(s.lium_api_key, led, owner_lium_registry(), enabled=a.yes,
                         floor_hours=s.lium_balance_floor_hours, max_price_per_hour=a.max_price,
                         max_hours=a.max_hours, prefix=OWNER_POD_PREFIX)  # fmt: skip
+    client.service = lium_line  # the owner pays the pod: its rent books to the build line, not the pool
     # --gpu is a comma-separated preference list: every match of the first, then of the next, ...
     exs, ranked = client.executors(), []
     for g in a.gpu.split(","):
@@ -162,6 +169,7 @@ def main() -> int:
     proxy = None
     if allowed_remote(plan):
         orc = OpenRouter(s.openrouter_api_key, led, pricing=pricing, log_path=out_dir / "openrouter.jsonl")
+        orc.service = or_line  # the owner pays the texts: every call books to the build line, not the pool
         proxy = Proxy(orc, allowed_remote(plan), a.max_usd)
         local_port = free_port()
         srv = serve(proxy, local_port)
@@ -274,6 +282,11 @@ def main() -> int:
                 (out_dir / "proxy_stats.json").write_text(json.dumps(proxy.stats(), indent=1))
                 srv.shutdown()
                 print("OpenRouter:", json.dumps(proxy.stats())[:2000])
+            spent = {k: round(v["spent"] - spent0.get(k, 0.0), 4) for k, v in led.summary().items()
+                     if k in (or_line, lium_line)}  # fmt: skip
+            (out_dir / "build_spend.json").write_text(json.dumps({"period": a.period, "paid_by": "owner",
+                                                                  "spent_usd": spent}, indent=1))  # fmt: skip
+            print("build spend (owner's lines, outside the miners' pool):", spent)
     return 0
 
 

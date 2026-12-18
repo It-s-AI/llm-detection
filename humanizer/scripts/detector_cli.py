@@ -5,6 +5,7 @@
     python scripts/detector_cli.py crown --period d1 --king const --challenger roberta-openai
     python scripts/detector_cli.py eval --period d1 --bundle var/bundles/random.tar.gz --name random --local
     python scripts/detector_cli.py king-baseline --period d1 [--run random] [--state-dir var/detector-intake]
+    python scripts/detector_cli.py spend [--state-dir var/detector-intake]   # the pool and the builds, apart
 
 Periods live in ``<var>/detector_periods/<period>/``: the builder's ``rows.jsonl``, then (``assemble``)
 ``items.enc``/``gold.enc`` (encrypted at rest with ``<var>/keys/detector_period.key``) and
@@ -153,6 +154,15 @@ def cmd_king_baseline(a) -> int:
     return 0
 
 
+def cmd_spend(a) -> int:
+    """The detector ledger by line: the miners' dynamic pool, and the owner's period builds apart."""
+    from detector_eval.evaluate import detector_ledger, spend_report
+    from humanizer_eval.config import get_settings
+
+    print(json.dumps(spend_report(detector_ledger(get_settings(), a.state_dir)), indent=1, default=str))
+    return 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     sp = ap.add_subparsers(dest="cmd", required=True)
@@ -183,8 +193,11 @@ def main() -> int:
     p.add_argument("--period", required=True)
     p.add_argument("--run", default="random", help="a run made by `eval` on this period (default: the random baseline)")
     p.add_argument("--state-dir", default=None)
+    p = sp.add_parser("spend")
+    p.add_argument("--state-dir", default=None)
     a = ap.parse_args()
-    cmds = {"assemble": cmd_assemble, "eval": cmd_eval, "crown": cmd_crown, "king-baseline": cmd_king_baseline}
+    cmds = {"assemble": cmd_assemble, "eval": cmd_eval, "crown": cmd_crown, "king-baseline": cmd_king_baseline,
+            "spend": cmd_spend}  # fmt: skip
     return cmds[a.cmd](a)
 
 

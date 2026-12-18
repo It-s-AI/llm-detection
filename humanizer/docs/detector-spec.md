@@ -114,6 +114,16 @@ Statuses: **✅ accepted**, **🟡 default (can be changed)**, **⏳ decided by 
   the rest of the hold returns to the balance; a run longer than the hold is charged the hold at most
   (D-80, D-82). A period's data (~$40–50 of OpenRouter, ~$15–18 of GPU pod) is a shared cost, paid by the
   owner.
+- **DD-42 ✅** (owner 2026-12-18) **A build is paid by the owner, never from the miners' money.** The
+  builder's OpenRouter calls (through the proxy) and its pod book to their own lines of the detector ledger,
+  `detector_build_openrouter` and `detector_build_lium` (`detector_eval.evaluate.BUILD_SERVICES`), which are
+  not in the dynamic pool (`PoolLimit.services`): a build neither uses the room the miners' payments give nor
+  is stopped by a full pool. They are reported apart: `build_spend.json` per build, `detector_cli.py spend`
+  for the lines' totals next to the pool. Caps: `BUDGET_DETECTOR_BUILD_OPENROUTER_USD` and
+  `BUDGET_DETECTOR_BUILD_LIUM_USD` are `inf` on prod (no fixed cap; unset they are 0 and every build is
+  refused); each build stays bounded by its own `--max-usd` (the proxy) and `--max-hours` × `--max-price`
+  (the rent's reservation); dev sets finite caps in `.env.v5`. The pool's weekly allowance
+  (`SOFT_LIMIT_WEEKLY_USD`) no longer needs to cover the detector's builds.
 - **DD-41 ✅** (owner 2026-12-17) **Failures**: a failure of the miner's code is the miner's (charged, every
   word scored wrong, DD-22). A failure on our side is never charged and **never retried on a timer**: the
   submission runs again once, at once, on another executor (the failed ones left out); a second failure
@@ -130,3 +140,4 @@ Statuses: **✅ accepted**, **🟡 default (can be changed)**, **⏳ decided by 
 | 2026-12-17 | Intake and worker (`detector_eval/worker.py`, `scripts/detector_intake_server.py`), pod-only price card (`configs/detector_price_card.json`, $4.5/h, $9 hold), encrypted private king archive, owner's review before a crown counts (`scripts/detector_crown.py`), signed leaderboard `sn32-detector-leaderboard/1` (hotkeys and scores), weights placeholder (`detector_eval/weights.py`, DD-02 open), miner docs (`detector-miners.md`). Not deployed. |
 | 2026-12-18 | DD-16: the builder's Pile documents are drawn uniformly from 2 whole shards chosen by the secret build seed (~22.3 GB per period), not from a shard's head. |
 | 2026-12-18 | DD-36: public scores at 3 decimals while their period is open, exact after it closes. |
+| 2026-12-18 | DD-42: period builds book to the owner's own lines (`detector_build_*`), outside the miners' dynamic pool. |
