@@ -8,6 +8,8 @@ Same API, signing, payments and queue as ``intake_server.py``; what differs:
 * the evaluation: ``detector_eval/worker.py`` (``harness_detector`` on a Lium pod, the reward, the crown);
 * closed source (DD-03): crowned bundles go to the encrypted private archive, ``/v1/kings`` is off, the
   leaderboard (``sn32-detector-leaderboard/1``) carries hotkeys and scores only;
+* scores are public at 3 decimals while their period is open, exact once it is closed (owner 2026-12-18,
+  ``detector_eval/disclosure.py``: an exact S on the open period is a label oracle);
 * crowns count at once (DD-04, presumption of innocence); the owner bans an abuser with
   ``scripts/detector_crown.py ban <hotkey>`` (``--review`` makes crowns wait for the owner's review);
 * a banned hotkey's submissions are refused (``<state-dir>/banned.json``);
@@ -34,6 +36,7 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from detector_eval.context import CurrentDetectorPeriod, load_period
+from detector_eval.disclosure import DisclosingIntake, public_score
 from detector_eval.evaluate import detector_ledger, lium_runner
 from detector_eval.kings import KingOutputs, PrivateArchive
 from detector_eval.leaderboard import build_payload, load_or_create_signing_key, sign
@@ -113,15 +116,16 @@ def payments_loop(svc: Any, stop: threading.Event, every_s: float = 30.0) -> Non
         stop.wait(every_s)
 
 
-def king_score(state: Path, store_for, sid: str) -> float | None:
+def king_score(state: Path, store_for, sid: str, is_open=lambda pid: False) -> float | None:
     """A king's S from its stored record, in whichever period it was crowned: searched on disk (every period's
-    submissions), not only among the stores this process happens to have opened since it started."""
+    submissions), not only among the stores this process happens to have opened since it started. Public: at
+    3 decimals while that period is open (``is_open``), exact once it is closed (``detector_eval/disclosure.py``)."""
     root = state / "periods"
     pids = sorted(p.parent.name for p in root.glob("*/submissions") if (p / sid).is_dir()) if root.exists() else []
     for pid in pids:
         rec = store_for(pid).load_record(sid)
         if rec:
-            return rec.get("crown", {}).get("s_challenger")
+            return public_score(rec.get("crown", {}).get("s_challenger"), closed=not is_open(pid))
     return None
 
 
@@ -210,7 +214,7 @@ def main() -> int:
     secret_key = load_or_create_key(var_dir() / "keys" / "detector_intake_secrets.key")
     limits = IntakeLimits(max_evals_per_day=args.max_evals_per_day, submissions_open=not args.closed,
                           closed_message="detector submissions are not open yet")  # fmt: skip
-    class DetectorIntake(IntakeService):
+    class DetectorIntake(DisclosingIntake, IntakeService):  # scores coarse while their period is open
         def _registration(self, hotkey: str) -> int:
             if hotkey in load_bans(state / "banned.json"):
                 raise Forbidden("this hotkey is banned from the detector competition")
@@ -249,8 +253,14 @@ def main() -> int:
     lb_key = load_or_create_signing_key(var_dir() / "keys" / "detector_leaderboard_ed25519.key")
     lb_cache: dict[str, Any] = {}
 
+    def period_open(pid: str) -> bool:
+        try:
+            return pid == period().period_id
+        except Exception:  # no current period readable: treated as open (coarse)
+            return True
+
     def score_of(sid: str) -> float | None:
-        return king_score(state, store_for, sid)
+        return king_score(state, store_for, sid, period_open)
 
     def leaderboard() -> dict[str, Any]:
         now = time.time()

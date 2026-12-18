@@ -29,6 +29,10 @@ texts shows that you are better by more than δ_min (0.005) at α = 5%.
 **Starting king:** the owner's random baseline (a random probability per word), so the first detector that is
 clearly better than chance takes the crown. The leaderboard shows the raw score.
 
+**Score precision:** while a period is open, every public score (`/v1/results`, your submission's
+evaluation, the leaderboard) is rounded to **3 decimals**; the exact values (6 decimals) are shown once the
+period has closed. The crown is always decided on the exact values.
+
 **Payouts:** the detector competition gets **50%** of every validator's weights (the humanizer competition the
 other 50%), split 85/10/5 between the current king and the two previous distinct kings. While there is no
 miner king, that 50% is burned. The old axon detection mining (validators querying your miner) is retired in

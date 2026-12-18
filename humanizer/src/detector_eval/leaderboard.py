@@ -13,6 +13,9 @@ Payload::
      "shares_bp": [8500, 1000, 500],                                    # the payout rule, for display
      "scores": [{"hotkey": ..., "S": <reward at the crown>, "crowned_at": <iso>}, ...]}   # same order
 
+``S`` is public: ``score_of`` gives it at 3 decimals while the king's period is open and exact once it is
+closed (``detector_eval/disclosure.py``, owner 2026-12-18).
+
 Validators pin the public key and check it exactly as the humanizer's (``verify``); the competition gets 50%
 of the weights (DD-02, ``detector_eval/weights.py``, ``detection/validator/humanizer_mechanism.py``).
 """

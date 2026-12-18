@@ -98,6 +98,14 @@ Statuses: **✅ accepted**, **🟡 default (can be changed)**, **⏳ decided by 
   king-baseline`, default `--run random`), paid nothing. On full1: random 0.624, `const` p=1 0.615, `const`
   p=0 0.521 (the floor of the reward on this mix: fp_score 1 and AP = the AI share), roberta-openai 0.615.
 - **DD-35 ✅** (owner 2026-12-17) The leaderboard shows the **raw reward** (`S` at the crown).
+- **DD-36 ✅** (owner 2026-12-18) **3 decimals while a period is open.** An exact public score is a label
+  oracle (change the answer on one text, read the 6th decimal of `S`). Every public path (`/v1/results`,
+  `/v1/submissions/<id>`'s evaluation, the signed leaderboard's `S`, and so the W&B mirror, which reads only
+  those) carries `S`, `S_king`, `delta` and `lower_bound` at 3 decimals while the score's period is open and
+  the exact values (6 decimals, from the private record) once it is closed, i.e. no longer `CURRENT`
+  (`detector_eval/disclosure.py`; `/v1/results` says which in `exact_scores`). The crown is decided on the
+  exact verdict, kept in the private record; the per-tier/mode/model breakdown (`score_outputs`) stays
+  private. Statements carry no score.
 
 ## Payment
 
@@ -121,3 +129,4 @@ Statuses: **✅ accepted**, **🟡 default (can be changed)**, **⏳ decided by 
 | 2026-12-17 | Owner's decisions: DD-02 50/50 with the humanizer, axon detection retired, a competition without king burned; DD-04 automatic crown + bans; DD-11 one week, mix pinned 25/25/50; DD-34 random baseline; DD-35 raw score; DD-40 2-hour hold; DD-41 one retry elsewhere, then halt. |
 | 2026-12-17 | Intake and worker (`detector_eval/worker.py`, `scripts/detector_intake_server.py`), pod-only price card (`configs/detector_price_card.json`, $4.5/h, $9 hold), encrypted private king archive, owner's review before a crown counts (`scripts/detector_crown.py`), signed leaderboard `sn32-detector-leaderboard/1` (hotkeys and scores), weights placeholder (`detector_eval/weights.py`, DD-02 open), miner docs (`detector-miners.md`). Not deployed. |
 | 2026-12-18 | DD-16: the builder's Pile documents are drawn uniformly from 2 whole shards chosen by the secret build seed (~22.3 GB per period), not from a shard's head. |
+| 2026-12-18 | DD-36: public scores at 3 decimals while their period is open, exact after it closes. |

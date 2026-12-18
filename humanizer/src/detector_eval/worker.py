@@ -49,6 +49,7 @@ from typing import Any
 
 from detector_eval.context import DetectorPeriod
 from detector_eval.crown import crown_test
+from detector_eval.disclosure import public_verdict
 from detector_eval.evaluate import score_outputs
 from detector_eval.kings import KingOutputs, KingRunOutputs, PrivateArchive
 from detector_eval.metric import word_table
@@ -410,9 +411,9 @@ class DetectorWorker(QueueWorker):
                     return self._crown_wait(row, store, f"the current king's answers: {e}")
             verdict = self._verdict(ctx, king, run.outputs)
             crowned = verdict.crowned and run.status == "ok"
-            public = {"S": round(verdict.s_challenger, 6), "S_king": round(verdict.s_king, 6),
-                      "delta": round(verdict.delta, 6), "lower_bound": round(verdict.q_alpha, 6),
-                      "alpha": verdict.alpha, "crowned": False}  # fmt: skip
+            # published at 3 decimals while the period is open (an exact S is a label oracle); the crown is
+            # decided on the exact verdict, kept in the private record (detector_eval/disclosure.py)
+            public = public_verdict(verdict)
             record = {"result": result, "crown": {**verdict.to_dict(), "king": king.submission_id,
                                                   "decided_at": self._now()},
                       "run": {"status": run.status, "pod_seconds": run.pod_seconds, "reason": run.reason},
