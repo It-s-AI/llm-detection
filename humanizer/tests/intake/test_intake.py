@@ -1242,3 +1242,19 @@ def test_info_and_kings_show_the_kings_score_on_this_period(tmp_path):
     assert bar["S"] == 0.1322 and bar["period_id"] == w.ctx.period_id and bar["submission_id"] == "sub-k"
     KingRun("baseline-identity", "owner-baseline", [], [], {}).save(w.env.king_run_path(w.ctx), KEY)
     assert w.svc.king_on_period() is None  # the fixed baseline has no record: no number made up
+
+
+def test_defaults_retry_once_then_park(tmp_path):
+    """Owner 2026-12-18: no timed retry loop on our failures: one retry, then parked for the owner."""
+    w = World(tmp_path)
+    assert (w.worker.max_pauses, w.worker.max_attempts) == (1, 2)
+    m = SeedSigner(b"\x05" * 32).ss58_address
+    w.pay(m)
+    sid = w.svc.submit(m, bundle_url=URL, bundle_sha256=_sha(m), bundle_bytes=10)["submission_id"]
+    w.worker.ensure_king(w.ctx)
+    w.env.detectors = _failing_detectors(w.env.detectors, "gptzero")
+    assert w.worker.run_once()["state"] == "paused"
+    assert '"parked"' not in (w.queue.get(sid).note or "")
+    w.t[0] += 10_000
+    assert w.worker.run_once()["state"] == "paused"
+    assert '"parked"' in w.queue.get(sid).note and w.billing.accounts.hold(sid).status == "open"
