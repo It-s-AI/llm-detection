@@ -83,7 +83,7 @@ def fake_vendor_transport(
             return httpx.Response(
                 200,
                 json={
-                    "version": "fake-gptzero-1",
+                    "version": body.get("version") or "fake-gptzero-1",
                     "documents": [
                         {
                             "class_probabilities": {
