@@ -995,3 +995,35 @@ def test_an_arabic_item_goes_through_g0_to_g3_with_arabic_rules():
     kinds = {p.split(":")[-1] for p, _ in llm.calls}
     assert {"injection", "recall", "precision", "style", "natural", "natural-swapped"} <= kinds
     assert all("Arabic" in system for _, system in llm.calls)
+
+
+def test_lium_runner_retries_a_failed_submission_on_another_executor(tmp_path, monkeypatch):
+    """Owner 2026-12-18: our pod failed after it was rented -> the one retry runs on another executor."""
+    from humanizer_eval.evaluation.runners import EVAL_MACHINE, LiumRunner, Submission
+    from humanizer_eval.runner import evaluate
+    from humanizer_eval.runner.evaluate import PodJobResult
+
+    exs = [{"id": i, "machine_name": EVAL_MACHINE, "price_per_gpu": 3.5, "tier": "secure",
+            "reliability_score": 99, "available_gpu_count": 1, "gpu_count": 1} for i in ("a", "b")]  # fmt: skip
+    seen = []
+
+    def fake_job(items, *, executor, **kw):
+        seen.append(executor["id"])
+        if executor["id"] == "a":
+            return PodJobResult("infra_error", "docker pull failed", {}, {}, {}, 0.5, 300.0, tmp_path)
+        return PodJobResult("ok", "", {"x": "y"}, {}, {"exit": 0}, 0.1, 600.0, tmp_path)
+
+    monkeypatch.setattr(evaluate, "run_pod_job", fake_job)
+
+    class Client:
+        def executors(self):
+            return exs
+
+    run = LiumRunner(Client(), tmp_path / "k")
+    work = tmp_path / "sub" / "run"
+    assert run.run(Submission("s1", "hk"), [], 0, work).status == "infra_error"
+    assert run.run(Submission("s1", "hk"), [], 0, work).status == "ok"
+    assert seen == ["a", "b"]  # not "a" again
+    exs.pop()  # only the failed one left: no rent at all
+    out = run.run(Submission("s1", "hk"), [], 0, work)
+    assert out.status == "infra_error" and "no suitable executor" in out.reason and seen == ["a", "b"]

@@ -11,6 +11,7 @@ pays for the pod time used) or ``infra_error`` (our side failed; the hold is rel
 
 from __future__ import annotations
 
+import contextlib
 import json
 import math
 import os
@@ -196,7 +197,9 @@ class LiumRunner:
     """One fresh pod per submission; the pod never holds keys or secrets (D-62).
 
     A refused rent (node taken, node rents whole only) is retried on the next ranked executor, up to
-    ``rent_attempts``; any failure after the pod exists is final for this attempt.
+    ``rent_attempts``; any failure after the pod exists is final for this attempt, and that executor is not
+    used again for the submission (``failed_executors.json`` next to the run dir): its one retry runs
+    elsewhere (owner, 2026-12-18).
     """
 
     def __init__(
@@ -262,6 +265,14 @@ class LiumRunner:
             return RunOutput("infra_error", {}, 0.0, f"executor list failed: {type(e).__name__}")
         if not ranked:
             return RunOutput("infra_error", {}, 0.0, "no suitable executor")
+        bad_file = Path(workdir).parent / "failed_executors.json"
+        bad: list[str] = []
+        with contextlib.suppress(Exception):
+            bad = list(json.loads(bad_file.read_text()))
+        ranked = [ex for ex in ranked if ex.get("id") not in bad]
+        if not ranked:
+            why = "no suitable executor (the others failed this submission)"
+            return RunOutput("infra_error", {}, 0.0, why)
         tried: list[dict[str, Any]] = []
         size = sub.bundle.stat().st_size if sub.bundle is not None else sub.bundle_bytes
         need = disk_needed(size, stored=sub.bundle is not None,
@@ -315,6 +326,10 @@ class LiumRunner:
             else:
                 rents += 1
         reason = r.reason
+        if r.status == "infra_error" and not r.reason.startswith(moved_on) and ex.get("id"):
+            with contextlib.suppress(Exception):  # the pod existed and failed: its retry runs elsewhere
+                bad_file.parent.mkdir(parents=True, exist_ok=True)
+                bad_file.write_text(json.dumps([*bad, ex["id"]]))
         if reason.startswith("rent refused") and any(t["reason"].startswith("rent failed") for t in tried):
             reason = "rent failed (an earlier executor's rent may have been billed); " + reason
         meta = {
