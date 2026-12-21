@@ -24,7 +24,8 @@ Labels are **per word**.
 - average precision.
 
 **Crown:** your detector and the king's run on the same texts. You take the crown when a paired bootstrap over
-texts shows that you are better by more than δ_min (0.005) at α = 5%.
+texts shows that you are better by more than δ_min = min(0.005, 0.1 × (1 − king's score)) at α = 5%
+(0.005 for a king below 0.95, 0.001 for a king at 0.99).
 
 **Starting king:** the owner's random baseline (a random probability per word), so the first detector that is
 clearly better than chance takes the crown. The leaderboard shows the raw score.

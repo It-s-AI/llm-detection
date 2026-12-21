@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 from sklearn.metrics import average_precision_score, confusion_matrix, f1_score
 
-from detector_eval.crown import crown_test
+from detector_eval.crown import crown_bar, crown_test
 from detector_eval.metric import components, parse_output, word_table
 
 
@@ -95,3 +95,13 @@ def test_crown_needs_a_real_gain():
     assert not same.crowned and same.delta == 0
     back = crown_test(tc, tk, seed=1, n_boot=300)
     assert not back.crowned
+
+
+def test_crown_bar_is_relative_near_the_top():
+    assert crown_bar(0.5) == 0.005 and crown_bar(0.95) == 0.005  # far from 1: the fixed cap
+    assert abs(crown_bar(0.99) - 0.001) < 1e-12 and abs(crown_bar(0.998) - 0.0002) < 1e-12
+    assert crown_bar(1.0) == 0.0 and abs(crown_bar(0.99, rel_gap=0.2) - 0.002) < 1e-12
+    ids, labels, good = _period(n=300, seed=5, quality=0.9)
+    _, _, bad = _period(n=300, seed=5, quality=0.3)
+    v = crown_test(word_table(ids, labels, bad), word_table(ids, labels, good), seed=1, n_boot=200)
+    assert v.delta_min == crown_bar(v.s_king) and v.delta_cap == 0.005 and v.rel_gap == 0.1

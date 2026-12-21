@@ -92,7 +92,8 @@ Statuses: **✅ accepted**, **🟡 default (can be changed)**, **⏳ decided by 
 - **DD-31 ✅** The result also carries the score per tier (frontier/mid/cheap/open-source), per generation
   mode and per model (each AI group against all human texts): private, for the owner.
 - **DD-33 🟡** Crown: paired bootstrap over texts (one weight vector for both), one-sided α = 5%, the crown if
-  `q_0.05(ΔS) > δ_min`, δ_min = 0.005 ⏳ (to be set from A/A runs on the first real period, as D-25).
+  `q_0.05(ΔS) > δ_min`, δ_min = min(0.005, 0.1 × (1 − S_king)) (owner 2026-12-21: relative near the top, so
+  a king at 0.99 is beaten by > 0.001, not by half of his remaining error) ⏳ (checked on A/A runs of the first real period).
 - **DD-34 ✅** (owner 2026-12-17) The starting king is the owner's **random** baseline: a uniform random
   probability per word, seeded by the text (`scripts/make_detector_baselines.py`, `detector_cli.py
   king-baseline`, default `--run random`), paid nothing. On full1: random 0.624, `const` p=1 0.615, `const`
