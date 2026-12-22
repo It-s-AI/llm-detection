@@ -41,13 +41,15 @@ Statuses: **✅ accepted**, **🟡 default (can be changed)**, **⏳ decided by 
 - **DD-11 ✅** **10,000 texts** per period, **one period per week** (owner 2026-12-17, `period_days` 7; a period
   is built in ~10–12 h on one pod, ahead of its start). The mix is **pinned** (owner 2026-12-17): **25% human,
   25% pure AI** (the continuation alone), **50% mixed** (`human_then_ai`: the human prompt then the
-  continuation; `in_the_middle`: a human text whose middle a model rewrote, at 0.184 of the mixed texts of the
-  models that can, ~15% of the mixed half). The plan gives each model its count per mode (`mode_mix`,
+  continuation; `in_the_middle`: a human text whose middle a model rewrote, at 0.24 of the mixed texts of the
+  models that can (0.184 with the proprietary half); ~15% of the mixed half). The plan gives each model its count per mode (`mode_mix`,
   `detector_eval/plan.py`), the generator makes exactly those (the validator draws them at random per text).
   The first full period (full1, built before the pin) came out 25.1 / 24.7 / 50.2. There are no paid
   detectors, so the size is set by the time a 70B-class detector needs on one H100 (DD-21), not by cost.
-- **DD-12 🟡** AI texts: **half from open-source models** (the validator's 27 Ollama models, its weights), run
-  on a rented GPU pod exactly as on a validator; **half from proprietary models** through OpenRouter, in
+- **DD-12 🟡** (owner 2026-12-22) **The first v5 release: all AI texts from open-source models** (the
+  validator's 27 Ollama models, its weights), run on a rented GPU pod exactly as on a validator
+  (`ai_split` 1.0/0.0 in `configs/detector_period.json`). Proprietary models come in a later release, which
+  sets `ai_split` back to the planned half and half: **half from proprietary models** through OpenRouter, in
   three tiers by share of the proprietary half: frontier 35% (GPT-6.3 Astra, Claude Fable 5.2, Claude Opus
   5.5, Gemini 4 Carbon, Grok 4.7), mid 40% (GPT-6.2 Sol, Claude Sonnet 5.5, Gemini 4 Hydrogen, Qwen4 Max,
   DeepSeek V4 Pro, Kimi K3.1 Pro, GLM-5.4, Mistral Large 4), cheap 25% (GPT-6 Luna, Claude Haiku 5.5,
@@ -142,3 +144,4 @@ Statuses: **✅ accepted**, **🟡 default (can be changed)**, **⏳ decided by 
 | 2026-12-18 | DD-16: the builder's Pile documents are drawn uniformly from 2 whole shards chosen by the secret build seed (~22.3 GB per period), not from a shard's head. |
 | 2026-12-18 | DD-36: public scores at 3 decimals while their period is open, exact after it closes. |
 | 2026-12-18 | DD-42: period builds book to the owner's own lines (`detector_build_*`), outside the miners' dynamic pool. |
+| 2026-12-22 | DD-12: the first v5 release has open-source models only (`ai_split` 1.0/0.0); proprietary models in a later release. |

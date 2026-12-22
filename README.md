@@ -19,7 +19,7 @@
 
 * **Detector competition** (new in v5): 50% of every validator's weights, split 85/10/5 between the current
   king and the two previous kings. Miners submit an AI-text detector (per-word probabilities); the subnet
-  owner's evaluator scores it on a weekly period of human and AI texts (open-source and proprietary models)
+  owner's evaluator scores it on a weekly period of human and AI texts (the validator's open-source models; proprietary models in a later release)
   with the validator's reward. Closed source: only the owner sees the submitted detectors. Miner guide:
   [`humanizer/docs/detector-miners.md`](humanizer/docs/detector-miners.md).
 * **Humanizer competition**: 50%, split 85/10/5 between the current king and the two previous kings.

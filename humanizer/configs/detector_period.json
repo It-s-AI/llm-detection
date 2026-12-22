@@ -8,12 +8,12 @@
   "ai": 0.25,
   "mixed": 0.5
  },
- "in_the_middle_of_mixed": 0.184,
+ "in_the_middle_of_mixed": 0.24,
  "in_the_middle_frac": 0.1333,
  "pile_shards": 2,
  "ai_split": {
-  "open_source": 0.5,
-  "proprietary": 0.5
+  "open_source": 1.0,
+  "proprietary": 0.0
  },
  "open_source": [
   {

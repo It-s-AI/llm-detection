@@ -11,8 +11,8 @@ A new period starts **every week**. Each period has 10,000 texts made by the val
 - **Pure AI texts:** 25% (a model's continuation of a human prompt, alone).
 - **Mixed texts:** 50%: human then AI (the human prompt followed by the continuation), or a human text whose
   middle a model rewrote (~15% of the mixed texts).
-- **Models:** half of the AI parts come from the validator's open-source models, half from proprietary
-  models (frontier, mid and cheap tiers).
+- **Models:** the AI parts come from the validator's open-source models. Proprietary models (frontier, mid
+  and cheap tiers) will be added in a later release, announced in advance.
 - **Processing:** texts are cut to 35–350 words, then augmented (synonyms, zero-width spaces, misspellings,
   deletions).
 

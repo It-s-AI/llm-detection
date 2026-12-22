@@ -11,8 +11,22 @@ def test_split_sums_exactly():
     assert _split(0, [1, 2]) == [0, 0]
 
 
-def test_full_plan_shape():
+def _with_proprietary():
+    """The planned split of a later release (owner 2026-12-22: the first v5 release is open-source only)."""
+    cfg = load_config()
+    cfg["ai_split"] = {"open_source": 0.5, "proprietary": 0.5}
+    cfg["in_the_middle_of_mixed"] = 0.184
+    return cfg
+
+
+def test_first_release_is_open_source_only():
     plan = make_plan(load_config(), seed=1)
+    assert plan["n_human"] == 2500 and sum(m["n"] for m in plan["models"]) == 7500
+    assert {m["backend"] for m in plan["models"]} == {"ollama"} and not allowed_remote(plan)
+
+
+def test_full_plan_shape():
+    plan = make_plan(_with_proprietary(), seed=1)
     ai = sum(m["n"] for m in plan["models"])
     assert plan["n_human"] == 2500 and ai == 7500
     os_n = sum(m["n"] for m in plan["models"] if m["backend"] == "ollama")
@@ -32,7 +46,7 @@ def test_full_plan_shape():
 
 
 def test_remote_only_plan_and_allowlist():
-    plan = make_plan(load_config(), seed=1, n_texts=400, backends=("remote",))
+    plan = make_plan(_with_proprietary(), seed=1, n_texts=400, backends=("remote",))
     assert all(m["backend"] == "remote" for m in plan["models"])
     allowed = allowed_remote(plan)
     assert allowed["openai/gpt-6.3-astra"] == 3000 and allowed["anthropic/claude-opus-5.5"] == 3000
@@ -113,10 +127,12 @@ def test_modes_are_pinned_25_25_50():
         assert plan["n_human"] == round(n * 0.25)
         assert tot["ai"] == round(n * 0.25)
         assert plan["n_human"] + sum(tot.values()) == n
-    # full size: in_the_middle stays at ~15% of the mixed half, as full1 came out (739 of 5004)
-    plan = make_plan(cfg, seed=1)
-    itm = sum(m["modes"]["in_the_middle"] for m in plan["models"])
-    assert 650 <= itm <= 850
+    # full size: in_the_middle stays at ~15% of the mixed half, as full1 came out (739 of 5004), with or
+    # without the proprietary half
+    for c in (cfg, _with_proprietary()):
+        plan = make_plan(c, seed=1)
+        itm = sum(m["modes"]["in_the_middle"] for m in plan["models"])
+        assert 650 <= itm <= 850
 
 
 def test_proxy_run_cap_counts_calls_under_way():
