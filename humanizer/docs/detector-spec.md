@@ -60,7 +60,7 @@ Statuses: **✅ accepted**, **🟡 default (can be changed)**, **⏳ decided by 
   over an ssh reverse tunnel; the proxy allows only the plan's models, caps `max_tokens`, books every call
   in the spend ledger (D-91) and routes under the hidden-data policy (D-90).
 - **DD-14 ✅** A period's texts and gold are encrypted at rest; `manifest.json` (counts, sha256 of the texts
-  and of the gold) is published at the start, the texts and gold at the reveal (D-01).
+  and of the gold) is published at the start (notarized on chain, DD-17), the texts and gold at the reveal (D-01).
 - **DD-16 ✅** (owner 2026-12-18) **Pile documents are drawn uniformly, never from a shard's head.** The
   validator's online stream reads the head of a shard (a 100k-document shuffle buffer), so an n-gram index of
   shard heads would label a period's human texts (and the human prefix of `human_then_ai` texts). The builder
@@ -68,11 +68,28 @@ Statuses: **✅ accepted**, **🟡 default (can be changed)**, **⏳ decided by 
   ~11.15 GB: **~22.3 GB per period**, ~12M documents), chosen by the period's build seed, and draws every Pile
   document (human texts and prompts, one shared pool, none used twice) by reservoir sampling over all their
   lines (`detection/validator/pile_shards.py`, `period_generator.pile_pool`). The seed makes the period
-  reproducible, so it is **secret until the reveal**: `build_detector_period.py` draws a 63-bit one when none
-  is given and keeps it in the period's private `plan.json`. A resumed build keeps the seed (same shards) and
+  reproducible, so it is **secret until the reveal**: it comes from the period's on-chain commitment (DD-17)
+  and is kept in the period's private `plan.json`. A resumed build keeps the seed (same shards) and
   draws other documents (salted by the rows it has). The validator's own online path is unchanged. Residual:
   someone who indexes all 30 shards (~335 GB compressed) can still look texts up; CommonCrawl texts come from
   random whole WET segments, as before.
+- **DD-17 ✅** (owner 2026-12-23) **The seed is committed on chain and anyone can check it**, as the humanizer's
+  (D-57, `detector_eval/commitments.py`). Before the build `detector_period.py commit` draws a 32-byte secret
+  and posts, with the notary wallet, `sn32-detector/1 {"kind":"commitment", "commitment": sha256(secret),
+  "seed_block": B, "config_sha256": ...}` before block B (B at least 50 blocks ahead). Once B is final the
+  build seed is `subseed(sha256(secret ‖ blockhash(B)), "detector-build")`: it decides the plan, the Pile
+  shards and documents, the generator's draws and the order of `assemble`; the build refuses any other
+  config than the committed one. After `assemble`, `detector_period.py notarize` posts `{"kind":"manifest",
+  "items_sha256", "gold_sha256", "n_texts", "block_hash"}`; the prod intake serves no period without both
+  remarks. `/v1/detector/periods` shows every commitment; after the period closes `detector_period.py
+  reveal` publishes the secret, the config, the plan, the builder's rows, the texts, the answers and every
+  evaluation's start time at `/v1/detector/periods/<id>/`, and `scripts/verify_detector_period.py --url ...`
+  checks: H(secret) = commitment, B's hash from a public archive node, the seed, the plan from the config
+  and the seed, `assemble(rows, seed)` = the published texts and answers bit for bit = the manifest remark,
+  the commitment before B, the manifest before the first evaluation. The LLM texts themselves are not
+  reproducible bit for bit (GPU sampling): the seed proves the choices were not picked by hand, the
+  manifest remark that the texts were fixed before any detector saw them. `--seed` builds are test-only
+  (not verifiable, not served in prod).
 - **DD-15 🟡** Generation methods beyond the validator's (paraphrase attacks, humanizer outputs, other
   prompts) are left for later versions.
 
@@ -145,3 +162,4 @@ Statuses: **✅ accepted**, **🟡 default (can be changed)**, **⏳ decided by 
 | 2026-12-18 | DD-36: public scores at 3 decimals while their period is open, exact after it closes. |
 | 2026-12-18 | DD-42: period builds book to the owner's own lines (`detector_build_*`), outside the miners' dynamic pool. |
 | 2026-12-22 | DD-12: the first v5 release has open-source models only (`ai_split` 1.0/0.0); proprietary models in a later release. |
+| 2026-12-23 | DD-17: the build seed is committed on chain (commit-reveal with the block hash, as D-57), the texts and answers notarized before the first evaluation, the reveal checkable with `verify_detector_period.py`. |

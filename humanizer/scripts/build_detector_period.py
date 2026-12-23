@@ -16,13 +16,17 @@ The pod's Pile documents (human texts and prompts) come uniformly from ``pile_sh
 the seed (``detection/validator/pile_shards.py``; 2 shards, ~22 GB downloaded per period), not from the head
 of a shard, which an n-gram index of shard heads could look up.
 Without ``--yes`` the Lium guard refuses to rent (a dry run prints the plan and the cost estimate).
+
+The seed comes from the period's on-chain commitment (``detector_period.py commit``, then this once the seed
+block is final): ``seed = H(secret || blockhash(B))`` (``detector_eval/commitments.py``, DD-17), so anyone can
+check it after the reveal. ``--seed`` is for test builds only: such a period is not verifiable and the prod
+intake does not serve it.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
-import secrets
 import socket
 import subprocess
 import sys
@@ -32,6 +36,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
+from detector_eval import commitments
 from detector_eval.evaluate import BUILD_SERVICES, OWNER_POD_PREFIX, detector_ledger, owner_lium_registry
 from detector_eval.or_proxy import Proxy, serve
 from detector_eval.period import builder_rows
@@ -85,8 +90,11 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--period", required=True)
     ap.add_argument("--seed", type=int, default=None,
-                    help="the period's build seed (default: the one in its plan.json, else a fresh secret 63-bit one); "
-                    "it decides the Pile shards and documents, so it stays secret until the period's reveal")
+                    help="TEST builds only: a seed of your own (the period is then not verifiable). Default: the "
+                    "seed of the period's on-chain commitment (detector_period.py commit), or the one in its "
+                    "plan.json when a build is resumed")
+    ap.add_argument("--rpc", default=None, help="chain node for the seed block (default: finney lite node)")
+    ap.add_argument("--no-notary", action="store_true", help="dev: accept a commitment that is not on chain")
     ap.add_argument("--n-texts", type=int, default=None)
     ap.add_argument("--backends", default="ollama,remote")
     ap.add_argument("--models", default="", help="comma-separated subset of the plan's models (pilots)")
@@ -108,10 +116,33 @@ def main() -> int:
     or_line, lium_line = BUILD_SERVICES["openrouter"], BUILD_SERVICES["lium"]
     spent0 = {k: v["spent"] for k, v in led.summary().items() if k in (or_line, lium_line)}
     out_dir = var_dir() / "detector_periods" / a.period
-    if a.seed is None:  # a resumed build keeps its seed: the same shards (other documents, salted by the rows it has)
-        old = out_dir / "plan.json"
-        a.seed = json.loads(old.read_text())["seed"] if old.exists() else secrets.randbits(63)
-    plan = make_plan(load_config(), seed=a.seed, n_texts=a.n_texts, backends=tuple(a.backends.split(",")))
+    cfg = load_config()
+    seed_source = "manual"
+    if a.seed is None:
+        rec = commitments.load(out_dir)
+        if rec is not None:  # the committed seed (the same on a resumed build: same shards, other documents)
+            from humanizer_eval.period.chain import FINNEY_RPC, Chain
+
+            try:
+                a.seed, _ = commitments.build_seed(out_dir, load_or_create_key(var_dir() / "keys" / "detector_period.key"),
+                                                   Chain(a.rpc or FINNEY_RPC), cfg, require_notary=not a.no_notary)  # fmt: skip
+            except commitments.NotReady as e:
+                print(e)
+                return 1
+            seed_source = "commitment"
+        elif (out_dir / "plan.json").exists():  # a test build resumed: its own seed
+            a.seed = json.loads((out_dir / "plan.json").read_text())["seed"]
+        else:
+            print(f"{a.period} has no commitment: run `detector_period.py commit --period {a.period}` first "
+                  "(or give --seed for a test build that nobody can verify)")
+            return 1
+    plan = make_plan(cfg, seed=a.seed, n_texts=a.n_texts, backends=tuple(a.backends.split(",")))
+    plan["seed_source"] = seed_source
+    # what the verifier needs to recompute the plan from the config and the seed (detector_eval/commitments.py)
+    plan["overrides"] = {k: v for k, v in (("n_texts", a.n_texts), ("backends", a.backends.split(",")),
+                                           ("models", a.models.split(",") if a.models else None),
+                                           ("per_model", a.per_model or None), ("n_human", a.n_human))
+                         if v is not None}  # fmt: skip
     if a.models:
         keep = set(a.models.split(","))
         plan["models"] = [m for m in plan["models"] if m["name"] in keep]

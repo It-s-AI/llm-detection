@@ -54,7 +54,16 @@ def period_seed(period_id: str) -> int:
     return int(hashlib.sha256(f"sn32-detector/{period_id}".encode()).hexdigest()[:8], 16)
 
 
-def load_period(pdir: Path, key: bytes) -> DetectorPeriod:
+class NotNotarized(RuntimeError):
+    """A period whose seed commitment and manifest are not both on chain (DD-17): not served in prod."""
+
+
+def load_period(pdir: Path, key: bytes, *, require_notarized: bool = False) -> DetectorPeriod:
+    if require_notarized:
+        from detector_eval.commitments import is_notarized
+
+        if not is_notarized(pdir):
+            raise NotNotarized(f"period {Path(pdir).name}: its commitment and manifest are not both on chain")
     items, gold = load(pdir, key)
     return DetectorPeriod(pdir.name, items, gold, period_seed(pdir.name), dir=pdir)
 

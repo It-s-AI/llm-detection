@@ -4,8 +4,8 @@
 ``items.jsonl`` (``{"id", "text"}``: the augmented text, as the validator sends it); what scores it is the
 gold (per-word labels of the augmented text, the text's label, and where it came from: model, tier,
 mode, data source), kept encrypted at rest (``gold.enc``) until the period is revealed. ``manifest.json``
-holds the counts and the sha256 of both files' plaintext: published at the start (a commitment), so the
-revealed period can be checked against it.
+holds the counts and the sha256 of both files' plaintext: notarized on chain before the first evaluation
+(``detector_eval/commitments.py``, DD-17), so the revealed period can be checked against it.
 """
 
 from __future__ import annotations

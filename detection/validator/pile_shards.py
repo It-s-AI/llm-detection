@@ -6,7 +6,7 @@ documents of some shard, so anyone with an n-gram index of the shard heads can l
 human. The period builder instead downloads ``n_shards`` whole shards, chosen by the period's seed (a period
 is reproducible), and draws its documents uniformly at random from everything in them (reservoir sampling
 over all their lines), never from the head. The documents follow from the seed: it must stay secret until
-the period's reveal (the builder draws a 63-bit one when none is given).
+the period's reveal (it comes from the period's on-chain commitment: humanizer/src/detector_eval/commitments.py).
 
 monology/pile-uncopyrighted has 30 shards of ~11.15 GB (zstd jsonl, 2026-12-18): 2 shards (the default)
 are ~22.3 GB to download per period, ~12M documents to sample from.

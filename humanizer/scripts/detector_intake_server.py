@@ -13,6 +13,9 @@ Same API, signing, payments and queue as ``intake_server.py``; what differs:
 * crowns count at once (DD-04, presumption of innocence); the owner bans an abuser with
   ``scripts/detector_crown.py ban <hotkey>`` (``--review`` makes crowns wait for the owner's review);
 * a banned hotkey's submissions are refused (``<state-dir>/banned.json``);
+* in prod a period is served only once its seed commitment and its manifest are both on chain (DD-17,
+  ``detector_eval/commitments.py``); ``/v1/detector/periods`` shows the commitments, and
+  ``/v1/detector/periods/<id>/<file>`` the reveal of a closed period (``detector_period.py reveal``);
 * its own state dir (queue, billing, kings), port and keys. TAO deposit addresses come from their own key
   (``tao_deposits_detector.key``): the humanizer's instance credits its own deposit addresses, and the same
   address watched by both would credit one payment twice.
@@ -129,6 +132,46 @@ def king_score(state: Path, store_for, sid: str, is_open=lambda pid: False) -> f
     return None
 
 
+def add_period_routes(app, periods: Path, reveal_dir: Path) -> None:
+    """``/v1/detector/periods``: every committed period's commitment (public before its build) and the
+    current period; ``/v1/detector/periods/<id>/<file>``: the reveal of a closed period (files.json first)."""
+    import re
+
+    from fastapi.responses import FileResponse, JSONResponse
+
+    from detector_eval import commitments
+
+    pid_re = re.compile(r"[A-Za-z0-9_-]{1,40}")
+    hdr = {"Cache-Control": "public, max-age=30", "Access-Control-Allow-Origin": "*"}
+
+    def listing():
+        cur = (periods / "CURRENT").read_text().strip() if (periods / "CURRENT").exists() else None
+        out = {}
+        for d in sorted(periods.iterdir()) if periods.exists() else ():
+            rec = commitments.load(d) if d.is_dir() and pid_re.fullmatch(d.name) else None
+            if rec is None:
+                continue
+            row = commitments.public(rec)
+            if (d / "manifest.json").exists():
+                m = json.loads((d / "manifest.json").read_text())
+                row["manifest"] = {k: m.get(k) for k in ("n_texts", "items_sha256", "gold_sha256")}
+            row["revealed"] = (reveal_dir / d.name / "files.json").exists()
+            out[d.name] = row
+        return JSONResponse({"current": cur, "periods": out}, headers=hdr)
+
+    def period_file(pid: str, rel: str):
+        if not pid_re.fullmatch(pid):
+            return JSONResponse({"error": "not found"}, status_code=404)
+        base = (reveal_dir / pid).resolve()
+        f = (base / rel).resolve()
+        if not f.is_relative_to(base) or not f.is_file():
+            return JSONResponse({"error": "not found (a period is revealed after it closes)"}, status_code=404)
+        return FileResponse(f, headers={**hdr, "Cache-Control": "public, max-age=3600"})
+
+    app.add_api_route("/v1/detector/periods", listing, methods=["GET"])
+    app.add_api_route("/v1/detector/periods/{pid}/{rel:path}", period_file, methods=["GET"])
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--host", default="127.0.0.1")
@@ -145,6 +188,8 @@ def main() -> int:
     ap.add_argument("--closed", action="store_true", help="read-only")
     ap.add_argument("--mode", choices=("prod", "test"), default="test")
     ap.add_argument("--max-evals-per-day", type=int, default=None)
+    ap.add_argument("--allow-unnotarized", action="store_true",
+                    help="serve a period whose commitment and manifest are not on chain (default in test mode)")
     ap.add_argument("--no-worker", action="store_true")
     ap.add_argument("--tao-buffer", type=float, default=0.05,
                     help="extra TAO asked over what is missing (as intake_server.py)")  # fmt: skip
@@ -160,13 +205,19 @@ def main() -> int:
     state.mkdir(parents=True, exist_ok=True)
     key = load_or_create_key(var_dir() / "keys" / "detector_period.key")
     periods = var_dir() / "detector_periods"
+    # prod: only a period whose seed and texts are fixed on chain is served (anyone can check it, DD-17)
+    notarized = args.mode == "prod" and not args.allow_unnotarized
+
+    def loader(pdir: Path, k: bytes):
+        return load_period(pdir, k, require_notarized=notarized)
+
     if args.period:
-        fixed = load_period(periods / args.period, key)
+        fixed = loader(periods / args.period, key)
 
         def period():
             return fixed
     else:
-        period = CurrentDetectorPeriod(periods, key)
+        period = CurrentDetectorPeriod(periods, key, loader=loader)
     stores: dict[str, SubmissionStore] = {}
 
     def store_for(pid: str) -> SubmissionStore:
@@ -275,6 +326,7 @@ def main() -> int:
     app = create_app(svc, verifier, leaderboard=leaderboard, kings=None)  # closed source: no /v1/kings
     # the URL validators fetch through the public host (nginx: /v1/detector/ -> this instance)
     app.add_api_route("/v1/detector/leaderboard", leaderboard, methods=["GET"])
+    add_period_routes(app, periods, var_dir() / "detector_public" / "periods")
     import uvicorn
 
     try:

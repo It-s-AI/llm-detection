@@ -1,6 +1,6 @@
 """Detector competition (v5) operations on a period built by ``build_detector_period.py``.
 
-    python scripts/detector_cli.py assemble --period d1 --seed 123
+    python scripts/detector_cli.py assemble --period d1 [--seed 123]   # default: the plan's (committed) seed
     python scripts/detector_cli.py eval --period d1 --bundle b.tar.gz --name const [--local | --yes]
     python scripts/detector_cli.py crown --period d1 --king const --challenger roberta-openai
     python scripts/detector_cli.py eval --period d1 --bundle var/bundles/random.tar.gz --name random --local
@@ -62,7 +62,19 @@ def assemble_period(d: Path, seed: int, period_id: str, key: bytes) -> dict:
 
 
 def cmd_assemble(a) -> int:
-    manifest = assemble_period(_pdir(a.period), a.seed, a.period, _key())
+    from detector_eval import commitments
+
+    d = _pdir(a.period)
+    plan_seed = json.loads((d / "plan.json").read_text())["seed"] if (d / "plan.json").exists() else None
+    seed = a.seed if a.seed is not None else plan_seed
+    if seed is None:
+        raise SystemExit("no plan.json: give --seed")
+    rec = commitments.load(d)
+    if rec is not None and seed != plan_seed:  # a committed period is shuffled with its committed seed only
+        raise SystemExit(f"{a.period} is committed: its seed is the plan's ({plan_seed}), not {seed}")
+    manifest = assemble_period(d, seed, a.period, _key())
+    if rec is not None:
+        manifest = commitments.stamp_manifest(d)
     print(json.dumps(manifest, indent=1))
     return 0
 
@@ -168,7 +180,7 @@ def main() -> int:
     sp = ap.add_subparsers(dest="cmd", required=True)
     p = sp.add_parser("assemble")
     p.add_argument("--period", required=True)
-    p.add_argument("--seed", type=int, required=True)
+    p.add_argument("--seed", type=int, default=None, help="default: the plan's seed (a committed period: only that)")
     p = sp.add_parser("eval")
     p.add_argument("--period", required=True)
     p.add_argument("--bundle", required=True)

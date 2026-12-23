@@ -96,6 +96,20 @@ Unlike the humanizer competition, the detectors stay private:
   (presumption of innocence). The owner reads kings' code from time to time; a hotkey caught abusing the
   sandbox or the rules is **banned**: its crowns are struck from the leaderboard and its submissions refused.
 
+## Checking a period
+
+Every period's seed is committed on chain before it exists, and its texts and answers before the first
+evaluation (detector-spec DD-17). `GET /v1/detector/periods` lists the commitments: `sha256(secret)`, the
+seed block `B` and the notary's two remarks (`sn32-detector/1 ...`, `System.remark` by the notary wallet).
+The seed is `sha256(secret ‖ blockhash(B))`: we committed to the secret before `B`'s hash existed, so we
+could not choose it. After a period closes, its reveal (the secret, the config, the plan, the generator's
+rows, the texts and the answers) is at `/v1/detector/periods/<id>/`; check it yourself:
+
+    python humanizer/scripts/verify_detector_period.py --url https://<evaluator>/v1/detector/periods/<id>
+
+It recomputes the seed, the plan, the Pile shards and the texts and answers bit for bit, and checks both
+remarks on a public finney archive node.
+
 ## Rules that are the same as in the humanizer competition
 
 - one submission per hotkey registration;

@@ -375,7 +375,8 @@ class DetectorWorker(QueueWorker):
             return {"submission_id": row.id, "state": "failed"}
         run = store.load_run(row.id)
         if run is None:
-            store.set_stage(row.id, row.hotkey, "running")
+            # when the evaluation saw the texts: the reveal checks the manifest was on chain before (DD-17)
+            store.set_stage(row.id, row.hotkey, "running", started_at=self._now())
             try:
                 sub = Submission(row.id, row.hotkey, bundle_url=self._pod_url(row), bundle_sha256=row.bundle_sha256,
                                  bundle_bytes=row.bundle_bytes, name=row.name or "", reg_block=row.reg_block)  # fmt: skip
@@ -414,7 +415,8 @@ class DetectorWorker(QueueWorker):
             # published at 3 decimals while the period is open (an exact S is a label oracle); the crown is
             # decided on the exact verdict, kept in the private record (detector_eval/disclosure.py)
             public = public_verdict(verdict)
-            record = {"result": result, "crown": {**verdict.to_dict(), "king": king.submission_id,
+            started = (store.status(row.id) or {}).get("started_at")
+            record = {"started_at": started, "result": result, "crown": {**verdict.to_dict(), "king": king.submission_id,
                                                   "decided_at": self._now()},
                       "run": {"status": run.status, "pod_seconds": run.pod_seconds, "reason": run.reason},
                       "crown_pending": crowned}  # fmt: skip
