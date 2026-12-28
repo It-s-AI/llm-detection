@@ -122,10 +122,7 @@ _HOMOGLYPHS = str.maketrans(
     }
 )
 _LATIN = re.compile(r"[A-Za-z]")
-_NONLATIN_LETTER = re.compile(
-    _cls(0x0131, 0x0237, range(0x0250, 0x02B0), range(0x0370, 0x0400), range(0x0400, 0x0500),
-         range(0x0500, 0x0530), range(0x0530, 0x0590))  # fmt: skip
-)
+_NONLATIN_LETTER = re.compile(_cls(0x0131, 0x0237, range(0x0250, 0x02B0), range(0x0370, 0x0590)))
 #: letters of a word written only with look-alikes of Latin letters (and ASCII letters)
 _LOOKALIKE_OR_LATIN = frozenset(chr(c) for c in _HOMOGLYPHS) | frozenset(
     "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"

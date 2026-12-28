@@ -210,7 +210,7 @@ def notarize_manifest(pdir: Path, notary: Any) -> dict[str, Any]:
         return rec
     if done:
         raise RuntimeError(f"{rec['period_id']}: another manifest was notarized already; the period is fixed")
-    if (Path(pdir) / "rows.jsonl").exists():  # builder rows added since the last assemble (or never assembled)
+    if (Path(pdir) / "rows.jsonl").exists():  # builder rows added since the last assemble, or never assembled
         raise RuntimeError(f"{rec['period_id']}: rows.jsonl is there: run `detector_cli.py assemble` first "
                            "(the manifest must name the texts of every builder row)")  # fmt: skip
     receipt = notary.post(text)
