@@ -27,6 +27,7 @@ import logging
 import re
 import tarfile
 import zipfile
+import zlib
 from dataclasses import asdict, dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -40,15 +41,20 @@ VERDICTS = ("clean", "gray", "violation")
 # what is read from the bundle: text members, and the Python inside small wheels
 TEXT_SUFFIXES = {".py", ".pyi", ".pyx", ".pxd", ".json", ".yaml", ".yml", ".toml", ".cfg", ".ini", ".txt",
                  ".md", ".sh", ".c", ".h", ".cpp", ".cc", ".cu", ".rs", ".go", ".js", ".ts", ".jinja",
-                 ".tmpl", ".spec", ".pth"}  # fmt: skip
-# importable: one not read means the code was not read in full
-CODE_SUFFIXES = {".py", ".so", ".pyd", ".pyc", ".pyo", ".dylib", ".pth"}
+                 ".tmpl", ".spec"}  # fmt: skip
+# importable: one not read means the code was not read in full (``.pth`` path hooks are not: the harness
+# puts its install directory on sys.path directly, so they are never processed; a ``.pth`` is a checkpoint)
+CODE_SUFFIXES = {".py", ".so", ".pyd", ".pyc", ".pyo", ".dylib", ".whl", ".egg", ".pyz"}
 MAX_FILE_BYTES = 512 * 1024  # one text member (a bigger one is listed, not read)
 MAX_WHEEL_BYTES = 4 * 2**20  # a wheel this small is opened and its Python read
 MAX_CODE_CHARS = 600_000  # all the code given to the model, in UTF-8 bytes (~150k tokens of ASCII code)
 FILE_OVERHEAD = 64  # budget bytes a file read costs besides its text (its name and heading in the prompt)
 MAX_LISTED = 5_000  # members listed by name in the prompt besides the files read
 MAX_MEMBERS = 200_000
+MAX_NAME_SHOWN = 300  # a member's name in the prompt's listing is cut to this many characters
+MAX_LISTING_BYTES = 400_000  # the listing of members not read, in UTF-8 bytes (the rest only counted)
+MAX_FETCH_BYTES = 512 * 2**20  # bytes read from the bundle's host for one review
+MAX_FETCH_REQUESTS = 20_000  # range requests for one review
 MAX_OUTPUT_TOKENS = 32_000
 
 
@@ -56,21 +62,30 @@ class ReviewUnavailable(RuntimeError):
     """Our side (the bundle's host or the model) failed: the review is tried again later, never charged."""
 
 
+class ReadLimit(Exception):
+    """The bundle needs more transfer than one review allows: the rest is not read (the bundle's shape)."""
+
+
 # --- reading the bundle ----------------------------------------------------------------------------
 
 
 class HttpRangeFile(io.RawIOBase):
-    """A remote file read with HTTP range requests, seekable, in cached chunks: tarfile reads the headers
-    and skips every member's data with a seek, so a 50 GB bundle costs a few MB of transfer."""
+    """A remote file read with HTTP range requests, seekable: tarfile reads the headers and skips every
+    member's data with a seek. A read fetches exactly what it asks for, at least ``chunk`` bytes (a member's
+    header and the byte before it cost one small request), and the last few fetches are kept; one review
+    has a cap on the transfer and on the requests (``ReadLimit`` past it)."""
 
-    def __init__(self, url: str, size: int, *, client: Any = None, chunk: int = 1 << 20):
+    def __init__(self, url: str, size: int, *, client: Any = None, chunk: int = 8 * 1024,
+                 max_bytes: int = MAX_FETCH_BYTES, max_requests: int = MAX_FETCH_REQUESTS):  # fmt: skip
         import httpx
 
         self.url, self.size, self.chunk = url, int(size), chunk
         self.pos = 0
-        self._cache: dict[int, bytes] = {}
+        self._spans: list[tuple[int, bytes]] = []
         self.client = client or httpx.Client(follow_redirects=True, timeout=60.0)
         self.fetched = 0
+        self.requests = 0
+        self.max_bytes, self.max_requests = max_bytes, max_requests
 
     def readable(self) -> bool:
         return True
@@ -86,38 +101,36 @@ class HttpRangeFile(io.RawIOBase):
         self.pos = max(0, base + offset)
         return self.pos
 
-    def _block(self, i: int) -> bytes:
-        b = self._cache.get(i)
-        if b is None:
-            start = i * self.chunk
-            end = min(self.size, start + self.chunk) - 1
-            try:
-                r = self.client.get(self.url, headers={"Range": f"bytes={start}-{end}"})
-            except Exception as e:
-                raise ReviewUnavailable(f"reading the bundle: {type(e).__name__}") from e
-            if r.status_code != 206:
-                raise ReviewUnavailable(f"reading the bundle: HTTP {r.status_code} to a range request")
-            b = r.content
-            self.fetched += len(b)
-            if len(self._cache) > 64:
-                self._cache.clear()
-            self._cache[i] = b
+    def _fetch(self, start: int, n: int) -> bytes:
+        end = min(self.size, start + max(n, self.chunk)) - 1
+        if self.requests >= self.max_requests or self.fetched + (end - start + 1) > self.max_bytes:
+            raise ReadLimit(f"more than {self.max_requests} range requests or {self.max_bytes} bytes")
+        self.requests += 1
+        try:
+            r = self.client.get(self.url, headers={"Range": f"bytes={start}-{end}"})
+        except Exception as e:
+            raise ReviewUnavailable(f"reading the bundle: {type(e).__name__}") from e
+        if r.status_code != 206:
+            raise ReviewUnavailable(f"reading the bundle: HTTP {r.status_code} to a range request")
+        b = r.content[: end - start + 1]
+        self.fetched += len(b)
+        self._spans = [*self._spans[-7:], (start, b)]
         return b
 
     def read(self, n: int = -1) -> bytes:
         if n is None or n < 0:
             n = self.size - self.pos
         n = max(0, min(n, self.size - self.pos))
-        out = bytearray()
-        while n > 0:
-            i, off = divmod(self.pos, self.chunk)
-            b = self._block(i)[off: off + n]
-            if not b:
+        if n == 0:
+            return b""
+        for s0, b in reversed(self._spans):
+            if s0 <= self.pos and self.pos + n <= s0 + len(b):
+                out = b[self.pos - s0: self.pos - s0 + n]
                 break
-            out += b
-            self.pos += len(b)
-            n -= len(b)
-        return bytes(out)
+        else:
+            out = self._fetch(self.pos, n)[:n]
+        self.pos += len(out)
+        return out
 
     def readinto(self, buf) -> int:
         b = self.read(len(buf))
@@ -176,6 +189,13 @@ def read_bundle_code(f) -> BundleCode:
                     out.notes.append(f"more than {MAX_MEMBERS} members: the rest was not listed")
                     break
                 name = _member_name(m.name)  # the path unpacking writes (runner/bundle.py)
+                try:
+                    name.encode("utf-8")
+                except UnicodeEncodeError:  # bytes that are not UTF-8 (tarfile keeps them as surrogates)
+                    name = name.encode("utf-8", "surrogateescape").decode("utf-8", "backslashreplace")
+                    out.listing.append({"name": name, "size": m.size, "read": "not read (name not UTF-8)"})
+                    out.complete = False
+                    continue
                 entry: dict[str, Any] = {"name": name, "size": m.size}
                 out.listing.append(entry)
                 if not m.isfile():
@@ -218,10 +238,18 @@ def read_bundle_code(f) -> BundleCode:
                 entry["read"] = "read"
     except ReviewUnavailable:
         raise
-    except (tarfile.TarError, EOFError, OSError) as e:
+    except ReadLimit as e:
+        out.complete = False
+        out.notes.append(f"the archive was not read to the end: {e}")
+    except (tarfile.TarError, EOFError, OSError, ValueError, zipfile.BadZipFile, zlib.error,
+            NotImplementedError, RuntimeError) as e:  # fmt: skip
         out.complete = False
         out.notes.append(f"the archive could not be read to the end ({type(e).__name__})")
     return out
+
+
+_UNZIP_ERRORS = (zipfile.BadZipFile, zlib.error, NotImplementedError, RuntimeError, ValueError, EOFError,
+                 OSError)  # fmt: skip
 
 
 def _read_wheel(tf: tarfile.TarFile, m: tarfile.TarInfo, name: str, entry: dict[str, Any], out: BundleCode,
@@ -233,7 +261,7 @@ def _read_wheel(tf: tarfile.TarFile, m: tarfile.TarInfo, name: str, entry: dict[
     src = tf.extractfile(m)
     try:
         z = zipfile.ZipFile(io.BytesIO(src.read(m.size) if src is not None else b""))
-    except zipfile.BadZipFile:
+    except (zipfile.BadZipFile, ValueError, EOFError, NotImplementedError, zlib.error):
         entry["read"] = "wheel, not a valid zip"
         out.complete = False
         return budget
@@ -248,7 +276,12 @@ def _read_wheel(tf: tarfile.TarFile, m: tarfile.TarInfo, name: str, entry: dict[
             if code:
                 out.complete = False
             continue
-        text = _decode(z.read(zi))
+        try:
+            raw = z.read(zi)
+        except _UNZIP_ERRORS:
+            out.complete = False  # a member that cannot be unpacked (bad CRC, encrypted, an unknown method)
+            continue
+        text = _decode(raw)
         if text is None:
             if code:
                 out.complete = False
@@ -331,17 +364,24 @@ def verify_findings(findings: list[dict[str, str]], files: dict[str, str]) -> tu
 def _listed(code: BundleCode) -> tuple[list[dict[str, Any]], int]:
     """The members named in the prompt (every one read or opened, then up to ``MAX_LISTED`` others) and how
     many others are left out."""
-    def key(e: dict[str, Any]) -> bool:
-        return e.get("read") == "read" or str(e.get("read", "")).startswith("wheel")
+    def key(e: dict[str, Any]) -> bool:  # a wheel with nothing read costs the budget nothing: listed as rest
+        r = str(e.get("read", ""))
+        return r == "read" or re.match(r"wheel, [1-9]\d* text files read", r) is not None
 
     shown = [e for e in code.listing if key(e)]
     rest = [e for e in code.listing if not key(e)]
-    return shown + rest[:MAX_LISTED], max(0, len(rest) - MAX_LISTED)
+    listed, size = [], 0
+    for e in rest[:MAX_LISTED]:
+        size += len(str(e["name"])[:MAX_NAME_SHOWN].encode("utf-8", "backslashreplace")) + 40
+        if size > MAX_LISTING_BYTES:
+            break
+        listed.append(e)
+    return shown + listed, len(rest) - len(listed)
 
 
 def build_messages(code: BundleCode, rules: str) -> list[dict[str, str]]:
     shown, hidden = _listed(code)
-    listing = "\n".join(f"{e['name']}\t{e['size']}\t{e.get('read', '')}" for e in shown)
+    listing = "\n".join(f"{str(e['name'])[:MAX_NAME_SHOWN]}\t{e['size']}\t{e.get('read', '')}" for e in shown)
     if hidden:
         listing += f"\n... and {hidden} more members not read, not listed here"
     parts = [f"## Every member of the bundle (name, bytes, read)\n\n{listing}"]

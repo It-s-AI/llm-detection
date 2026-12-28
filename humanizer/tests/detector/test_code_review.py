@@ -83,6 +83,69 @@ def test_range_reader_reads_the_tar_without_the_weights():
     assert "src/detect.py" in code.files and f.fetched < len(data) / 4
 
 
+@pytest.mark.parametrize("name", ["data/numpy-1.26.4-py3-none-any.whl", "weights/pkg.egg", "data/app.pyz"])
+def test_an_installable_archive_outside_wheels_is_code_not_read(name):
+    code = read_bundle_code(io.BytesIO(_tar({**BUNDLE, name: b"PK\x03\x04" + b"\x00" * 100})))
+    assert not code.complete
+
+
+def test_a_pth_checkpoint_is_not_code():
+    code = read_bundle_code(io.BytesIO(_tar({**BUNDLE, "weights/model.pth": b"PK\x03\x04" + b"\x00" * (600 << 10)})))
+    assert code.complete
+
+
+def test_a_member_name_that_is_not_utf8_makes_the_review_incomplete_not_a_crash():
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w", format=tarfile.USTAR_FORMAT, encoding="utf-8",
+                      errors="surrogateescape") as tf:  # fmt: skip
+        for name, data in {**BUNDLE, "src/\udcff.py": b"x = 1\n"}.items():
+            ti = tarfile.TarInfo(name)
+            ti.size = len(data)
+            tf.addfile(ti, io.BytesIO(data))
+    code = read_bundle_code(io.BytesIO(buf.getvalue()))
+    assert not code.complete and "src/detect.py" in code.files
+    json.dumps(code.listing, ensure_ascii=False).encode()  # the listing is plain text
+
+
+def test_a_corrupt_wheel_member_makes_the_review_incomplete_not_a_crash():
+    whl = bytearray(_wheel({"mylib/__init__.py": "X = 1\n" * 50}))
+    i = whl.index(b"X = 1")
+    whl[i: i + 5] = b"Y = 2"  # stored (no compression): the CRC no longer matches
+    code = read_bundle_code(io.BytesIO(_tar({**BUNDLE, "wheels/mylib-1.0-py3-none-any.whl": bytes(whl)})))
+    assert not code.complete and "src/detect.py" in code.files
+
+
+def test_the_range_reader_stops_at_its_cap_and_the_review_is_incomplete():
+    import httpx
+
+    from detector_eval.code_review import HttpRangeFile
+
+    many = {**BUNDLE, **{f"weights/part{k:03d}.bin": b"\x00" * (200 << 10) for k in range(40)}}
+    data = _tar(many)
+
+    def handler(req):
+        a, b = req.headers["Range"].split("=")[1].split("-")
+        return httpx.Response(206, content=data[int(a): int(b) + 1])
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    f = HttpRangeFile("https://hf.example/b.tar", len(data), client=client, max_requests=10)
+    code = read_bundle_code(f)
+    assert f.requests == 10 and not code.complete and any("not read to the end" in n for n in code.notes)
+    f = HttpRangeFile("https://hf.example/b.tar", len(data), client=client)
+    assert read_bundle_code(f).complete and f.fetched < len(data) / 4  # a header costs one small chunk
+
+
+def test_long_member_names_cannot_blow_up_the_prompt():
+    from detector_eval.code_review import MAX_LISTING_BYTES, build_messages
+
+    code = _code()
+    code.listing += [{"name": "weights/" + "x" * 4000 + str(k), "size": 1, "read": "not read (not a text file)"}
+                     for k in range(5000)]  # fmt: skip
+    assert len(build_messages(code, "R")[1]["content"]) < MAX_LISTING_BYTES + 50_000
+    r = CodeReviewer(FakeRouter({"verdict": "clean", "summary": "fine", "findings": []}), rules="R").review(code)
+    assert r.verdict == "gray"
+
+
 def test_quotes_must_be_found_word_for_word():
     files = {"src/detect.py": "import os\nx = open('/data/index.bin')\n"}
     ok, bad = verify_findings([{"file": "src/detect.py", "quote": "x = open('/data/index.bin')", "why": "."},
