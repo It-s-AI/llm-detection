@@ -51,6 +51,45 @@ def refunds_unbought_usdc(tao_db: Path) -> float:
     return cents / 100
 
 
+LEDGER_DIRS = ("intake", "detector-intake")  # every intake whose deposits land in this one treasury
+
+
+def ledger_dirs(given: list[Path] | None) -> list[Path]:
+    """The state dirs whose miners' money the treasury holds: the given ones plus every intake under var/
+    that signs with the same treasury key (both competitions), each once; the first is the primary."""
+    out: list[Path] = []
+    for d in [*(given or []), *(var_dir() / n for n in LEDGER_DIRS)]:
+        if d.exists() and all(d.resolve() != o.resolve() for o in out):
+            out.append(d)
+    return out
+
+
+def ledgers(dirs: list[Path]) -> dict:
+    """What miners are owed and what is in flight, summed over every ledger. An unreadable ledger raises:
+    no payout or withdrawal is computed without it."""
+    out: dict = {"ledgers": [str(d) for d in dirs]}
+    if not any((d / "billing.sqlite").exists() for d in dirs):
+        return out
+    out["owed_to_miners_usdc"] = round(sum(owed_usdc(d / "billing.sqlite") for d in dirs
+                                           if (d / "billing.sqlite").exists()), 2)  # fmt: skip
+    # refunds already subtracted from the balances but not bought yet still need their USDC here
+    out["refunds_unbought_usdc"] = round(sum(refunds_unbought_usdc(d / "tao.sqlite") for d in dirs), 2)
+    for k in ("deposits_in_progress", "refunds_in_progress", "stuck"):
+        out[k] = 0
+    for d in dirs:
+        if not (d / "tao.sqlite").exists():
+            continue
+        c = sqlite3.connect(d / "tao.sqlite")
+        out["deposits_in_progress"] += c.execute(
+            "SELECT COUNT(*) FROM inbound WHERE stage IN ('bridging','on_base','swapping')").fetchone()[0]  # fmt: skip
+        out["refunds_in_progress"] += c.execute(
+            f"SELECT COUNT(*) FROM refunds WHERE stage IN {_REFUND_OPEN}"
+        ).fetchone()[0]
+        out["stuck"] += c.execute("SELECT COUNT(*) FROM inbound WHERE stage = 'stuck'").fetchone()[0] + c.execute(
+            "SELECT COUNT(*) FROM refunds WHERE stage = 'stuck'").fetchone()[0]  # fmt: skip
+    return out
+
+
 def payout(route, out: dict, s, state: Path) -> int:
     """Send what the treasury earned (above miners' money and the reserve) to PAYOUT_ADDRESS. One transfer
     at a time: while the previous one has no receipt, nothing more is sent."""
@@ -100,7 +139,8 @@ def payout(route, out: dict, s, state: Path) -> int:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument(
-        "--state-dir", type=Path, default=None, help="as the intake server's (default var/intake)"
+        "--state-dir", type=Path, action="append", default=None,
+        help="an intake server's state dir (repeatable); var/intake and var/detector-intake are always counted",
     )
     ap.add_argument(
         "--withdraw-usdc", type=float, default=None, help="USDC to send from the treasury on Base"
@@ -115,25 +155,15 @@ def main() -> int:
     s = get_settings()
     rc = RouteConfig(**{k: v for k, v in (("bittensor_rpc", s.tao_rpc), ("base_rpc", s.base_rpc)) if v})
     route = ForeverMoneyBaseRoute(bytes.fromhex(kp.read_text().strip()), rc)
-    state = args.state_dir or var_dir() / "intake"
+    dirs = ledger_dirs(args.state_dir)
+    state = dirs[0] if dirs else (args.state_dir or [var_dir() / "intake"])[0]
     out = {"treasury": route.treasury_balances(), "tao_usdc": round(route.price(), 2),
            "eth_usdc": round(route.eth_usd(), 2), "bridge_ready": route.bridge_ready()}  # fmt: skip
-    if (state / "billing.sqlite").exists():
-        out["owed_to_miners_usdc"] = owed_usdc(state / "billing.sqlite")
-        # refunds already subtracted from the balances but not bought yet still need their USDC here
-        out["refunds_unbought_usdc"] = refunds_unbought_usdc(state / "tao.sqlite")
+    out.update(ledgers(dirs))
+    if "owed_to_miners_usdc" in out:
         out["free_usdc"] = round(
             out["treasury"]["base_usdc"] - out["owed_to_miners_usdc"] - out["refunds_unbought_usdc"], 2
         )
-    if (state / "tao.sqlite").exists():
-        c = sqlite3.connect(state / "tao.sqlite")
-        out["deposits_in_progress"] = c.execute(
-            "SELECT COUNT(*) FROM inbound WHERE stage IN ('bridging','on_base','swapping')").fetchone()[0]  # fmt: skip
-        out["refunds_in_progress"] = c.execute(
-            f"SELECT COUNT(*) FROM refunds WHERE stage IN {_REFUND_OPEN}"
-        ).fetchone()[0]
-        out["stuck"] = c.execute("SELECT COUNT(*) FROM inbound WHERE stage = 'stuck'").fetchone()[0] + c.execute(
-            "SELECT COUNT(*) FROM refunds WHERE stage = 'stuck'").fetchone()[0]  # fmt: skip
     print(json.dumps(out, indent=1))
     if args.payout:
         return payout(route, out, s, state)
