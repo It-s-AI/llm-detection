@@ -280,7 +280,8 @@ class TaoRail:
         price = self.route.price() if price is None else price
         if not math.isfinite(price) or price <= 0:
             raise TaoError("no TAO price")
-        net = max(cents / 100.0 * (1.0 + self.cfg.buffer) / price * WEI, float(self.cfg.min_bridge_wei + RAO_WEI))
+        net = cents / 100.0 * (1.0 + self.cfg.buffer) / price * WEI
+        net = max(net, float(self.cfg.min_bridge_wei + RAO_WEI))
         step = WEI // 10_000
         out = int(math.ceil((net + self.route.bridge_out_cost(int(net))) / step) * step)
         for _ in range(3):  # the cost may grow with the amount
@@ -322,8 +323,8 @@ class TaoRail:
                 busy = c.execute("SELECT 1 FROM inbound WHERE hotkey = ? AND stage = 'bridging'",
                                  (hotkey,)).fetchone()  # fmt: skip
                 reverted = c.execute(  # in a row: since the deposit's last bridge that went through
-                    "SELECT COUNT(*) FROM inbound WHERE hotkey = ? AND stage = 'failed' AND note = ? AND rowid > "
-                    "COALESCE((SELECT MAX(rowid) FROM inbound WHERE hotkey = ? "
+                    "SELECT COUNT(*) FROM inbound WHERE hotkey = ? AND stage = 'failed' AND note = ? "
+                    "AND rowid > COALESCE((SELECT MAX(rowid) FROM inbound WHERE hotkey = ? "
                     "AND stage NOT IN ('bridging', 'failed')), 0)",
                     (hotkey, "bridge call reverted", hotkey),
                 ).fetchone()[0]

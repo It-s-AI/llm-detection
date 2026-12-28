@@ -260,7 +260,7 @@ def test_a_small_amount_asked_is_still_bridged_and_credited(tmp_path, cents):
 
 
 def test_reverted_bridge_calls_are_counted_since_the_last_bridge_that_went_through(tmp_path):
-    r, route, acc, _ = rail(tmp_path)
+    r, route, _acc, _ = rail(tmp_path)
     for _ in range(2):  # two reverts, then a bridge that goes through
         send(r, route, HK, 1.0)
         route.revert_next = True
