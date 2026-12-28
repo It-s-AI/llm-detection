@@ -112,3 +112,31 @@ def test_log_weights_starts_a_run_when_wandb_was_down_at_startup():
                                  keypair=types.SimpleNamespace(sign=lambda b: b"\x01"))
     f(self)
     assert started == [1, "log"]
+
+
+def test_resync_after_the_metagraph_grew_twice_does_not_raise():
+    import copy
+
+    import numpy as np
+
+    torch = types.SimpleNamespace(zeros=lambda n, dtype=None: np.zeros(n), ones=lambda n, dtype=None: np.ones(n),
+                                  float32=None)
+    f = _method("validator.py", "BaseValidatorNeuron", "resync_metagraph", torch=torch, copy=copy, bt=_bt())
+
+    class MG:
+        def __init__(self, hotkeys, axons):
+            self.hotkeys, self.axons, self.n = list(hotkeys), list(axons), len(hotkeys)
+
+        def sync(self, subtensor=None):
+            nxt = self.queue.pop(0)
+            self.hotkeys, self.axons, self.n = nxt.hotkeys, nxt.axons, nxt.n
+
+    hk = [f"h{i}" for i in range(4)]
+    mg = MG(hk, list(range(4)))
+    mg.queue = [MG(hk + ["h4", "h5"], list(range(6))), MG(hk + ["h4", "x5"], list(range(6, 12)))]
+    self = types.SimpleNamespace(metagraph=mg, hotkeys=list(hk), scores=np.zeros(4), counter=np.zeros(4),
+                                 default_score_value=0, subtensor=None, update_has_enough_stake=lambda: None)
+    f(self)
+    f(self)  # the second resync after growth indexed past the counter
+    assert len(self.counter) == 6 and len(self.scores) == 6 and self.hotkeys[-1] == "x5"
+    assert self.counter[5] == 0 and self.counter[0] == 2

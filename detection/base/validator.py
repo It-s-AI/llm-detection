@@ -461,7 +461,12 @@ class BaseValidatorNeuron(BaseNeuron):
             "Metagraph updated, re-syncing hotkeys, dendrite pool and moving averages"
         )
         # Zero out all hotkeys that have been replaced and update the counter.
-        for uid, hotkey in enumerate(self.hotkeys):
+        n = len(self.metagraph.hotkeys)
+        if len(self.counter) < n:  # sized with the metagraph (it may have grown since the start)
+            counter = torch.zeros(n, dtype=torch.float32)
+            counter[: len(self.counter)] = self.counter
+            self.counter = counter
+        for uid, hotkey in enumerate(self.hotkeys[:n]):
             if hotkey != self.metagraph.hotkeys[uid]:
                 self.scores[uid] = self.default_score_value  # hotkey has been replaced
                 self.counter[uid] = 0
