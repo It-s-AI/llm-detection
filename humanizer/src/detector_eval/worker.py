@@ -497,6 +497,43 @@ class DetectorWorker(QueueWorker):
         with contextlib.suppress(FileNotFoundError):
             (old.root / sid / "record.enc").unlink()
 
+    def _settle_review_only(self, row: Row, store: SubmissionStore, reason: str) -> int | None:
+        """A submission closed before its run after its code review was made: the review is charged (the
+        card prices it whatever comes next). None when there is no review to charge (the hold stays as is)."""
+        h = self.billing.accounts.hold(row.id) if self.billing is not None else None
+        if h is None or h.status != "open":
+            return None
+        card = self.billing.card_for(row.id) if hasattr(self.billing, "card_for") else self.billing.card
+        review = (store.load_record(row.id) or {}).get("code_review")
+        tokens = self._review_tokens(card, review)
+        if not tokens:
+            return None
+        st = make_statement(card, detector_words={}, judge_tokens=tokens, pod_hours=0.0,
+                            meta={"submission_id": row.id, "code_review": "closed before the run",
+                                  "reason": reason[:300]})  # fmt: skip
+        settlement = self.billing.finish(row.id, st)
+        store.save_statement(row.id, {**st.to_dict(), "settlement": settlement})
+        return int(settlement["charged_cents"])
+
+    def _refuse(self, row: Row, store: SubmissionStore, reason: str) -> dict[str, Any]:
+        charged = self._settle_review_only(row, store, reason)
+        if charged is None:
+            return super()._refuse(row, store, reason)
+        store.set_stage(row.id, row.hotkey, "failed", charged_cents=charged,
+                        reason=f"{reason}; only the code review was charged")  # fmt: skip
+        self._close(row, "done", note=reason)
+        return {"submission_id": row.id, "state": "failed"}
+
+    def _give_up(self, row: Row, store: SubmissionStore, reason: str) -> None:
+        charged = self._settle_review_only(row, store, reason)
+        if charged is None:
+            super()._give_up(row, store, reason)
+            return
+        reason = reason.replace("nothing was charged", "only the code review was charged")
+        store.set_stage(row.id, row.hotkey, "failed", charged_cents=charged, reason=reason)
+        self._close(row, "failed")
+        self._alert(f"evaluation {row.id} failed: {reason}", dedupe=f"failed-{row.id}")
+
     def _code_review_step(self, row: Row, store: SubmissionStore) -> dict[str, Any] | None:
         """None: the run may go on. Otherwise the submission waits (the owner, or our side) or is closed."""
         rec = store.load_record(row.id) or {}

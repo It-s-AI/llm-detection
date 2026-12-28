@@ -201,6 +201,17 @@ def test_gray_refused_by_the_owner_shows_the_comment(tmp_path):
     assert w.billing.accounts.hold("s1").charged_cents == REVIEW_CENTS
 
 
+def test_closed_after_a_gray_review_before_the_run_charges_the_review(tmp_path):
+    w, runner, _ = _w(tmp_path, FakeReviewer("gray"))
+    assert w.run_once()["state"] == "paused"
+    w.env.is_registered = lambda hk, block: False  # deregistered while it waited
+    w.queue.update("s1", retry_at=None)
+    assert w.run_once()["state"] == "failed" and runner.calls == 0
+    h = w.billing.accounts.hold("s1")
+    assert h.status == "settled" and h.charged_cents == REVIEW_CENTS
+    assert "only the code review was charged" in w.env.store_for("p1").status("s1")["reason"]
+
+
 def test_review_unavailable_pauses_and_charges_nothing(tmp_path):
     w, runner, _ = _w(tmp_path, FakeReviewer("clean", fail=True))
     assert w.run_once()["state"] == "paused" and runner.calls == 0
