@@ -239,6 +239,7 @@ def test_a_violation_is_closed_before_the_pod_with_the_verdict(tmp_path):
     st = w.env.store_for("p1").status("s1")
     assert st["stage"] == "failed" and "summary violation" in st["reason"] and "return [0.5" in st["reason"]
     assert w.queue.get("s1").state == "done" and alerts
+    assert not any("return [0.5" in a or "summary violation" in a for a in alerts)  # no code in an alert
 
 
 def test_gray_waits_for_the_owner_then_runs(tmp_path):
@@ -246,6 +247,7 @@ def test_gray_waits_for_the_owner_then_runs(tmp_path):
     w, runner, alerts = _w(tmp_path, rv)
     assert w.run_once()["state"] == "paused" and runner.calls == 0
     assert (tmp_path / "code_reviews" / "s1.json").exists() and len(alerts) == 1
+    assert "summary" not in alerts[0] and "Quotes" not in alerts[0]  # the details stay in the private file
     assert w.queue.get("s1").state == "paused" and w.billing.accounts.hold("s1").status == "open"
     w.code_review_decide("s1", ok=True)
     out = w.run_once()

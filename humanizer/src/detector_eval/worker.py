@@ -598,10 +598,9 @@ class DetectorWorker(QueueWorker):
         store.set_stage(row.id, row.hotkey, "code_review",
                         reason="the automatic code review asked for a person to look at the code; the "
                                "evaluation goes on after the decision, which you will read here")  # fmt: skip
-        if first:
-            quotes = "; ".join(f"{f['file']}: {f['quote'].strip()[:120]}" for f in res.findings[:3])
-            self._alert(f"detector code review of {row.id} ({row.hotkey}): gray zone. {res.summary[:600]} "
-                        f"{('Quotes: ' + quotes) if quotes else ''} Decide: scripts/detector_crown.py "
+        if first:  # the summary and the quotes stay in the 0600 file (the bundle's code is never in an alert)
+            self._alert(f"detector code review of {row.id} ({row.hotkey}): gray zone, {len(res.findings)} "
+                        f"finding(s); read {p}. Decide: scripts/detector_crown.py "
                         f"code-ok {row.id} | code-reject {row.id} --reason \"...\"", dedupe=f"dcode-{row.id}")  # fmt: skip
         return {"submission_id": row.id, "state": "paused"}
 
@@ -626,8 +625,8 @@ class DetectorWorker(QueueWorker):
             p = self._code_reviews() / f"{row.id}.json"
             p.rename(p.with_suffix(".rejected"))
         if not by_owner:
-            self._alert(f"detector code review refused {row.id} ({row.hotkey}): {res.summary[:600]}",
-                        dedupe=f"dcode-{row.id}")  # fmt: skip
+            self._alert(f"detector code review refused {row.id} ({row.hotkey}): {len(res.findings)} verified "
+                        f"finding(s); the verdict is in its private record", dedupe=f"dcode-{row.id}")  # fmt: skip
         return {"submission_id": row.id, "state": "failed", "code_review": "violation"}
 
     def code_review_decide(self, sid: str, ok: bool, comment: str = "") -> dict[str, Any]:
