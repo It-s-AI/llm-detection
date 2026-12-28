@@ -421,3 +421,21 @@ def test_carriage_returns_are_shown_as_the_line_ends_python_reads():
     code = read_bundle_code(io.BytesIO(_tar({**BUNDLE, "src/detect.py": body})))
     assert code.complete
     assert code.files["src/detect.py"] == "def detect(t):\n    # note\n    print(1)\n    return []\n"
+
+
+def test_repeated_members_give_a_bounded_number_of_notes():
+    from detector_eval.code_review import MAX_DUPLICATE_NOTES
+
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w") as tf:
+        for name, data in BUNDLE.items():
+            ti = tarfile.TarInfo(name)
+            ti.size = len(data)
+            tf.addfile(ti, io.BytesIO(data))
+        for k in range(MAX_DUPLICATE_NOTES + 10):
+            for _ in range(3):
+                tf.addfile(tarfile.TarInfo(f"x/{k}.txt"), io.BytesIO(b""))
+    code = read_bundle_code(io.BytesIO(buf.getvalue()))
+    assert not code.complete
+    dup = [n for n in code.notes if "more than once" in n]
+    assert len(dup) == MAX_DUPLICATE_NOTES + 1 and dup[-1].startswith("... and 10 more")

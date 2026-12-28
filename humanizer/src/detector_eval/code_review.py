@@ -54,6 +54,7 @@ FILE_OVERHEAD = 64  # budget bytes a file read costs besides its text (its name 
 MAX_LISTED = 5_000  # members listed by name in the prompt besides the files read
 MAX_MEMBERS = 200_000
 MAX_NAME_SHOWN = 300  # a member's name in the prompt's listing is cut to this many characters
+MAX_DUPLICATE_NOTES = 50  # members in the archive more than once, named in the notes (the rest counted)
 MAX_LISTING_BYTES = 400_000  # the listing of members not read, in UTF-8 bytes (the rest only counted)
 MAX_FETCH_BYTES = 512 * 2**20  # bytes read from the bundle's host for one review
 MAX_FETCH_REQUESTS = 20_000  # range requests for one review
@@ -207,6 +208,7 @@ def read_bundle_code(f) -> BundleCode:
         out.notes.append("the bundle is not a plain .tar: its code can only be read by unpacking all of it")
         return out
     budget = MAX_CODE_CHARS
+    dups: dict[str, None] = {}  # members in the archive more than once: each name once, in order
     try:
         with tarfile.open(fileobj=f, mode="r:") as tf:
             n = 0
@@ -233,7 +235,7 @@ def read_bundle_code(f) -> BundleCode:
                 if name in seen:  # unpacking keeps the last copy: the review cannot tell which one runs
                     out.files.pop(name, None)
                     out.complete = False
-                    out.notes.append(f"{name} is in the archive more than once")
+                    dups[name] = None
                 seen.add(name)
                 in_src = name.startswith("src/") or "/" not in name
                 # importable wherever it sits (src/ can put any directory on sys.path)
@@ -274,6 +276,10 @@ def read_bundle_code(f) -> BundleCode:
             NotImplementedError, RuntimeError) as e:  # fmt: skip
         out.complete = False
         out.notes.append(f"the archive could not be read to the end ({type(e).__name__})")
+    shown = list(dups)[:MAX_DUPLICATE_NOTES]
+    out.notes += [f"{d[:MAX_NAME_SHOWN]} is in the archive more than once" for d in shown]
+    if len(dups) > len(shown):
+        out.notes.append(f"... and {len(dups) - len(shown)} more members in the archive more than once")
     return out
 
 
