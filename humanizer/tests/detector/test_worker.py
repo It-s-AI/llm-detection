@@ -667,3 +667,54 @@ def test_a_missing_quote_card_publishes_no_score(tmp_path):
     assert w.billing.accounts.hold("s1").status != "settled"
     st = w.env.store_for("p1").status("s1") or {}
     assert st.get("stage") not in ("done", "archiving") and "S" not in st
+
+
+class _Periods:
+    """CURRENT names one period; older ones load by id (CurrentDetectorPeriod's _current/_get)."""
+
+    def __init__(self, *ctxs):
+        self.by_id = {c.period_id: c for c in ctxs}
+        self.cur = ctxs[0].period_id
+
+    def __call__(self):
+        return self.by_id[self.cur]
+
+    def _current(self):
+        return self.cur
+
+    def _get(self, pid):
+        return self.by_id[pid]
+
+
+def test_a_crown_that_waited_through_a_new_king_and_a_new_period_is_decided_on_its_own_period(tmp_path):
+    """A won on p1 but its archive failed; B was crowned and the period moved to p2. A used to be parked
+    for good ('decide by hand', with no tool to do it); it is decided against B's answers on p1."""
+    ctx = _period()
+    w, _ = _setup(tmp_path, BySub({"A": _perfect(ctx), "B": _half(ctx)}))
+    w.env.archive = FlakyArchive(fail={"A"})
+    _submit(w, sid="A", hk="5Fa")
+    w.run_once()
+    _submit(w, sid="B", hk="5Fb", reg_block=2, sha="cd" * 32)
+    assert w.run_once()["crowned"] is True and w._current_king_id() == "B"
+    ctx2 = DetectorPeriod("p2", ctx.items, ctx.gold, seed=8)
+    w.env.period = _Periods(ctx, ctx2)
+    w.env.period.cur = "p2"
+    w.env.king_outputs.save(KingRunOutputs("p2", ctx2.h_id, "B", "5Fb", _half(ctx2)))  # B's on p2: stored
+    w.env.archive.fail.clear()
+    out = _retry(w, "A")
+    assert out["crowned"] is True and w._current_king_id() == "A"
+    assert w.env.store_for("p1").load_record("A")["crown_redecided"]["king"] == "B"
+
+
+def test_approve_after_a_new_king_and_a_new_period_decides_on_the_runs_period(tmp_path):
+    w, _ = _setup(tmp_path, BySub({"s1": _perfect(_period()), "s2": _half(_period())}), review=True)
+    ctx = _period()
+    _submit(w, "s1", hk="5Fa")
+    w.run_once()
+    _submit(w, "s2", hk="5Fb", sha="cd" * 32)
+    w.run_once()
+    assert w.approve("s2")["crowned"] is True
+    ctx2 = DetectorPeriod("p2", ctx.items, ctx.gold, seed=8)
+    w.env.period = _Periods(ctx, ctx2)
+    w.env.period.cur = "p2"
+    assert w.approve("s1")["crowned"] is True and w._current_king_id() == "s1"

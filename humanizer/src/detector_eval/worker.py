@@ -682,14 +682,8 @@ class DetectorWorker(QueueWorker):
         applied = any(e.submission_id == row.id for e in self._state().history)  # a kill after the crown
         if not self.env.require_review and not applied and self._current_king_id() != pending["king"]:
             # a crown that waited (its archive failed) while another was crowned: decided again against the
-            # king of now on the stored answers (no pod for the challenger), as approve() does
-            try:
-                same_period = self.env.period().period_id == ctx.period_id
-            except Exception:
-                same_period = False
-            if not same_period:
-                return self._park_settled(row, store, "the king and the period changed while its crown waited: "
-                                          "decide by hand")  # fmt: skip
+            # king of now on the stored answers (no pod for the challenger), as approve() does; on the run's
+            # own period (ctx), as _score_and_settle decides a run finished after a period switch
             try:
                 king = self._king(ctx)
             except KingUnavailable as e:
@@ -782,8 +776,8 @@ class DetectorWorker(QueueWorker):
                 return {"submission_id": sid, "crowned": False, "why": "the hotkey is banned"}
             if self._current_king_id() != pending["king"]:
                 ctx = self.env.period()
-                if ctx.period_id != pending["period_id"]:
-                    raise RuntimeError("the period changed and the king changed since: decide by hand")
+                if ctx.period_id != pending["period_id"]:  # decided on the run's own period
+                    ctx = self._period_of(pending["period_id"])
                 # stored answers only: the review tool runs no pod, and a failed re-run here would count
                 # against the server's king re-run budget (and halt its queue)
                 king = self._stored_king(ctx, self._current_king_id())
