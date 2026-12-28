@@ -238,7 +238,7 @@ def _to_p2(w):
 @pytest.mark.parametrize("ok", [True, False])
 def test_owner_decision_survives_a_period_switch(tmp_path, ok):
     rv = FakeReviewer("gray")
-    w, runner, alerts = _w(tmp_path, rv)
+    w, runner, _ = _w(tmp_path, rv)
     assert w.run_once()["state"] == "paused"
     _to_p2(w)
     w.code_review_decide("s1", ok=ok, comment="no")
@@ -255,7 +255,7 @@ def test_owner_decision_survives_a_period_switch(tmp_path, ok):
 
 
 def test_a_code_decision_after_the_run_is_refused(tmp_path):
-    w, runner, _ = _w(tmp_path, FakeReviewer("clean"))
+    w, _, _ = _w(tmp_path, FakeReviewer("clean"))
     w.run_once()
     w.queue.update("s1", state="paused")
     with pytest.raises(RuntimeError, match="already run"):

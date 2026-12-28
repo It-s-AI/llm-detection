@@ -41,7 +41,8 @@ VERDICTS = ("clean", "gray", "violation")
 TEXT_SUFFIXES = {".py", ".pyi", ".pyx", ".pxd", ".json", ".yaml", ".yml", ".toml", ".cfg", ".ini", ".txt",
                  ".md", ".sh", ".c", ".h", ".cpp", ".cc", ".cu", ".rs", ".go", ".js", ".ts", ".jinja",
                  ".tmpl", ".spec", ".pth"}  # fmt: skip
-CODE_SUFFIXES = {".py", ".so", ".pyd", ".pyc", ".pyo", ".dylib", ".pth"}  # importable: unread means not complete
+# importable: one not read means the code was not read in full
+CODE_SUFFIXES = {".py", ".so", ".pyd", ".pyc", ".pyo", ".dylib", ".pth"}
 MAX_FILE_BYTES = 512 * 1024  # one text member (a bigger one is listed, not read)
 MAX_WHEEL_BYTES = 4 * 2**20  # a wheel this small is opened and its Python read
 MAX_CODE_CHARS = 600_000  # all the code given to the model (~150k tokens)
