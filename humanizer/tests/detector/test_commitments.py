@@ -60,7 +60,7 @@ def _rows(plan):
     return rows
 
 
-def _built(tmp_path, *, lead=60, overrides=None):
+def _built(tmp_path, *, lead=60, overrides=None, before_notarize=None):
     """commit -> (B final) -> plan + rows -> assemble -> manifest remark, as the scripts do."""
     cfg = {**load_config(), "n_texts": 60}  # a small period, committed as such
     chain = FakeChain()
@@ -82,6 +82,8 @@ def _built(tmp_path, *, lead=60, overrides=None):
     tiers = {m["name"]: t for t, v in cfg["proprietary_tiers"].items() for m in v["models"]}
     items, gold, manifest = assemble(rows, seed=seed, period_id="d2", tiers=tiers)
     write(d, items, gold, manifest, KEY)
+    if before_notarize:
+        before_notarize(d)
     cm.notarize_manifest(d, notary)
     return d, chain, rows
 
@@ -215,3 +217,12 @@ def test_assemble_refuses_a_fixed_period(tmp_path, monkeypatch):
     with pytest.raises(SystemExit, match="fixed"):
         cli.cmd_assemble(types.SimpleNamespace(period="d2", seed=None))
     assert (d / "manifest.json").read_text() == before and cm.is_notarized(d)
+
+
+def test_notarize_refuses_builder_rows_not_assembled(tmp_path):
+    def resumed(d):  # a build resumed after the assemble added rows the manifest does not name
+        (d / "rows.jsonl").write_text('{"text_auged": "more"}\n')
+
+    with pytest.raises(RuntimeError, match="assemble"):
+        _built(tmp_path, before_notarize=resumed)
+    assert not cm.load(tmp_path / "d2").get("notary_manifest")
