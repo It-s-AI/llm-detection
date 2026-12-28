@@ -251,6 +251,14 @@ def test_tao_asked_covers_the_amount_the_buffer_and_the_bridge(tmp_path):
     assert wei / WEI == pytest.approx(165 * 1.05 / PRICE + BRIDGE_OUT_COST / WEI, abs=1e-4)
 
 
+@pytest.mark.parametrize("cents", [1, 100, 150])
+def test_a_small_amount_asked_is_still_bridged_and_credited(tmp_path, cents):
+    r, route, acc, _ = rail(tmp_path)
+    send(r, route, HK, r.tao_for_cents(cents) / WEI)
+    assert r.incoming(HK)
+    assert settle_all(r, HK) >= cents and acc.balance(HK) >= cents
+
+
 def test_each_deposit_is_bridged_whole_swapped_and_credited_in_usdc(tmp_path):
     r, route, acc, _ = rail(tmp_path)
     route.lag = 2
