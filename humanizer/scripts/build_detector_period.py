@@ -172,12 +172,12 @@ def main() -> int:
     out_dir.chmod(0o700)  # rows.jsonl is the period's plaintext answer key until `detector_cli.py assemble`
     (out_dir / "plan.json").write_text(json.dumps(plan, indent=1))
     pricing = ModelPricing(cache_path=var_dir() / "openrouter_prices.json")
+    restored = None
     if (out_dir / "rows.jsonl.enc").exists():  # assembled before: those rows count (and go to the pod) too
-        write_private(out_dir / "rows.jsonl",
-                      builder_rows(out_dir, load_or_create_key(var_dir() / "keys" / "detector_period.key")))
+        restored = builder_rows(out_dir, load_or_create_key(var_dir() / "keys" / "detector_period.key"))
     have: dict[str, int] = {}
-    if (out_dir / "rows.jsonl").exists():  # a resumed build pays only for the rest
-        for line in (out_dir / "rows.jsonl").open():
+    if restored is not None or (out_dir / "rows.jsonl").exists():  # a resumed build pays only for the rest
+        for line in (restored if restored is not None else (out_dir / "rows.jsonl").read_text()).splitlines():
             try:
                 k = json.loads(line).get("model_name") or "human"
             except ValueError:
@@ -212,6 +212,8 @@ def main() -> int:
     if not a.yes:
         print("dry run (no --yes): nothing rented")
         return 0
+    if restored is not None:  # the pod resumes from the plaintext rows; only a real build writes them back
+        write_private(out_dir / "rows.jsonl", restored)
     print("guard:", client.check_can_rent(float(ex["price_per_gpu"]), a.max_hours))
 
     proxy = None
