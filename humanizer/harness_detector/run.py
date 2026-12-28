@@ -30,7 +30,7 @@ SUB = os.environ.get("HUMEVAL_SUB", "/sub")
 IN = os.environ.get("HUMEVAL_IN", "/in")
 OUT = os.environ.get("HUMEVAL_OUT", "/out")
 SEED = int(os.environ.get("HUMEVAL_SEED", "0"))
-TIME_LIMIT = int(os.environ.get("HUMEVAL_TIME_LIMIT", "3600"))
+TIME_LIMIT = int(os.environ.get("HUMEVAL_TIME_LIMIT", "2280"))  # DD-21: 38 min
 
 
 def network_reachable() -> bool:

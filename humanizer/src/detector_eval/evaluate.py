@@ -22,12 +22,14 @@ from detector_eval.metric import components, word_table
 from humanizer_eval.evaluation.runners import RunOutput, Submission
 
 HARNESS_DIR = Path(__file__).resolve().parents[2] / "harness_detector"
+# DD-21: 38 minutes in total, about 5 minutes to start and load the model plus 0.2 s per text of a 10,000-text period
+TIME_LIMIT_S = 38 * 60
 
 
 class LocalRunner:
     """The detector harness as a local process (no container, no GPU): for tests and tiny bundles."""
 
-    def __init__(self, time_limit_s: int = 3600):
+    def __init__(self, time_limit_s: int = TIME_LIMIT_S):
         self.time_limit_s = time_limit_s
 
     def run(self, sub: Submission, items: list[dict[str, Any]], seed: int, workdir: Path) -> RunOutput:

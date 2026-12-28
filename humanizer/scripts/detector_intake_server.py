@@ -40,7 +40,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from detector_eval.context import CurrentDetectorPeriod, load_period
 from detector_eval.disclosure import DisclosingIntake, public_score
-from detector_eval.evaluate import detector_ledger, lium_runner
+from detector_eval.evaluate import TIME_LIMIT_S, detector_ledger, lium_runner
 from detector_eval.kings import KingOutputs, PrivateArchive
 from detector_eval.leaderboard import build_payload, load_or_create_signing_key, sign
 from detector_eval.worker import DetectorEnv, DetectorWorker, load_bans
@@ -65,8 +65,7 @@ from humanizer_eval.scoring.crown import KingState
 
 GPU_MAX_PRICE = 4.5  # the humanizer's H100 limit (intake_server.py)
 POD_PREFIX = "humdet-"  # not the humanizer's "humeval-": neither instance's sweep or guards touch the other's pods
-POD_MAX_HOURS = 3  # setup + 60 min (detector-spec) + grace; the rent's hard limit, billed as used
-TIME_LIMIT_S = 3600  # the detector's 60 minutes (docs/detector-miners.md)
+POD_MAX_HOURS = 3  # setup + the 38 min (DD-21) + grace; the rent's hard limit, billed as used
 MAX_CONCURRENT = 2  # one evaluation at a time (the king re-run follows it), plus slack for a pod whose delete failed
 
 

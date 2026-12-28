@@ -61,7 +61,8 @@ wheels/...          optional: extra Python wheels, installed offline
 **The run:**
 - one H100 80 GB, a fresh pod per submission;
 - your code runs in a hardened container **with no network**;
-- 60 minutes in total.
+- 38 minutes in total, from the container's start: installing your wheels, imports, loading the model and
+  every text. That is about 5 minutes to start plus 0.2 s per text for the 10,000 texts of a period.
 
 Test the bundle locally first: `python scripts/detector_cli.py eval --local --bundle bundle.tar ...` runs it
 with the same harness on a period you build yourself.

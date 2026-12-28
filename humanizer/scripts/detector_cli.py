@@ -23,7 +23,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from detector_eval.crown import crown_test
-from detector_eval.evaluate import LocalRunner, lium_runner, score_outputs
+from detector_eval.evaluate import TIME_LIMIT_S, LocalRunner, lium_runner, score_outputs
 from detector_eval.metric import word_table
 from detector_eval.period import assemble, builder_rows, load, write
 from detector_eval.plan import load_config
@@ -190,7 +190,7 @@ def main() -> int:
     p.add_argument("--yes", action="store_true")
     p.add_argument("--max-price", type=float, default=4.5)
     p.add_argument("--max-hours", type=int, default=3)
-    p.add_argument("--time-limit", type=int, default=3600)
+    p.add_argument("--time-limit", type=int, default=TIME_LIMIT_S)
     p.add_argument("--ssh-key", default=str(Path.home() / ".ssh" / "lium_sn124"))
     p.add_argument("--gpu", default="", help="tests only: a machine-name substring instead of H100/H200")
     p.add_argument("--state-dir", default=None, help="the detector instance's state: its ledger pays the pod")

@@ -99,7 +99,7 @@ Statuses: **✅ accepted**, **🟡 default (can be changed)**, **⏳ decided by 
   that each word (`text.split()`) is AI-written, or one probability for the whole text (applied to every
   word). Entrypoint `detect:detect` by default (`submission.json`). The harness is `harness_detector/run.py`.
 - **DD-21 ✅** Run as the humanizer's (D-61, D-62): one H100 80 GB, a fresh pod per submission, the hardened
-  inner container with `--network none`, 60 min, bundle ≤ 50 GB.
+  inner container with `--network none`, 38 min (about 5 min to start + 0.2 s per text × 10,000), bundle ≤ 50 GB.
 - **DD-22 ✅** A text without a valid answer (wrong length, a value outside [0, 1], not a number) scores as
   if every word were called wrong with full confidence.
 
@@ -163,3 +163,4 @@ Statuses: **✅ accepted**, **🟡 default (can be changed)**, **⏳ decided by 
 | 2026-12-18 | DD-42: period builds book to the owner's own lines (`detector_build_*`), outside the miners' dynamic pool. |
 | 2026-12-22 | DD-12: the first v5 release has open-source models only (`ai_split` 1.0/0.0); proprietary models in a later release. |
 | 2026-12-23 | DD-17: the build seed is committed on chain (commit-reveal with the block hash, as D-57), the texts and answers notarized before the first evaluation, the reveal checkable with `verify_detector_period.py`. |
+| 2026-12-28 | DD-21: the time limit is 38 minutes (about 5 minutes to start and load + 0.2 s per text), not 60. |
