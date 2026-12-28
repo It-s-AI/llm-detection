@@ -105,3 +105,11 @@ def test_crown_bar_is_relative_near_the_top():
     _, _, bad = _period(n=300, seed=5, quality=0.3)
     v = crown_test(word_table(ids, labels, bad), word_table(ids, labels, good), seed=1, n_boot=200)
     assert v.delta_min == crown_bar(v.s_king) and v.delta_cap == 0.005 and v.rel_gap == 0.1
+
+
+def test_an_integer_too_large_for_a_float_is_no_answer():
+    assert parse_output("[1" + "0" * 400 + ", 0.5]", 2) is None
+    assert parse_output("[1e400, 0.5]", 2) is None  # inf
+    ids, labels = ["a"], {"a": [1, 0]}
+    t = word_table(ids, labels, {"a": "[1" + "0" * 400 + ", 0.5]"})
+    assert t.missing == 1

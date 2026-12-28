@@ -45,7 +45,7 @@ def parse_output(s: str, n_words: int) -> np.ndarray | None:
         return None
     try:
         a = np.asarray(v, dtype=float)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):  # OverflowError: an integer too large for a float
         return None
     if a.shape != (n_words,):  # nested lists ([[0.1], ...]) would break the table (or blow it up to N x N)
         return None
