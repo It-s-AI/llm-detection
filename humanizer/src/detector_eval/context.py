@@ -93,8 +93,11 @@ class CurrentDetectorPeriod:
                     del self._cache[old]
             return self._cache[pid]
 
+    def _current(self) -> str:
+        return (self.periods / "CURRENT").read_text().strip()
+
     def __call__(self) -> DetectorPeriod:
-        pid = (self.periods / "CURRENT").read_text().strip()
+        pid = self._current()
         if not pid or "/" in pid or pid.startswith("."):
             raise RuntimeError("periods/CURRENT must name a period directory")
         pdir = self.periods / pid
@@ -105,3 +108,16 @@ class CurrentDetectorPeriod:
             with contextlib.suppress(OSError):
                 (pdir / SERVED).write_text(f"{time.time():.0f}\n")
         return ctx
+
+
+class FixedDetectorPeriod(CurrentDetectorPeriod):
+    """One named period served whatever ``CURRENT`` says (an owner's pin), with the same checks: never a
+    revealed period, and marked served."""
+
+    def __init__(self, periods: Path, pid: str, key: bytes,
+                 loader: Callable[[Path, bytes], DetectorPeriod] = load_period):  # fmt: skip
+        super().__init__(periods, key, loader)
+        self.pid = pid
+
+    def _current(self) -> str:
+        return self.pid

@@ -97,6 +97,22 @@ def test_a_revealed_period_is_never_served_and_serving_marks_it(tmp_path):
         CurrentDetectorPeriod(tmp_path, KEY)()
 
 
+def test_a_pinned_period_has_the_same_checks(tmp_path):
+    from detector_eval.context import REVEALED, SERVED, FixedDetectorPeriod
+    from detector_eval.period import assemble
+
+    rows = [{"text_auged": "x y z", "auged_segmentation_labels": [0, 1, 1], "label": True, "model_name": "m",
+             "mode": "ai"} for _ in range(5)]  # fmt: skip
+    items, gold, man = assemble(rows, seed=1, period_id="d1")
+    write(tmp_path / "d1", items, gold, man, KEY)
+    (tmp_path / "CURRENT").write_text("d2\n")  # CURRENT names another period
+    p = FixedDetectorPeriod(tmp_path, "d1", KEY)
+    assert p().period_id == "d1" and (tmp_path / "d1" / SERVED).exists()
+    (tmp_path / "d1" / REVEALED).write_text("x")
+    with pytest.raises(RuntimeError, match="revealed"):
+        p()
+
+
 # --- private archive (closed source) --------------------------------------------------------------
 def _http(data: bytes):
     return httpx.Client(transport=httpx.MockTransport(lambda req: httpx.Response(200, content=data)))

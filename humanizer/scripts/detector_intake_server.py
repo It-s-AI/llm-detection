@@ -38,7 +38,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from detector_eval.context import CurrentDetectorPeriod, load_period
+from detector_eval.context import CurrentDetectorPeriod, FixedDetectorPeriod, load_period
 from detector_eval.disclosure import DisclosingIntake, public_score
 from detector_eval.evaluate import TIME_LIMIT_S, detector_ledger, lium_runner
 from detector_eval.kings import KingOutputs, PrivateArchive
@@ -215,10 +215,8 @@ def main() -> int:
         return load_period(pdir, k, require_notarized=notarized)
 
     if args.period:
-        fixed = loader(periods / args.period, key)
-
-        def period():
-            return fixed
+        period = FixedDetectorPeriod(periods, args.period, key, loader=loader)
+        period()  # loaded (and checked) at start
     else:
         period = CurrentDetectorPeriod(periods, key, loader=loader)
     stores: dict[str, SubmissionStore] = {}
