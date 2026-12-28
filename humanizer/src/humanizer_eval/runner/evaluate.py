@@ -239,13 +239,18 @@ POLL_SECONDS = 30
 #: procfd ... no such file or directory", a miner charged for our failure, 2026-12-01), so /work is an
 #: ext4 image on it, loop-mounted: a real block filesystem. Where that fails /work stays on the root.
 WORKDIR_IMG = "/root/humeval-work.img"
+#: inodes of /work at least: 5x the bundle's member cap (runner/bundle.py MAX_MEMBERS), room for what the
+#: run writes besides (256 MB of inode tables, on an image of 20 GB or more)
+WORKDIR_MIN_INODES = 1_048_576
 WORKDIR_SETUP = (
     "mkdir -p /work; v=$(df --output=avail -B1 /root 2>/dev/null | tail -1); "
     "w=$(df --output=avail -B1 /work | tail -1); "
     'if [ "${v:-0}" -gt "$w" ] && ! mountpoint -q /work; then '
     "s=$(( v - 4294967296 )); if [ $s -gt 429496729600 ]; then s=429496729600; fi; "
+    # one inode per 256 KiB, never fewer than WORKDIR_MIN_INODES: a bundle's members always fit
+    f"n=$(( s / 262144 )); if [ $n -lt {WORKDIR_MIN_INODES} ]; then n={WORKDIR_MIN_INODES}; fi; "
     f"rm -f {WORKDIR_IMG}; "
-    f"{{ truncate -s $s {WORKDIR_IMG} && mkfs.ext4 -q -F -m 0 -i 262144 "
+    f"{{ truncate -s $s {WORKDIR_IMG} && mkfs.ext4 -q -F -m 0 -N $n "
     f"-E lazy_itable_init=1,lazy_journal_init=1 {WORKDIR_IMG} && mount -o loop {WORKDIR_IMG} /work; }} "
     f">/dev/null 2>&1 || {{ umount /work 2>/dev/null; rm -f {WORKDIR_IMG}; }}; fi; "
     "df -B1 --output=avail /work | tail -1"

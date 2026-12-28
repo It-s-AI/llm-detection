@@ -343,3 +343,15 @@ def test_a_pod_without_room_for_the_bundle_is_deleted_before_the_download(tmp_pa
                              purpose="eval-x", bundle_url="https://h/b.tar", bundle_sha256="a" * 64,
                              need_bytes=evaluate.disk_needed(1 << 30), poll_seconds=0, time_limit_s=0)  # fmt: skip
     assert "put" in ran  # room enough: the job goes on
+
+
+def test_the_workdir_image_has_inodes_for_every_member_a_bundle_may_have():
+    from humanizer_eval.runner.bundle import MAX_MEMBERS
+    from humanizer_eval.runner.evaluate import WORKDIR_MIN_INODES, WORKDIR_SETUP
+
+    assert WORKDIR_MIN_INODES >= 2 * MAX_MEMBERS
+    assert "-N $n" in WORKDIR_SETUP and " -i " not in WORKDIR_SETUP
+    calc = WORKDIR_SETUP.split("n=$(( ")[1].split("rm -f")[0]
+    for size, want in ((30 << 30, WORKDIR_MIN_INODES), (400 << 30, (400 << 30) // 262144)):
+        r = subprocess.run(["bash", "-c", f"s={size}; n=$(( {calc} echo $n"], capture_output=True, text=True)
+        assert int(r.stdout) == want, r.stderr
