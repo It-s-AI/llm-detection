@@ -248,13 +248,23 @@ def test_h160_mirror_is_bittensors_mapping():
 def test_tao_asked_covers_the_amount_the_buffer_and_the_bridge(tmp_path):
     r, _, _, _ = rail(tmp_path)
     wei = r.tao_for_cents(16_500)  # 165 USDC
-    assert wei / WEI == pytest.approx(165 * 1.05 / PRICE + BRIDGE_OUT_COST / WEI, abs=1e-4)
+    assert wei / WEI == pytest.approx(165 * 1.05 / PRICE + BRIDGE_OUT_COST * 1.05 / WEI, abs=1e-4)
 
 
 @pytest.mark.parametrize("cents", [1, 100, 150])
 def test_a_small_amount_asked_is_still_bridged_and_credited(tmp_path, cents):
     r, route, acc, _ = rail(tmp_path)
     send(r, route, HK, r.tao_for_cents(cents) / WEI)
+    assert r.incoming(HK)
+    assert settle_all(r, HK) >= cents and acc.balance(HK) >= cents
+
+
+@pytest.mark.parametrize("cents", [1, 100])
+def test_a_small_amount_asked_still_clears_the_minimum_when_the_bridge_cost_grows(tmp_path, cents, monkeypatch):
+    r, route, acc, _ = rail(tmp_path)
+    wei = r.tao_for_cents(cents)
+    monkeypatch.setattr(route, "bridge_out_cost", lambda amount: BRIDGE_OUT_COST * 103 // 100)  # fee/gas up 3%
+    send(r, route, HK, wei / WEI)
     assert r.incoming(HK)
     assert settle_all(r, HK) >= cents and acc.balance(HK) >= cents
 
