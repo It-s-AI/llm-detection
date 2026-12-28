@@ -55,11 +55,16 @@ def install_wheels(meta):
         "--no-index",
         "--find-links",
         wheels,
+        "--only-binary",
+        ":all:",
         "--target",
         target,
         "-q",
     ]
-    cmd += ["-r", req] if os.path.isfile(req) else [os.path.join(wheels, w) for w in os.listdir(wheels)]
+    whls = sorted(w for w in os.listdir(wheels) if w.endswith(".whl"))  # only wheels are installed
+    if not whls and not os.path.isfile(req):
+        return
+    cmd += ["-r", req] if os.path.isfile(req) else [os.path.join(wheels, w) for w in whls]
     t0 = time.time()
     subprocess.run(cmd, check=True, timeout=1800)
     meta["install_seconds"] = round(time.time() - t0, 1)

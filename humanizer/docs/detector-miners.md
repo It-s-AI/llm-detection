@@ -48,7 +48,7 @@ humanizer competition (see `miners.md` for the commitment, signing and payment s
 submission.json     {"name": "my-detector", "entrypoint": "detect:detect", "license": "MIT"}
 src/detect.py       def detect(texts: list[str]) -> list[list[float] | float]
 weights/...         anything your code loads (read-only)
-wheels/...          optional: extra Python wheels, installed offline
+wheels/...          optional: extra Python wheels (.whl only), installed offline
 ```
 
 **The contract** (`harness_detector/run.py`):

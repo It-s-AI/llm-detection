@@ -284,6 +284,11 @@ def test_member_names_are_read_as_unpacking_writes_them():
     {"src/x.cpython-311.pyc": b"\x00" * 100},
     {"wheels/big-1.0-py3-none-any.whl": b"\x00" * (4 * 2**20 + 1)},
     {"wheels/bin-1.0-py3-none-any.whl": _wheel({"bin/_c.so": "\x00ELF", "bin/__init__.py": "X = 1\n"})},
+    {"wheels/torch-2.5.0.tar.gz": b"\x1f\x8b" + b"\x00" * 100},
+    {"wheels/pkg/setup.py": b"X = 1\n"},
+    {"lib/model.py": b"X = 1\n" * 100_000},
+    {"lib/model.py": b"\x00X = 1\n"},
+    {"lib/_fast.so": b"\x7fELF" + b"\x00" * 100},
 ])
 def test_importable_code_not_read_makes_the_bundle_incomplete(extra):
     assert not read_bundle_code(io.BytesIO(_tar({**BUNDLE, **extra}))).complete
@@ -291,6 +296,14 @@ def test_importable_code_not_read_makes_the_bundle_incomplete(extra):
 
 def test_weights_and_small_pure_wheels_keep_it_complete():
     assert read_bundle_code(io.BytesIO(_tar(BUNDLE))).complete
+    big_data = {"weights/vocab.json": b"[" + b"1," * 400_000 + b"1]"}
+    assert read_bundle_code(io.BytesIO(_tar({**BUNDLE, **big_data}))).complete
+
+
+def test_empty_files_count_against_the_code_budget():
+    many = {f"src/e{i}.txt": b"" for i in range(20_000)}
+    code = read_bundle_code(io.BytesIO(_tar({**BUNDLE, **many})))
+    assert len(code.files) < 20_000 and not code.complete
 
 
 def test_a_huge_listing_is_capped_in_the_prompt_and_clean_goes_to_the_owner(monkeypatch):

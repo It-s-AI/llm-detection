@@ -46,6 +46,7 @@ CODE_SUFFIXES = {".py", ".so", ".pyd", ".pyc", ".pyo", ".dylib", ".pth"}
 MAX_FILE_BYTES = 512 * 1024  # one text member (a bigger one is listed, not read)
 MAX_WHEEL_BYTES = 4 * 2**20  # a wheel this small is opened and its Python read
 MAX_CODE_CHARS = 600_000  # all the code given to the model, in UTF-8 bytes (~150k tokens of ASCII code)
+FILE_OVERHEAD = 64  # budget bytes a file read costs besides its text (its name and heading in the prompt)
 MAX_LISTED = 5_000  # members listed by name in the prompt besides the files read
 MAX_MEMBERS = 200_000
 MAX_OUTPUT_TOKENS = 32_000
@@ -129,7 +130,7 @@ class BundleCode:
     files: dict[str, str] = field(default_factory=dict)  # name -> text, what the model reads
     listing: list[dict[str, Any]] = field(default_factory=list)  # every member: name, size, read or why not
     notes: list[str] = field(default_factory=list)
-    complete: bool = True  # every code member of src/ was read
+    complete: bool = True  # every code member (src/, top level, any importable file, wheels/) was read
 
     def chars(self) -> int:
         return sum(len(t) for t in self.files.values())
@@ -186,28 +187,34 @@ def read_bundle_code(f) -> BundleCode:
                     out.notes.append(f"{name} is in the archive more than once")
                 seen.add(name)
                 in_src = name.startswith("src/") or "/" not in name
-                if name.startswith("wheels/") and name.endswith(".whl"):
-                    budget = _read_wheel(tf, m, name, entry, out, budget)
+                # importable wherever it sits (src/ can put any directory on sys.path)
+                code = PurePosixPath(name).suffix.lower() in CODE_SUFFIXES
+                if name.startswith("wheels/"):
+                    if name.endswith(".whl"):
+                        budget = _read_wheel(tf, m, name, entry, out, budget)
+                    else:  # only wheels are installed; anything else there is code that was not read
+                        entry["read"] = "not read (not a wheel)"
+                        out.complete = False
                     continue
                 if not _is_text(name):
                     entry["read"] = "not read (not a text file)"
-                    if in_src and PurePosixPath(name).suffix.lower() in CODE_SUFFIXES:
+                    if code:
                         out.complete = False
                     continue
-                if m.size > MAX_FILE_BYTES or m.size > budget:
+                if m.size > MAX_FILE_BYTES or m.size + len(name.encode()) + FILE_OVERHEAD > budget:
                     entry["read"] = "not read (too large)"
-                    if in_src:
+                    if in_src or code:
                         out.complete = False
                     continue
                 src = tf.extractfile(m)
                 text = _decode(src.read(m.size)) if src is not None else None
                 if text is None:
                     entry["read"] = "not read (binary)"
-                    if in_src and name.endswith(".py"):
+                    if code:
                         out.complete = False
                     continue
                 out.files[name] = text
-                budget -= len(text.encode())
+                budget -= len(text.encode()) + len(name.encode()) + FILE_OVERHEAD
                 entry["read"] = "read"
     except ReviewUnavailable:
         raise
@@ -235,7 +242,9 @@ def _read_wheel(tf: tarfile.TarFile, m: tarfile.TarInfo, name: str, entry: dict[
         if zi.is_dir():
             continue
         code = PurePosixPath(zi.filename).suffix.lower() in CODE_SUFFIXES
-        if not _is_text(zi.filename) or zi.file_size > MAX_FILE_BYTES or zi.file_size > budget:
+        key = f"{name}!/{zi.filename}"
+        cost = len(key.encode()) + FILE_OVERHEAD
+        if not _is_text(zi.filename) or zi.file_size > MAX_FILE_BYTES or zi.file_size + cost > budget:
             if code:
                 out.complete = False
             continue
@@ -244,8 +253,8 @@ def _read_wheel(tf: tarfile.TarFile, m: tarfile.TarInfo, name: str, entry: dict[
             if code:
                 out.complete = False
             continue
-        out.files[f"{name}!/{zi.filename}"] = text
-        budget -= len(text.encode())
+        out.files[key] = text
+        budget -= len(text.encode()) + cost
         read += 1
     entry["read"] = f"wheel, {read} text files read of {len(z.infolist())}"
     return budget
