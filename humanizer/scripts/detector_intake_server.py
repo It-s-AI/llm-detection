@@ -40,7 +40,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from detector_eval.context import CurrentDetectorPeriod, FixedDetectorPeriod, load_period
 from detector_eval.disclosure import DisclosingIntake, public_score
-from detector_eval.evaluate import TIME_LIMIT_S, detector_ledger, lium_runner
+from detector_eval.evaluate import TIME_LIMIT_S, detector_ledger, lium_runner, load_trusted_executors
 from detector_eval.kings import KingOutputs, PrivateArchive
 from detector_eval.leaderboard import build_payload, load_or_create_signing_key, sign
 from detector_eval.worker import DetectorEnv, DetectorWorker, load_bans
@@ -94,17 +94,6 @@ def make_lium(s: Any, led: Any, state: Path, *, transport: Any = None) -> tuple[
     runner = lium_runner(client, Path.home() / ".ssh" / "humeval_lium_ed25519", max_price=GPU_MAX_PRICE,
                          max_hours=POD_MAX_HOURS, time_limit_s=TIME_LIMIT_S, **kw)  # fmt: skip
     return client, runner
-
-
-def load_trusted_executors(path: Path) -> set[str]:
-    """``<state>/trusted_executors.json``: a JSON list of Lium executor ids the owner vetted (optional)."""
-    try:
-        data = json.loads(path.read_text())
-    except FileNotFoundError:
-        return set()
-    if not isinstance(data, list) or not all(isinstance(x, str) for x in data):
-        raise SystemExit(f"{path}: give a JSON list of executor ids")
-    return set(data)
 
 
 def payments_loop(svc: Any, stop: threading.Event, every_s: float = 30.0) -> None:

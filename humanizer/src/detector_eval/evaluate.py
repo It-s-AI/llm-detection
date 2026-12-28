@@ -78,6 +78,24 @@ def detector_state_dir(state_dir: Path | str | None = None) -> Path:
     return Path(state_dir) if state_dir else var_dir() / "detector-intake"
 
 
+def load_trusted_executors(path: Path) -> set[str]:
+    """``<state>/trusted_executors.json``: a JSON list of Lium executor ids the owner vetted (optional)."""
+    try:
+        data = json.loads(Path(path).read_text())
+    except FileNotFoundError:
+        return set()
+    if not isinstance(data, list) or not all(isinstance(x, str) for x in data):
+        raise SystemExit(f"{path}: give a JSON list of executor ids")
+    return set(data)
+
+
+def trusted_only(ranked: list[dict[str, Any]], state_dir: Path | str | None) -> list[dict[str, Any]]:
+    """``ranked`` kept to the executors of ``<state>/trusted_executors.json`` when that list exists (every pod
+    that sees a period's texts or gold: evaluations, king re-runs, owner evals and period builds)."""
+    trusted = load_trusted_executors(detector_state_dir(state_dir) / "trusted_executors.json")
+    return [e for e in ranked if str(e.get("id")) in trusted] if trusted else ranked
+
+
 #: the period builds' own spend lines (owner 2026-12-18): the owner pays a period's data, never the miners'
 #: money, so these services are not in the dynamic pool (``PoolLimit.services``) and are reported apart
 #: (``detector_cli.py spend``). Prod: their caps are inf; each build is bounded by its --max-usd (the proxy)

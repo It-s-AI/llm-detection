@@ -98,19 +98,29 @@ def cmd_eval(a) -> int:
     if a.local:
         runner = LocalRunner()
     else:
-        from detector_eval.evaluate import OWNER_POD_PREFIX, detector_ledger, owner_lium_registry
+        from detector_eval.evaluate import (
+            OWNER_POD_PREFIX,
+            detector_ledger,
+            owner_lium_registry,
+            trusted_only,
+        )
         from humanizer_eval.config import get_settings
+        from humanizer_eval.evaluation.runners import EVAL_MACHINES, rank_executors
         from humanizer_eval.runner.lium import LiumClient
 
         s = get_settings()
         client = LiumClient(s.lium_api_key, detector_ledger(s, a.state_dir), owner_lium_registry(),
                             enabled=a.yes, floor_hours=s.lium_balance_floor_hours, max_price_per_hour=a.max_price,
                             max_hours=a.max_hours, prefix=OWNER_POD_PREFIX)  # fmt: skip
-        kw = {}
-        if a.gpu:  # tests on a cheaper GPU; the competition itself runs on H100/H200 only (DD-21)
-            from humanizer_eval.evaluation.runners import rank_executors
+        def rank(ex):
+            if a.gpu:  # tests on a cheaper GPU; the competition itself runs on H100/H200 only (DD-21)
+                ranked = rank_executors(ex, a.max_price, gpus=(a.gpu,))
+            else:
+                ranked = rank_executors(ex, a.max_price, exact=EVAL_MACHINES)
+            # the pod sees the period's texts: only vetted hosts, when <state>/trusted_executors.json lists them
+            return ranked if a.allow_untrusted else trusted_only(ranked, a.state_dir)
 
-            kw["rank"] = lambda ex: rank_executors(ex, a.max_price, gpus=(a.gpu,))
+        kw = {"rank": rank}
         runner = lium_runner(client, Path(a.ssh_key), max_price=a.max_price, max_hours=a.max_hours,
                              time_limit_s=a.time_limit, **kw)  # fmt: skip
     run_dir.mkdir(parents=True, exist_ok=True)
@@ -203,6 +213,8 @@ def main() -> int:
     p.add_argument("--ssh-key", default=str(Path.home() / ".ssh" / "lium_sn124"))
     p.add_argument("--gpu", default="", help="tests only: a machine-name substring instead of H100/H200")
     p.add_argument("--state-dir", default=None, help="the detector instance's state: its ledger pays the pod")
+    p.add_argument("--allow-untrusted", action="store_true",
+                   help="ignore <state>/trusted_executors.json and rent any matching executor")
     p = sp.add_parser("crown")
     p.add_argument("--period", required=True)
     p.add_argument("--king", required=True)

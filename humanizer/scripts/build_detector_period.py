@@ -37,7 +37,13 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from detector_eval import commitments
-from detector_eval.evaluate import BUILD_SERVICES, OWNER_POD_PREFIX, detector_ledger, owner_lium_registry
+from detector_eval.evaluate import (
+    BUILD_SERVICES,
+    OWNER_POD_PREFIX,
+    detector_ledger,
+    owner_lium_registry,
+    trusted_only,
+)
 from detector_eval.or_proxy import Proxy, serve
 from detector_eval.period import builder_rows
 from detector_eval.plan import allowed_remote, estimate_remote_usd, load_config, make_plan, set_count
@@ -108,6 +114,8 @@ def main() -> int:
     ap.add_argument("--exclude-executor", default="", help="comma-separated executor ids to skip (bad network)")
     ap.add_argument("--state-dir", default=None, help="the detector instance's state (default <var>/detector-intake): "
                     "the build books to its ledger's own build lines, outside the miners' dynamic pool")
+    ap.add_argument("--allow-untrusted", action="store_true",
+                    help="ignore <state>/trusted_executors.json and rent any matching executor")
     ap.add_argument("--yes", action="store_true")
     a = ap.parse_args()
 
@@ -204,8 +212,11 @@ def main() -> int:
         ranked += [e for e in rank_executors(exs, a.max_price, gpus=(g.strip(),)) if e not in ranked]
     bad = {x.strip() for x in a.exclude_executor.split(",") if x.strip()}
     ranked = [e for e in ranked if str(e.get("id")) not in bad]
+    if not a.allow_untrusted:  # the pod writes the period's whole gold: only vetted hosts, when listed
+        ranked = trusted_only(ranked, a.state_dir)
     if not ranked:
-        print("no suitable executor")
+        print("no suitable executor (trusted_executors.json of the state dir, when present, limits the hosts; "
+              "--allow-untrusted to ignore it)")
         return 1
     ex = ranked[0]
     print("executor:", ex["machine_name"], ex["price_per_gpu"], "$/h")

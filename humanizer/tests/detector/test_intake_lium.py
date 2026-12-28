@@ -220,3 +220,16 @@ def test_leaderboard_score_of_a_king_is_found_after_a_restart_and_in_an_earlier_
     assert srv.king_score(state, store_for, "s2") == 0.7
     assert srv.king_score(state, store_for, "nope") is None
     assert srv.king_score(tmp_path / "empty", store_for, "s1") is None
+
+
+def test_trusted_executors_also_limit_owner_evals_and_period_builds(tmp_path):
+    from detector_eval.evaluate import trusted_only
+
+    ex = [{"id": "e0"}, {"id": "e1"}, {"id": "e2"}]
+    assert trusted_only(ex, tmp_path / "none") == ex  # no list: unrestricted
+    (tmp_path / "st").mkdir()
+    (tmp_path / "st" / "trusted_executors.json").write_text(json.dumps(["e1"]))
+    assert trusted_only(ex, tmp_path / "st") == [{"id": "e1"}]
+    for script in ("build_detector_period.py", "detector_cli.py"):
+        src = (Path(__file__).resolve().parents[2] / "scripts" / script).read_text()
+        assert "trusted_only(" in src
