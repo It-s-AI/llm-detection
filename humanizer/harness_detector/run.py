@@ -19,10 +19,12 @@ import math
 import os
 import platform
 import random
+import re
 import signal
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 import traceback
 
@@ -39,6 +41,30 @@ def network_reachable() -> bool:
         return True
     except OSError:
         return False
+
+
+_NAME = r"[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?"
+_REQ = re.compile(
+    rf"{_NAME}(?:\[\s*{_NAME}(?:\s*,\s*{_NAME})*\s*\])?"  # name[extras]
+    r"(?:\s*(?:===?|~=|!=|<=|>=|<|>)\s*[A-Za-z0-9.*+!_]+(?:\s*,\s*(?:===?|~=|!=|<=|>=|<|>)\s*[A-Za-z0-9.*+!_]+)*)?"
+    r"(?:\s*;[A-Za-z0-9_.<>=!~\"' ()]*)?"  # an environment marker
+)
+
+
+def requirement_lines(path):
+    """The requirements as plain names with versions (and markers); anything else (an option, a path, a URL,
+    a nested file) is refused: only the wheels in wheels/ are installed."""
+    out = []
+    with open(path) as f:
+        for raw in f:
+            line = re.sub(r"(^|\s)#.*$", "", raw).strip()
+            if not line:
+                continue
+            if not _REQ.fullmatch(line):
+                raise ValueError(f"requirements.txt: only plain requirements (name, versions) are allowed: "
+                                 f"{line[:200]!r}")
+            out.append(line)
+    return out
 
 
 def install_wheels(meta):
@@ -62,11 +88,13 @@ def install_wheels(meta):
         "-q",
     ]
     whls = sorted(w for w in os.listdir(wheels) if w.endswith(".whl"))  # only wheels are installed
-    if not whls and not os.path.isfile(req):
+    reqs = requirement_lines(req) if os.path.isfile(req) else []
+    if not whls and not reqs:
         return
-    cmd += ["-r", req] if os.path.isfile(req) else [os.path.join(wheels, w) for w in whls]
+    cmd += ["--", *reqs] if reqs else [os.path.join(wheels, w) for w in whls]
     t0 = time.time()
-    subprocess.run(cmd, check=True, timeout=1800)
+    # from an empty directory: a bare name never resolves to a local path or directory
+    subprocess.run(cmd, check=True, timeout=1800, cwd=tempfile.mkdtemp(prefix="pip-cwd-"))
     meta["install_seconds"] = round(time.time() - t0, 1)
     sys.path.insert(0, target)
 
