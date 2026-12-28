@@ -125,8 +125,10 @@ def main() -> int:
         extra = [f for f, v in (("--models", a.models), ("--per-model", a.per_model), ("--n-human", a.n_human),
                                 ("--n-texts", a.n_texts if a.n_texts not in (None, cfg["n_texts"]) else None))
                  if v]  # fmt: skip
+        if sorted(a.backends.split(",")) != ["ollama", "remote"]:
+            extra.append("--backends")
         if extra or a.n_human is not None:
-            print(f"{a.period} is committed: its counts and models are the committed config's "
+            print(f"{a.period} is committed: its counts, models and backends are the committed config's "
                   f"({', '.join(extra or ['--n-human'])} is for test builds only)")
             return 1
     if a.seed is None:

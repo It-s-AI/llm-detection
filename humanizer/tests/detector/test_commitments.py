@@ -114,8 +114,9 @@ def test_commit_build_notarize_reveal_verify(tmp_path):
         assert want in text
 
 
-def test_a_build_time_override_of_the_counts_fails_the_reveal(tmp_path):
-    d, chain, rows = _built(tmp_path, overrides={"n_human": 0})
+@pytest.mark.parametrize("ov", [{"n_human": 0}, {"backends": ["remote"]}])
+def test_a_build_time_override_of_the_counts_fails_the_reveal(tmp_path, ov):
+    d, chain, rows = _built(tmp_path, overrides=ov)
     rep = cm.verify_reveal(_reveal(d, tmp_path, rows, started_at=TS + 60), chain=chain, notary_address=SIGNER_SS58)
     assert not rep["ok"] and any("no build-time overrides" in f for f in rep["failures"])
 

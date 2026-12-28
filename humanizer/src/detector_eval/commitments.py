@@ -327,8 +327,9 @@ def verify_reveal(root: Path, *, chain: Any = None, notary_address: str | None =
     ov = plan.get("overrides") or {}
     check(
         not any(ov.get(k) for k in ("models", "per_model")) and ov.get("n_human") is None
-        and ov.get("n_texts") in (None, cfg.get("n_texts")),
-        "the counts and models are the committed config's (no build-time overrides)",
+        and ov.get("n_texts") in (None, cfg.get("n_texts"))
+        and sorted(ov.get("backends") or ("ollama", "remote")) == ["ollama", "remote"],
+        "the counts, models and backends are the committed config's (no build-time overrides)",
     )
     want = make_plan(
         cfg,
