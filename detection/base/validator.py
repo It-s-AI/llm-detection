@@ -294,6 +294,9 @@ class BaseValidatorNeuron(BaseNeuron):
             weights=uint_weights,
             wait_for_finalization=False,
             wait_for_inclusion=False,
+            # explicit: with mev protection on (BT_MEV_PROTECTION in the environment) and
+            # wait_for_inclusion=False, bittensor returns an error without submitting anything
+            mev_protection=False,
             version_key=self.spec_version,
         )
 

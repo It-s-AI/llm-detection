@@ -159,3 +159,16 @@ def test_save_state_writes_beside_the_file_then_renames(tmp_path):
     f(self)
     assert written == [str(tmp_path / "state.pt.tmp")] and (tmp_path / "state.pt").read_bytes() == b"new"
     assert not (tmp_path / "state.pt.tmp").exists()
+
+
+def test_set_weights_never_depends_on_the_mev_protection_environment():
+    """bittensor reads its mev_protection default from BT_MEV_PROTECTION; with it on and wait_for_inclusion=False,
+    set_weights returns an error without submitting, every round."""
+    tree = ast.parse(open(os.path.join(_BASE, "validator.py")).read())
+    calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
+             and n.func.attr == "set_weights" and isinstance(n.func.value, ast.Attribute)
+             and n.func.value.attr == "subtensor"]
+    assert calls
+    for c in calls:
+        kw = {k.arg: k.value for k in c.keywords}
+        assert isinstance(kw.get("mev_protection"), ast.Constant) and kw["mev_protection"].value is False
