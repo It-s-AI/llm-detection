@@ -76,7 +76,10 @@ class BaseValidatorNeuron(BaseNeuron):
 
         self.default_score_value = 0
         if os.path.exists(self.config.neuron.full_path + "/state.pt"):
-            self.load_state()
+            try:  # legacy scores only (not used for v5 weights): a bad file must not stop the validator
+                self.load_state()
+            except Exception as e:
+                bt.logging.warning(f"state.pt could not be loaded, starting without it: {e}")
 
         # Init sync with the network. Updates the metagraph.
         self.sync()
@@ -490,15 +493,18 @@ class BaseValidatorNeuron(BaseNeuron):
         """Saves the state of the validator to a file."""
         bt.logging.info("Saving validator state to {}".format(self.config.neuron.full_path + "/state.pt"))
 
-        # Save the state of the validator to file.
+        # Save the state of the validator to file: written beside it, then renamed (never left half written).
+        path = self.config.neuron.full_path + "/state.pt"
+        tmp = path + ".tmp"
         torch.save(
             {
                 "step": self.step,
                 "scores": self.scores,
                 "hotkeys": self.hotkeys,
             },
-            self.config.neuron.full_path + "/state.pt",
+            tmp,
         )
+        os.replace(tmp, path)
 
     def load_state(self):
         """Loads the state of the validator from a file."""
@@ -509,9 +515,8 @@ class BaseValidatorNeuron(BaseNeuron):
             bt.logging.info("Found different number of scores in previuos and current state. Ignoring previuos state.")
             return None
 
-        self.step = state["step"]
-        self.scores = state["scores"]
-        self.hotkeys = state["hotkeys"]
+        step, scores, hotkeys = state["step"], state["scores"], state["hotkeys"]
+        self.step, self.scores, self.hotkeys = step, scores, hotkeys
         bt.logging.info("Loaded scores: {}".format(state["scores"]))
 
     def new_wandb_run(self):

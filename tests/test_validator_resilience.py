@@ -61,10 +61,11 @@ def test_init_survives_wandb_and_stake_rpc_failures():
     for node in ast.walk(init):
         if isinstance(node, ast.Try):
             for sub in ast.walk(node):
-                if isinstance(sub, ast.Attribute) and sub.attr in ("new_wandb_run", "update_has_enough_stake"):
+                if isinstance(sub, ast.Attribute) and sub.attr in ("new_wandb_run", "update_has_enough_stake",
+                                                                    "load_state"):
                     guarded.add(id(sub))
     calls = [n for n in ast.walk(init) if isinstance(n, ast.Attribute)
-             and n.attr in ("new_wandb_run", "update_has_enough_stake")]
+             and n.attr in ("new_wandb_run", "update_has_enough_stake", "load_state")]
     assert calls and all(id(c) in guarded for c in calls)
 
 
@@ -140,3 +141,21 @@ def test_resync_after_the_metagraph_grew_twice_does_not_raise():
     f(self)  # the second resync after growth indexed past the counter
     assert len(self.counter) == 6 and len(self.scores) == 6 and self.hotkeys[-1] == "x5"
     assert self.counter[5] == 0 and self.counter[0] == 2
+
+
+def test_save_state_writes_beside_the_file_then_renames(tmp_path):
+    """A kill or a full disk during the write left a truncated state.pt that crashed every start."""
+    written = []
+
+    def save(obj, path):
+        written.append(path)
+        open(path, "wb").write(b"new")
+
+    torch = types.SimpleNamespace(save=save)
+    f = _method("validator.py", "BaseValidatorNeuron", "save_state", torch=torch, bt=_bt(), os=os)
+    (tmp_path / "state.pt").write_bytes(b"old")
+    self = types.SimpleNamespace(step=1, scores=[0.0], hotkeys=["a"],
+                                 config=types.SimpleNamespace(neuron=types.SimpleNamespace(full_path=str(tmp_path))))
+    f(self)
+    assert written == [str(tmp_path / "state.pt.tmp")] and (tmp_path / "state.pt").read_bytes() == b"new"
+    assert not (tmp_path / "state.pt.tmp").exists()
