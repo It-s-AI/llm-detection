@@ -149,7 +149,7 @@ def quote(card: PriceCard, input_words: Sequence[int], detectors: Sequence[str] 
             LineItem("judges", len(caps), "outputs", f"up to ${jq} / output", cents_up(jq * len(caps)))
         )
     cr = card.raw.get("code_review_quote_usd")
-    if cr is not None:  # the detector competition's code review (detector-spec DD-18): its tokens, at most this
+    if cr is not None:  # the detector competition's code review (DD-18): its tokens, at most this
         st.items.append(LineItem("code_review", 1, "review", f"up to ${cr}", cents_up(cr)))
     lium = card.raw["lium"]
     st.items.append(

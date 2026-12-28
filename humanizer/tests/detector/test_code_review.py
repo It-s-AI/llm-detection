@@ -9,12 +9,19 @@ from types import SimpleNamespace
 
 import pytest
 
-from detector_eval.code_review import (REVIEW_MODEL, BundleCode, CodeReviewer, ReviewResult, ReviewUnavailable,
-                                       read_bundle_code, verify_findings)  # fmt: skip
+from detector_eval.code_review import (
+    REVIEW_MODEL,
+    BundleCode,
+    CodeReviewer,
+    ReviewResult,
+    ReviewUnavailable,
+    read_bundle_code,  # fmt: skip
+    verify_findings,
+)
 from humanizer_eval.billing import PriceCard
 from humanizer_eval.billing.prices import quote
 
-from test_worker import CARD, FakeRunner, _answers, _period, _setup, _submit
+from .test_worker import CARD, FakeRunner, _answers, _period, _setup, _submit
 
 
 def _tar(files: dict[str, bytes], gz=False) -> bytes:
@@ -141,7 +148,7 @@ class FakeReviewer:
 
 def _w(tmp_path, reviewer, smart=False):
     runner = FakeRunner(_answers(_period(), smart=smart))
-    w, ctx = _setup(tmp_path, runner)
+    w, _ = _setup(tmp_path, runner)
     w.env.code_review = reviewer
     alerts = []
     w.alerter = SimpleNamespace(send=lambda text, dedupe=None: alerts.append(text))
@@ -203,7 +210,7 @@ def test_review_unavailable_pauses_and_charges_nothing(tmp_path):
 
 
 def test_an_older_quote_is_not_charged_for_the_review(tmp_path):
-    w, runner, _ = _w(tmp_path, FakeReviewer("clean"))
+    w, _, _ = _w(tmp_path, FakeReviewer("clean"))
     old = PriceCard.load(CARD.parent / "detector_price_cards" / "2026-12-17.json")
     w.billing.card_for = lambda sid: old
     w.run_once()
