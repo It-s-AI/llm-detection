@@ -341,6 +341,8 @@ class DetectorWorker(QueueWorker):
             king = self._king_on(ctx, king)
         store = self.env.store_for(ctx.period_id)
         if row.period_id != ctx.period_id:
+            if row.period_id:
+                self._carry_code_review(row.id, self.env.store_for(row.period_id), store)
             self.queue.update(row.id, period_id=ctx.period_id)
         settled = h is not None and h.status == "settled"
         if row.attempts > self.max_attempts + row.pauses and not settled:
@@ -465,6 +467,20 @@ class DetectorWorker(QueueWorker):
         r = review["result"]
         return {r["model"]: (int(r.get("tokens_in", 0)), int(r.get("tokens_out", 0)))}
 
+    @staticmethod
+    def _carry_code_review(sid: str, old: SubmissionStore, new: SubmissionStore) -> None:
+        """A row moved to the current period before its run keeps its code review and the owner's decision
+        on it (reviewed and paid once); the old period keeps no record of it."""
+        rec = old.load_record(sid) or {}
+        review = rec.get("code_review")
+        if review is None:
+            return
+        cur = new.load_record(sid) or {}
+        if cur.get("code_review") is None:
+            new.save_record(sid, {**cur, "code_review": review})
+        with contextlib.suppress(FileNotFoundError):
+            (old.root / sid / "record.enc").unlink()
+
     def _code_review_step(self, row: Row, store: SubmissionStore) -> dict[str, Any] | None:
         """None: the run may go on. Otherwise the submission waits (the owner, or our side) or is closed."""
         rec = store.load_record(row.id) or {}
@@ -559,6 +575,10 @@ class DetectorWorker(QueueWorker):
         review = rec.get("code_review")
         if review is None:
             raise RuntimeError(f"{sid} has no code review")
+        h = self.billing.accounts.hold(sid) if self.billing is not None else None
+        if store.load_run(sid) is not None or (h is not None and h.status == "settled"):
+            raise RuntimeError(f"{sid} has already run; the code review decision no longer applies "
+                               f"(use reject / ban for a crown)")  # fmt: skip
         review = {**review, "decision": "ok" if ok else "reject", "comment": comment, "decided_at": self._now()}
         store.save_record(sid, {**rec, "code_review": review})
         self.queue.update(sid, state="queued", retry_at=None, attempts=0, pauses=0)

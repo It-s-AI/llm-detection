@@ -221,3 +221,42 @@ def test_an_older_quote_is_not_charged_for_the_review(tmp_path):
 def test_review_result_roundtrip(verdict):
     r = ReviewResult(verdict, "s", [{"file": "a", "quote": "b", "why": "c"}])
     assert ReviewResult.from_dict(json.loads(json.dumps(r.to_dict()))) == r
+
+
+def _to_p2(w):
+    from detector_eval.context import DetectorPeriod
+    from detector_eval.kings import KingRunOutputs
+    from humanizer_eval.intake.worker import BASELINE_ID
+
+    ctx = _period()
+    ctx2 = DetectorPeriod("p2", ctx.items, ctx.gold, seed=8)
+    w.env.king_outputs.save(KingRunOutputs("p2", ctx2.h_id, BASELINE_ID, "owner-baseline",
+                                           _answers(ctx2, smart=False)))  # fmt: skip
+    w.env.period = lambda: ctx2
+
+
+@pytest.mark.parametrize("ok", [True, False])
+def test_owner_decision_survives_a_period_switch(tmp_path, ok):
+    rv = FakeReviewer("gray")
+    w, runner, alerts = _w(tmp_path, rv)
+    assert w.run_once()["state"] == "paused"
+    _to_p2(w)
+    w.code_review_decide("s1", ok=ok, comment="no")
+    rv.verdict = "clean" if not ok else "violation"  # a second review would flip the owner's decision
+    out = w.run_once()
+    assert rv.calls == 1 and w.queue.get("s1").period_id == "p2"
+    if ok:
+        assert out["state"] == "done" and runner.calls == 1
+        assert w.billing.accounts.hold("s1").charged_cents == 225 + REVIEW_CENTS
+    else:
+        assert out["state"] == "failed" and runner.calls == 0
+        assert w.billing.accounts.hold("s1").charged_cents == REVIEW_CENTS
+    assert w.env.store_for("p1").load_record("s1") is None
+
+
+def test_a_code_decision_after_the_run_is_refused(tmp_path):
+    w, runner, _ = _w(tmp_path, FakeReviewer("clean"))
+    w.run_once()
+    w.queue.update("s1", state="paused")
+    with pytest.raises(RuntimeError, match="already run"):
+        w.code_review_decide("s1", ok=False)
