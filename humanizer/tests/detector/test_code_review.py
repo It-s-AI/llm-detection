@@ -391,3 +391,33 @@ def test_a_huge_listing_is_capped_in_the_prompt_and_clean_goes_to_the_owner(monk
     assert "src/detect.py\t" in msg and "weights/s9.bin" not in msg and "more members not read" in msg
     r = CodeReviewer(FakeRouter({"verdict": "clean", "summary": "fine", "findings": []}), rules="R").review(code)
     assert r.verdict == "gray"
+
+
+@pytest.mark.parametrize("cookie", [b"# coding: unicode_escape\n", b"# -*- coding: utf-7 -*-\n",
+                                    b"# vim: set fileencoding=rot13 :\n", b"# coding: no-such-codec\n"])
+def test_a_source_encoding_other_than_utf8_makes_the_review_incomplete(cookie):
+    body = cookie + b"def detect(texts):\n    # see notes\\n    print(1)\n    return []\n"
+    code = read_bundle_code(io.BytesIO(_tar({**BUNDLE, "src/detect.py": body})))
+    assert not code.complete and "src/detect.py" not in code.files
+    whl = _wheel({"mylib/__init__.py": (cookie + b"x = 1\n").decode()})
+    code = read_bundle_code(io.BytesIO(_tar({**BUNDLE, "wheels/mylib-1.0-py3-none-any.whl": whl})))
+    assert not code.complete
+
+
+@pytest.mark.parametrize("cookie", [b"# -*- coding: utf-8 -*-\n", b"# coding: latin-1\n", b"# coding: ascii\n"])
+def test_a_utf8_or_plain_ascii_cookie_keeps_the_review_complete(cookie):
+    code = read_bundle_code(io.BytesIO(_tar({**BUNDLE, "src/detect.py": cookie + b"def detect(t):\n    return []\n"})))
+    assert code.complete and "src/detect.py" in code.files
+
+
+def test_a_latin1_cookie_on_non_ascii_bytes_is_incomplete():
+    body = "# coding: latin-1\ns = 'é'\n".encode()
+    code = read_bundle_code(io.BytesIO(_tar({**BUNDLE, "src/detect.py": body})))
+    assert not code.complete
+
+
+def test_carriage_returns_are_shown_as_the_line_ends_python_reads():
+    body = b"def detect(t):\n    # note\r    print(1)\r\n    return []\n"
+    code = read_bundle_code(io.BytesIO(_tar({**BUNDLE, "src/detect.py": body})))
+    assert code.complete
+    assert code.files["src/detect.py"] == "def detect(t):\n    # note\n    print(1)\n    return []\n"

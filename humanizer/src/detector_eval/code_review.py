@@ -21,11 +21,13 @@ the bundle leaves the host, and nothing of the period's texts is ever in the pro
 
 from __future__ import annotations
 
+import codecs
 import io
 import json
 import logging
 import re
 import tarfile
+import tokenize
 import zipfile
 import zlib
 from dataclasses import asdict, dataclass, field
@@ -154,13 +156,40 @@ def _is_text(name: str) -> bool:
     return p.suffix.lower() in TEXT_SUFFIXES or p.name in ("Dockerfile", "Makefile", "requirements.txt")
 
 
+PY_SUFFIXES = {".py", ".pyw", ".pyi", ".pyx", ".pxd"}
+NOT_UTF8 = "not read (declares a source encoding other than UTF-8)"
+
+
+def _source_encoding_ok(raw: bytes) -> bool:
+    """Whether Python reads these source bytes as the UTF-8 text the review shows (PEP 263 cookie)."""
+    try:
+        enc, _ = tokenize.detect_encoding(io.BytesIO(raw).readline)
+        name = codecs.lookup(enc).name
+    except (SyntaxError, LookupError):
+        return False
+    if name in ("utf-8", "utf-8-sig"):
+        return True
+    # an ASCII-compatible single-byte codec reads pure ASCII bytes as the same text
+    return name in ("ascii", "iso8859-1", "latin-1") and raw.isascii()
+
+
 def _decode(raw: bytes) -> str | None:
     if b"\x00" in raw[:8192]:
         return None
     try:
-        return raw.decode("utf-8")
+        text = raw.decode("utf-8")
     except UnicodeDecodeError:
         return None
+    # line ends as Python's tokenizer reads them (a lone CR ends a line)
+    return text.replace("\r\n", "\n").replace("\r", "\n")
+
+
+def _decode_member(raw: bytes, name: str) -> tuple[str | None, str]:
+    """The text the model reads and, when there is none, why it was not read."""
+    if PurePosixPath(name).suffix.lower() in PY_SUFFIXES and not _source_encoding_ok(raw):
+        return None, NOT_UTF8
+    text = _decode(raw)
+    return text, ("not read (binary)" if text is None else "read")
 
 
 def _member_name(name: str) -> str:
@@ -227,10 +256,10 @@ def read_bundle_code(f) -> BundleCode:
                         out.complete = False
                     continue
                 src = tf.extractfile(m)
-                text = _decode(src.read(m.size)) if src is not None else None
+                text, why = _decode_member(src.read(m.size) if src is not None else b"\x00", name)
                 if text is None:
-                    entry["read"] = "not read (binary)"
-                    if code:
+                    entry["read"] = why
+                    if code or why == NOT_UTF8:
                         out.complete = False
                     continue
                 out.files[name] = text
@@ -281,9 +310,9 @@ def _read_wheel(tf: tarfile.TarFile, m: tarfile.TarInfo, name: str, entry: dict[
         except _UNZIP_ERRORS:
             out.complete = False  # a member that cannot be unpacked (bad CRC, encrypted, an unknown method)
             continue
-        text = _decode(raw)
+        text, why = _decode_member(raw, zi.filename)
         if text is None:
-            if code:
+            if code or why == NOT_UTF8:
                 out.complete = False
             continue
         out.files[key] = text
