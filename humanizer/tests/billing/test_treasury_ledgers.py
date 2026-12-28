@@ -35,3 +35,37 @@ def test_both_intakes_count_toward_what_miners_are_owed(tmp_path, monkeypatch):
     out = tt.ledgers(dirs)
     assert out["owed_to_miners_usdc"] == 600.0 and out["refunds_unbought_usdc"] == 7.0
     assert out["deposits_in_progress"] == 1  # a detector deposit mid-swap holds the payout too
+
+
+def test_a_payout_signs_under_the_treasury_signer_lock(tmp_path, monkeypatch):
+    import fcntl
+    import os
+    from types import SimpleNamespace
+
+    import humanizer_eval.ops.alerts as alerts_mod
+
+    monkeypatch.setattr(tt, "var_dir", lambda: tmp_path)
+    monkeypatch.setattr(alerts_mod, "from_settings", lambda **kw: SimpleNamespace(send=lambda *a, **k: None))
+    held = []
+
+    def locked():
+        fd = os.open(tmp_path / "keys" / "tao_treasury.lock", os.O_RDWR)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            fcntl.flock(fd, fcntl.LOCK_UN)
+            return False
+        except BlockingIOError:
+            return True
+        finally:
+            os.close(fd)
+
+    def transfer(to, units):
+        held.append(locked())
+        return SimpleNamespace(hash="0xabc")
+
+    route = SimpleNamespace(usdc_transfer_tx=transfer, send=lambda chain, tx: held.append(locked()),
+                            base=SimpleNamespace(receipt=lambda h: None))  # fmt: skip
+    s = SimpleNamespace(payout_address="0x" + "11" * 20, payout_reserve_usdc=10.0, payout_min_usdc=5.0)
+    out = {"free_usdc": 100.0}
+    assert tt.payout(route, out, s, tmp_path) == 0
+    assert held == [True, True]

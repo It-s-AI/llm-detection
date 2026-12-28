@@ -120,20 +120,30 @@ def payout(route, out: dict, s, state: Path) -> int:
     if amount < s.payout_min_usdc:
         print(f"payout: {amount} USDC above the reserve, under the minimum {s.payout_min_usdc}")
         return 0
-    tx = route.usdc_transfer_tx(to, round(amount * 1e6))
-    last.write_text(json.dumps({"tx": tx.hash, "usdc": amount, "to": to}))  # before it is broadcast
     alerts = from_settings(state_path=var_dir() / "ops" / "alerts_state.json")
-    try:
-        route.send("base", tx)
-    except Exception as e:
-        # it may have been broadcast before the error: the marker stays, so no later payout sends the same
-        # earnings again; the owner checks the tx and deletes payout_last.json if it never went out
-        alerts.send(f"payout of {amount} USDC: send failed ({type(e).__name__}: {e}); payouts wait. Check tx "
-                    f"{tx.hash} on Base; if it never went out, delete {last}", dedupe="payout-fail")  # fmt: skip
-        raise
+    with signer_lock():  # the intakes sign with the same key: never the same nonce twice
+        tx = route.usdc_transfer_tx(to, round(amount * 1e6))
+        last.write_text(json.dumps({"tx": tx.hash, "usdc": amount, "to": to}))  # before it is broadcast
+        try:
+            route.send("base", tx)
+        except Exception as e:
+            # it may have been broadcast before the error: the marker stays, so no later payout sends the same
+            # earnings again; the owner checks the tx and deletes payout_last.json if it never went out
+            alerts.send(f"payout of {amount} USDC: send failed ({type(e).__name__}: {e}); payouts wait. Check "
+                        f"tx {tx.hash} on Base; if it never went out, delete {last}", dedupe="payout-fail")  # fmt: skip
+            raise
     print(f"payout: sent {amount} USDC to {to}: {tx.hash}")
     alerts.send(f"payout: {amount} USDC sent to {to} on Base (tx {tx.hash})")
     return 0
+
+
+def signer_lock():
+    """The treasury key's signer lock, held across processes (the intakes' TaoRail takes the same one)."""
+    from humanizer_eval.runner.lium import _RegistryLock
+
+    p = var_dir() / "keys" / "tao_treasury.lock"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    return _RegistryLock(p)
 
 
 def main() -> int:
@@ -175,8 +185,9 @@ def main() -> int:
         units = round(args.withdraw_usdc * 1e6)
         if input(f"send {units / 1e6} USDC to {args.to} on Base? type yes: ").strip() != "yes":
             return 1
-        tx = route.usdc_transfer_tx(args.to, units)
-        route.send("base", tx)
+        with signer_lock():
+            tx = route.usdc_transfer_tx(args.to, units)
+            route.send("base", tx)
         print(f"sent: {tx.hash}")
     return 0
 
