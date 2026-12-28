@@ -247,6 +247,25 @@ def test_a_park_resumed_by_hand_keeps_one_retry_on_another_executor(tmp_path):
     assert w.run_once()["state"] == "done"
 
 
+def test_a_period_switch_during_the_step_requeues_the_row(tmp_path):
+    r = FakeRunner(_answers(_period(), smart=False))
+    w, ctx = _setup(tmp_path, r)
+    _submit(w)
+
+    class Switched:  # the step read p1; CURRENT now names p2
+        def __call__(self):
+            return ctx
+
+        def _current(self):
+            return "p2"
+
+    w.env.period = Switched()
+    assert w.run_once() is None and r.calls == 0
+    row = w.queue.get("s1")
+    assert row.state == "queued" and row.attempts == 0
+    assert w.billing.accounts.hold("s1").status == "open"
+
+
 def test_miner_error_is_charged_and_scores_as_wrong(tmp_path):
     w, _ = _setup(tmp_path, FakeRunner({}, status="miner_error"))
     _submit(w)

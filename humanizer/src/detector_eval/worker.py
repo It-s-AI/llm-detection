@@ -350,7 +350,20 @@ class DetectorWorker(QueueWorker):
             (self._state_dir() / "HALTED").unlink()
         return {"resumed": resumed}
 
+    def _current_period_id(self) -> str | None:
+        cur = getattr(self.env.period, "_current", None)  # CurrentDetectorPeriod: the CURRENT file (or a pin)
+        if not callable(cur):
+            return None
+        try:
+            return cur() or None
+        except OSError:
+            return None
+
     def _run_claimed(self, row: Row, ctx: DetectorPeriod, king: KingRunOutputs) -> dict[str, Any] | None:  # type: ignore[override]
+        if self._current_period_id() not in (None, ctx.period_id):
+            # the period switched while this step waited (e.g. a king re-run): never run on a closed period
+            self.queue.update(row.id, state="queued", attempts=max(0, row.attempts - 1))
+            return None
         h = self.billing.accounts.hold(row.id) if self.billing is not None else None
         if row.period_id and row.period_id != ctx.period_id and self.env.store_for(row.period_id).load_run(row.id):
             ctx = self._period_of(row.period_id)  # ran on its own period before a switch: finished there
