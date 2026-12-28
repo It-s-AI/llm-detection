@@ -41,6 +41,7 @@ VERDICTS = ("clean", "gray", "violation")
 TEXT_SUFFIXES = {".py", ".pyi", ".pyx", ".pxd", ".json", ".yaml", ".yml", ".toml", ".cfg", ".ini", ".txt",
                  ".md", ".sh", ".c", ".h", ".cpp", ".cc", ".cu", ".rs", ".go", ".js", ".ts", ".jinja",
                  ".tmpl", ".spec", ".pth"}  # fmt: skip
+CODE_SUFFIXES = {".py", ".so", ".pyd", ".pyc", ".pyo", ".dylib", ".pth"}  # importable: unread means not complete
 MAX_FILE_BYTES = 512 * 1024  # one text member (a bigger one is listed, not read)
 MAX_WHEEL_BYTES = 4 * 2**20  # a wheel this small is opened and its Python read
 MAX_CODE_CHARS = 600_000  # all the code given to the model (~150k tokens)
@@ -146,6 +147,11 @@ def _decode(raw: bytes) -> str | None:
         return None
 
 
+def _member_name(name: str) -> str:
+    """A member's path as unpacking writes it (``PurePosixPath`` parts: ``./`` and ``//`` dropped)."""
+    return "/".join(p for p in PurePosixPath(name).parts if p != "/")
+
+
 def read_bundle_code(f) -> BundleCode:
     """The code of a plain-tar bundle from a seekable file (``HttpRangeFile`` or a local file)."""
     out = BundleCode()
@@ -159,24 +165,32 @@ def read_bundle_code(f) -> BundleCode:
     try:
         with tarfile.open(fileobj=f, mode="r:") as tf:
             n = 0
+            seen: set[str] = set()
             for m in tf:
                 n += 1
                 if n > MAX_MEMBERS:
                     out.complete = False
                     out.notes.append(f"more than {MAX_MEMBERS} members: the rest was not listed")
                     break
-                name = m.name.lstrip("./")
+                name = _member_name(m.name)  # the path unpacking writes (runner/bundle.py)
                 entry: dict[str, Any] = {"name": name, "size": m.size}
                 out.listing.append(entry)
                 if not m.isfile():
                     entry["read"] = "not a regular file" if not m.isdir() else "directory"
                     continue
+                if name in seen:  # unpacking keeps the last copy: the review cannot tell which one runs
+                    out.files.pop(name, None)
+                    out.complete = False
+                    out.notes.append(f"{name} is in the archive more than once")
+                seen.add(name)
                 in_src = name.startswith("src/") or "/" not in name
                 if name.startswith("wheels/") and name.endswith(".whl"):
                     budget = _read_wheel(tf, m, name, entry, out, budget)
                     continue
                 if not _is_text(name):
                     entry["read"] = "not read (not a text file)"
+                    if in_src and PurePosixPath(name).suffix.lower() in CODE_SUFFIXES:
+                        out.complete = False
                     continue
                 if m.size > MAX_FILE_BYTES or m.size > budget:
                     entry["read"] = "not read (too large)"
@@ -205,19 +219,28 @@ def _read_wheel(tf: tarfile.TarFile, m: tarfile.TarInfo, name: str, entry: dict[
                 budget: int) -> int:  # fmt: skip
     if m.size > MAX_WHEEL_BYTES:
         entry["read"] = "wheel, not opened (too large)"
+        out.complete = False
         return budget
     src = tf.extractfile(m)
     try:
         z = zipfile.ZipFile(io.BytesIO(src.read(m.size) if src is not None else b""))
     except zipfile.BadZipFile:
         entry["read"] = "wheel, not a valid zip"
+        out.complete = False
         return budget
     read = 0
     for zi in z.infolist():
-        if zi.is_dir() or not _is_text(zi.filename) or zi.file_size > MAX_FILE_BYTES or zi.file_size > budget:
+        if zi.is_dir():
+            continue
+        code = PurePosixPath(zi.filename).suffix.lower() in CODE_SUFFIXES
+        if not _is_text(zi.filename) or zi.file_size > MAX_FILE_BYTES or zi.file_size > budget:
+            if code:
+                out.complete = False
             continue
         text = _decode(z.read(zi))
         if text is None:
+            if code:
+                out.complete = False
             continue
         out.files[f"{name}!/{zi.filename}"] = text
         budget -= len(text)

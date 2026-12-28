@@ -218,7 +218,7 @@ def scan_bundle(f, max_bytes: int = MAX_BUNDLE_BYTES, extract_to: Path | str | N
                     tf.offset - total > MAX_HEADER_BYTES
                 ):
                     raise BundleError("archive headers too large (possible archive bomb)")
-                is_manifest = m.name.lstrip("./") == "submission.json" and m.isfile()
+                is_manifest = PurePosixPath(m.name).parts == ("submission.json",) and m.isfile()
                 if root is not None:
                     _write_member(tf, m, root)
                     if is_manifest:

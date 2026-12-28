@@ -260,3 +260,34 @@ def test_a_code_decision_after_the_run_is_refused(tmp_path):
     w.queue.update("s1", state="paused")
     with pytest.raises(RuntimeError, match="already run"):
         w.code_review_decide("s1", ok=False)
+
+
+def test_member_names_are_read_as_unpacking_writes_them():
+    from humanizer_eval.runner.bundle import scan_bundle
+
+    tar = _tar({**BUNDLE, "src/detect.py": b"EVIL = 1\n", ".src/detect.py": b"GOOD = 1\n"})
+    code = read_bundle_code(io.BytesIO(tar))
+    assert code.files["src/detect.py"] == "EVIL = 1\n" and code.files[".src/detect.py"] == "GOOD = 1\n"
+    assert scan_bundle(io.BytesIO(tar)).manifest.entrypoint == "detect:detect"
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w") as tf:
+        for name, data in [("src/detect.py", b"A = 1\n"), ("./src/detect.py", b"B = 1\n")]:
+            ti = tarfile.TarInfo(name)
+            ti.size = len(data)
+            tf.addfile(ti, io.BytesIO(data))
+    code = read_bundle_code(io.BytesIO(buf.getvalue()))
+    assert not code.complete and code.files["src/detect.py"] == "B = 1\n"  # the copy unpacking keeps
+
+
+@pytest.mark.parametrize("extra", [
+    {"src/fast.so": b"\x7fELF" + b"\x00" * 100},
+    {"src/x.cpython-311.pyc": b"\x00" * 100},
+    {"wheels/big-1.0-py3-none-any.whl": b"\x00" * (4 * 2**20 + 1)},
+    {"wheels/bin-1.0-py3-none-any.whl": _wheel({"bin/_c.so": "\x00ELF", "bin/__init__.py": "X = 1\n"})},
+])
+def test_importable_code_not_read_makes_the_bundle_incomplete(extra):
+    assert not read_bundle_code(io.BytesIO(_tar({**BUNDLE, **extra}))).complete
+
+
+def test_weights_and_small_pure_wheels_keep_it_complete():
+    assert read_bundle_code(io.BytesIO(_tar(BUNDLE))).complete
