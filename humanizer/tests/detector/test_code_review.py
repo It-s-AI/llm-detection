@@ -291,3 +291,14 @@ def test_importable_code_not_read_makes_the_bundle_incomplete(extra):
 
 def test_weights_and_small_pure_wheels_keep_it_complete():
     assert read_bundle_code(io.BytesIO(_tar(BUNDLE))).complete
+
+
+def test_a_huge_listing_is_capped_in_the_prompt_and_clean_goes_to_the_owner(monkeypatch):
+    import detector_eval.code_review as cr
+
+    monkeypatch.setattr(cr, "MAX_LISTED", 3)
+    code = read_bundle_code(io.BytesIO(_tar({**BUNDLE, **{f"weights/s{i}.bin": b"\x00" for i in range(10)}})))
+    msg = cr.build_messages(code, "R")[1]["content"]
+    assert "src/detect.py\t" in msg and "weights/s9.bin" not in msg and "more members not read" in msg
+    r = CodeReviewer(FakeRouter({"verdict": "clean", "summary": "fine", "findings": []}), rules="R").review(code)
+    assert r.verdict == "gray"

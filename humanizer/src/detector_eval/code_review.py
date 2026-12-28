@@ -45,7 +45,8 @@ TEXT_SUFFIXES = {".py", ".pyi", ".pyx", ".pxd", ".json", ".yaml", ".yml", ".toml
 CODE_SUFFIXES = {".py", ".so", ".pyd", ".pyc", ".pyo", ".dylib", ".pth"}
 MAX_FILE_BYTES = 512 * 1024  # one text member (a bigger one is listed, not read)
 MAX_WHEEL_BYTES = 4 * 2**20  # a wheel this small is opened and its Python read
-MAX_CODE_CHARS = 600_000  # all the code given to the model (~150k tokens)
+MAX_CODE_CHARS = 600_000  # all the code given to the model, in UTF-8 bytes (~150k tokens of ASCII code)
+MAX_LISTED = 5_000  # members listed by name in the prompt besides the files read
 MAX_MEMBERS = 200_000
 MAX_OUTPUT_TOKENS = 32_000
 
@@ -206,7 +207,7 @@ def read_bundle_code(f) -> BundleCode:
                         out.complete = False
                     continue
                 out.files[name] = text
-                budget -= len(text)
+                budget -= len(text.encode())
                 entry["read"] = "read"
     except ReviewUnavailable:
         raise
@@ -244,7 +245,7 @@ def _read_wheel(tf: tarfile.TarFile, m: tarfile.TarInfo, name: str, entry: dict[
                 out.complete = False
             continue
         out.files[f"{name}!/{zi.filename}"] = text
-        budget -= len(text)
+        budget -= len(text.encode())
         read += 1
     entry["read"] = f"wheel, {read} text files read of {len(z.infolist())}"
     return budget
@@ -318,8 +319,22 @@ def verify_findings(findings: list[dict[str, str]], files: dict[str, str]) -> tu
     return ok, bad
 
 
+def _listed(code: BundleCode) -> tuple[list[dict[str, Any]], int]:
+    """The members named in the prompt (every one read or opened, then up to ``MAX_LISTED`` others) and how
+    many others are left out."""
+    def key(e: dict[str, Any]) -> bool:
+        return e.get("read") == "read" or str(e.get("read", "")).startswith("wheel")
+
+    shown = [e for e in code.listing if key(e)]
+    rest = [e for e in code.listing if not key(e)]
+    return shown + rest[:MAX_LISTED], max(0, len(rest) - MAX_LISTED)
+
+
 def build_messages(code: BundleCode, rules: str) -> list[dict[str, str]]:
-    listing = "\n".join(f"{e['name']}\t{e['size']}\t{e.get('read', '')}" for e in code.listing)
+    shown, hidden = _listed(code)
+    listing = "\n".join(f"{e['name']}\t{e['size']}\t{e.get('read', '')}" for e in shown)
+    if hidden:
+        listing += f"\n... and {hidden} more members not read, not listed here"
     parts = [f"## Every member of the bundle (name, bytes, read)\n\n{listing}"]
     if code.notes:
         parts.append("## Notes of the reader\n\n" + "\n".join(f"- {n}" for n in code.notes))
@@ -366,6 +381,9 @@ class CodeReviewer:
         if verdict == "violation" and not ok:
             verdict = "gray"
             notes.append("a violation without one quote found in the files: decided by the owner")
+        if verdict == "clean" and _listed(code)[1]:
+            verdict = "gray"
+            notes.append("more members than the review lists: decided by the owner")
         if verdict == "clean" and not code.complete:
             verdict = "gray"
             notes.append("the code was not read in full: decided by the owner")
