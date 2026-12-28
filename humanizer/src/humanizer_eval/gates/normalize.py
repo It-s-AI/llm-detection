@@ -101,10 +101,35 @@ _HOMOGLYPHS = str.maketrans(
         "\u03a4": "T",  # Greek Capital Tau
         "\u03a5": "Y",  # Greek Capital Upsilon
         "\u03a7": "X",  # Greek Capital Chi
+        "\u03f2": "c",  # Greek Lunate Sigma
+        "\u03f9": "C",  # Greek Capital Lunate Sigma
+        "\u03f3": "j",  # Greek Letter Yot
+        "\u04af": "y",  # Cyrillic Small Straight U
+        "\u04ae": "Y",  # Cyrillic Capital Straight U
+        "\u0475": "v",  # Cyrillic Small Izhitsa
+        "\u0585": "o",  # Armenian Small Oh
+        "\u0555": "O",  # Armenian Capital Oh
+        "\u057d": "u",  # Armenian Small Seh
+        "\u054d": "U",  # Armenian Capital Seh
+        "\u0578": "n",  # Armenian Small Vo
+        "\u0570": "h",  # Armenian Small Ho
+        "\u0581": "g",  # Armenian Small Co
+        "\u0566": "q",  # Armenian Small Za
+        "\u0131": "i",  # Latin Small Dotless I
+        "\u0237": "j",  # Latin Small Dotless J
+        "\u0251": "a",  # Latin Small Alpha
+        "\u0269": "i",  # Latin Small Iota
     }
 )
 _LATIN = re.compile(r"[A-Za-z]")
-_NONLATIN_LETTER = re.compile(_cls(range(0x0370, 0x0400), range(0x0400, 0x0500), range(0x0500, 0x0530)))
+_NONLATIN_LETTER = re.compile(
+    _cls(0x0131, 0x0237, range(0x0250, 0x02B0), range(0x0370, 0x0400), range(0x0400, 0x0500),
+         range(0x0500, 0x0530), range(0x0530, 0x0590))  # fmt: skip
+)
+#: letters of a word written only with look-alikes of Latin letters (and ASCII letters)
+_LOOKALIKE_OR_LATIN = frozenset(chr(c) for c in _HOMOGLYPHS) | frozenset(
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+)
 
 # Arabic (design 08, docs/design/04-gates.md "Arabic"): G0 removes only what is an evasion trick, never the
 # ordinary variation of human Arabic writing (inputs and the human reference are not normalized this way, so
@@ -180,7 +205,11 @@ class NormalizationReport:
 
 
 def _fix_homoglyph_word(word: str) -> str:
-    if _LATIN.search(word) and _NONLATIN_LETTER.search(word):
+    """Look-alikes mapped in a Latin word that mixes in other scripts, and in a word whose every letter is a
+    look-alike of a Latin one (a word with a letter that has no Latin look-alike is kept as written)."""
+    if not _NONLATIN_LETTER.search(word):
+        return word
+    if _LATIN.search(word) or all(ch in _LOOKALIKE_OR_LATIN for ch in word if ch.isalpha()):
         return word.translate(_HOMOGLYPHS)
     return word
 

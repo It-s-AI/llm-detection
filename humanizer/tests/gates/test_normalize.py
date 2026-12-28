@@ -64,3 +64,19 @@ def test_control_characters_are_removed():
 def test_unicode_line_and_paragraph_separators_become_newlines():
     out, _ = normalize("one line two line three")
     assert out == "one line\ntwo line\n\nthree"
+
+
+def test_words_written_only_with_lookalikes_are_mapped():
+    s, rep = normalize("τһе сар іѕ а good one")
+    assert s == "the cap is a good one" and rep.homoglyph_words == 4
+
+
+def test_armenian_and_ipa_lookalikes_are_mapped():
+    s, _ = normalize("yօu hօսe ıt cɑt")
+    assert s == "you houe it cat"
+
+
+def test_genuine_words_of_other_scripts_are_kept():
+    genuine = "λόγος слово բարեւ"
+    s, rep = normalize(f"the word {genuine} here")
+    assert genuine in s and rep.homoglyph_words == 0
