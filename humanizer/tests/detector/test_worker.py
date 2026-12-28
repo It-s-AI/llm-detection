@@ -731,3 +731,25 @@ def test_king_outputs_are_replaced_whole_and_a_torn_file_reads_as_missing(tmp_pa
     assert ko.load("p1") is None and ko.load_for("p1", "s1") == run
     ko.save(run)
     assert ko.load("p1") == run
+
+
+def test_a_run_from_an_older_period_is_never_decided_against_another_periods_king_answers(tmp_path):
+    """A's run is stored on p1 but not settled; the period moves to p2 and p1's king answers cannot be read.
+    A must wait (nothing charged) instead of being decided against the king's answers on p2."""
+    ctx = _period()
+    w, _ = _setup(tmp_path, None)
+    _submit(w, sid="A", hk="5Fa")
+    w.env.store_for("p1").save_run("A", RunOutput("ok", _answers(ctx, smart=False), 1800.0, ""))
+    items2 = [{**it, "id": it["id"].replace("p1-", "p2-")} for it in ctx.items]
+    gold2 = {k.replace("p1-", "p2-"): v for k, v in ctx.gold.items()}
+    ctx2 = DetectorPeriod("p2", items2, gold2, seed=8)
+    w.env.period = _Periods(ctx, ctx2)
+    w.env.period.cur = "p2"
+    w.env.king_outputs.save(KingRunOutputs("p2", ctx2.h_id, BASELINE_ID, "owner-baseline",
+                                           _answers(ctx2, smart=False)))  # fmt: skip
+    for f in (tmp_path / "kings" / "p1").rglob("*.enc"):
+        f.write_bytes(b"torn")
+    out = w.run_once()
+    assert out["state"] == "paused"
+    assert w.billing.accounts.hold("A").status == "open"
+    assert w._current_king_id() == BASELINE_ID

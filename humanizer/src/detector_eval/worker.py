@@ -232,8 +232,14 @@ class DetectorWorker(QueueWorker):
         return get(period_id)
 
     def _king_on(self, ctx: DetectorPeriod, fallback: KingRunOutputs) -> KingRunOutputs:
+        """The king's answers on ``ctx``; the fallback only when it is on that same period (answers from
+        another period never decide: _score_and_settle waits instead)."""
         ko = self.env.king_outputs.load(ctx.period_id)
         return ko if ko is not None and ko.h_id == ctx.h_id else fallback
+
+    @staticmethod
+    def _same_period(king: KingRunOutputs, ctx: DetectorPeriod) -> bool:
+        return king.period_id == ctx.period_id and king.h_id == ctx.h_id
 
     # --- failures on our side: one retry elsewhere, then park + halt (no timers) -----------------------
     def _state_dir(self) -> Path:
@@ -444,12 +450,15 @@ class DetectorWorker(QueueWorker):
         with self._crown_lock:
             try:  # dethroned while this one ran: the king of now
                 cur = self._king(ctx)
-                if cur.submission_id != king.submission_id:
+                if cur.submission_id != king.submission_id or not self._same_period(king, ctx):
                     king = cur
             except KingUnavailable as e:
-                if self._current_king_id() != king.submission_id:  # never decided against a stale king:
-                    # the run stays stored, the hold open (nothing charged), tried again with the backoff
+                # never decided against a stale king, nor against answers on another period:
+                # the run stays stored, the hold open (nothing charged), tried again with the backoff
+                if self._current_king_id() != king.submission_id or not self._same_period(king, ctx):
                     return self._crown_wait(row, store, f"the current king's answers: {e}")
+            if not self._same_period(king, ctx):
+                return self._crown_wait(row, store, f"the king's answers on {ctx.period_id} are not available")
             verdict = self._verdict(ctx, king, run.outputs)
             crowned = verdict.crowned and run.status == "ok"
             # published at 3 decimals while the period is open (an exact S is a label oracle); the crown is
