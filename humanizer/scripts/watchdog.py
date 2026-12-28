@@ -202,10 +202,7 @@ def main() -> int:
             me = lc.me()
             balance, burn = float(me.get("balance") or 0), float(me.get("burn_per_hour") or 0)
             facts.append(f"Lium ${balance:.0f} (burn ${burn:.2f}/h)")
-            if burn and balance / burn < 24:
-                problems.append(
-                    ("lium-runway", f"Lium: ${balance:.2f} left, {balance / burn:.0f} h at ${burn:.2f}/h")
-                )
+            problems += lium_balance_problems(balance, burn)
             reg = lc.registry.load()
             for p in lc.pods():  # live pods with our prefix, aged from our registry
                 name = str(p.get("pod_name") or p.get("name") or "")
@@ -254,6 +251,19 @@ def main() -> int:
             alerter.send(summary, dedupe=f"summary-{now.date()}", min_interval_s=86400)
     print(json.dumps({"problems": [t for _, t in problems], "facts": facts}))
     return 0
+
+
+#: the Lium balance alerted below this, whatever the burn (auto top-up has failed before)
+LIUM_MIN_BALANCE_USD = 25.0
+
+
+def lium_balance_problems(balance: float, burn: float) -> list[tuple[str, str]]:
+    out = []
+    if balance < LIUM_MIN_BALANCE_USD:
+        out.append(("lium-balance", f"Lium balance is ${balance:.2f} (under ${LIUM_MIN_BALANCE_USD:.0f})"))
+    if burn and balance / burn < 24:
+        out.append(("lium-runway", f"Lium: ${balance:.2f} left, {balance / burn:.0f} h at ${burn:.2f}/h"))
+    return out
 
 
 if __name__ == "__main__":

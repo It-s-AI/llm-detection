@@ -26,3 +26,10 @@ def test_soft_limit_counts_spend_and_miners_money_since_the_launch(tmp_path):
     acc.record_payment("new", "hk", 2_000, 0)
     spent, allowed = wd.soft_limit(tmp_path / "ledger.sqlite", tmp_path / "billing.sqlite", since, 10.0)
     assert spent == 30.0 and allowed == 30.0
+
+
+def test_a_lium_balance_under_25_dollars_is_alerted_whatever_the_burn():
+    assert [k for k, _ in wd.lium_balance_problems(8.0, 0.0)] == ["lium-balance"]
+    assert [k for k, _ in wd.lium_balance_problems(24.0, 0.5)] == ["lium-balance"]
+    assert wd.lium_balance_problems(500.0, 3.75) == []
+    assert [k for k, _ in wd.lium_balance_problems(60.0, 3.75)] == ["lium-runway"]
