@@ -2,7 +2,10 @@
 
 The signed message binds the method, the path, a timestamp, a one-time nonce and the body hash:
 
-    humeval-v1\\n{METHOD}\\n{path}\\n{timestamp}\\n{nonce}\\n{sha256(body) hex}
+    {domain}\\n{METHOD}\\n{path}\\n{timestamp}\\n{nonce}\\n{sha256(body) hex}
+
+``domain`` is ``humeval-v1`` for the humanizer API and ``deteval-v1`` for the detector API (``/v1/info``
+names it as ``auth_domain``): a request signed for one is never accepted by the other.
 
 Headers: ``X-Hotkey`` (SS58), ``X-Timestamp`` (unix seconds), ``X-Nonce`` (8-64 chars [A-Za-z0-9_-]),
 ``X-Signature`` (hex, 64 bytes). A signature is accepted within ``max_skew`` seconds of our clock and once
@@ -28,6 +31,8 @@ _B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
 _B58_IDX = {c: i for i, c in enumerate(_B58)}
 _NONCE = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
 DOMAIN = "humeval-v1"
+DETECTOR_DOMAIN = "deteval-v1"
+_DOMAIN_RE = re.compile(r"^[a-z0-9-]{1,32}$")
 
 
 class AuthError(ValueError):
@@ -76,9 +81,10 @@ def ss58_encode(public_key: bytes, prefix: int = SS58_PREFIX) -> str:
     return _b58encode(payload + _checksum(payload))
 
 
-def signing_message(method: str, path: str, timestamp: int, nonce: str, body: bytes) -> bytes:
+def signing_message(method: str, path: str, timestamp: int, nonce: str, body: bytes,
+                    domain: str = DOMAIN) -> bytes:  # fmt: skip
     return "\n".join(
-        [DOMAIN, method.upper(), path, str(int(timestamp)), nonce, hashlib.sha256(body).hexdigest()]
+        [domain, method.upper(), path, str(int(timestamp)), nonce, hashlib.sha256(body).hexdigest()]
     ).encode()
 
 
@@ -130,6 +136,7 @@ class Verifier:
     nonces: NonceStore
     max_skew: float = 300.0
     now: object = time.time
+    domain: str = DOMAIN
 
     def verify(self, method: str, path: str, headers: Mapping[str, str], body: bytes) -> str:
         """The verified hotkey, or AuthError."""
@@ -148,7 +155,7 @@ class Verifier:
         now = float(self.now())  # type: ignore[operator]
         if abs(now - t) > self.max_skew:
             raise AuthError("timestamp outside the allowed window; check the clock")
-        if not verify_sr25519(pub, signing_message(method, path, t, nonce, body), signature):
+        if not verify_sr25519(pub, signing_message(method, path, t, nonce, body, self.domain), signature):
             raise AuthError("bad signature")
         if not self.nonces.use(hotkey, nonce, now):
             raise AuthError("nonce already used")

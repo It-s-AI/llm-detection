@@ -56,6 +56,7 @@ from humanizer_eval.intake import (
     Verifier,
 )
 from humanizer_eval.intake.api import create_app
+from humanizer_eval.intake.auth import DETECTOR_DOMAIN
 from humanizer_eval.intake.hf import HubClient
 from humanizer_eval.intake.service import Forbidden
 from humanizer_eval.paths import var_dir
@@ -334,7 +335,7 @@ def main() -> int:
                                                           is_registered=is_registered), lb_key))  # fmt: skip
         return lb_cache["env"]
 
-    verifier = Verifier(NonceStore(state / "nonces.sqlite", ttl=600), max_skew=300)
+    verifier = Verifier(NonceStore(state / "nonces.sqlite", ttl=600), max_skew=300, domain=DETECTOR_DOMAIN)
     app = create_app(svc, verifier, leaderboard=leaderboard, kings=None)  # closed source: no /v1/kings
     # the URL validators fetch through the public host (nginx: /v1/detector/ -> this instance)
     app.add_api_route("/v1/detector/leaderboard", leaderboard, methods=["GET"])

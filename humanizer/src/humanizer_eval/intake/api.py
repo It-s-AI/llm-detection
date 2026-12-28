@@ -103,7 +103,7 @@ def create_app(
     @app.get("/v1/info")
     async def info(request: Request):
         async def f(_):
-            return await call(svc.info)
+            return {**(await call(svc.info)), "auth_domain": verifier.domain}
 
         r = await guarded(f, request)
         r.headers.update(PUBLIC)

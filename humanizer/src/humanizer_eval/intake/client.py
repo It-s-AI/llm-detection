@@ -23,7 +23,7 @@ from typing import Any
 
 import httpx
 
-from humanizer_eval.intake.auth import signing_message, ss58_encode
+from humanizer_eval.intake.auth import _DOMAIN_RE, DOMAIN, signing_message, ss58_encode
 
 
 class SeedSigner:
@@ -50,10 +50,11 @@ def file_digest(path: Path | str) -> tuple[str, int]:
     return h.hexdigest(), n
 
 
-def signed_headers(signer: Any, method: str, path: str, body: bytes, ts: int | None = None) -> dict[str, str]:
+def signed_headers(signer: Any, method: str, path: str, body: bytes, ts: int | None = None,
+                   domain: str = DOMAIN) -> dict[str, str]:  # fmt: skip
     ts = int(time.time()) if ts is None else ts
     nonce = secrets.token_urlsafe(16)
-    sig = signer.sign(signing_message(method, path, ts, nonce, body))
+    sig = signer.sign(signing_message(method, path, ts, nonce, body, domain))
     if isinstance(sig, str):
         sig = bytes.fromhex(sig.removeprefix("0x"))
     return {
@@ -71,16 +72,24 @@ class ApiError(RuntimeError):
 
 
 class MinerClient:
-    def __init__(self, base_url: str, signer: Any, http: httpx.Client | None = None, timeout: float = 60):
+    def __init__(self, base_url: str, signer: Any, http: httpx.Client | None = None, timeout: float = 60,
+                 domain: str | None = None):  # fmt: skip
         self.base = base_url.rstrip("/")
         self.signer = signer
         self.http = http or httpx.Client(timeout=timeout)
+        self.domain = domain  # None: the API's own (``auth_domain`` in /v1/info; humeval-v1 if not named)
+
+    def _domain(self) -> str:
+        if self.domain is None:
+            d = self.info().get("auth_domain")
+            self.domain = d if isinstance(d, str) and _DOMAIN_RE.match(d) else DOMAIN
+        return self.domain
 
     def _req(self, method: str, path: str, data: dict | None = None, sign: bool = True) -> dict[str, Any]:
         body = b"" if data is None else json.dumps(data, separators=(",", ":")).encode()
         headers = {"Content-Type": "application/json"} if body else {}
         if sign:
-            headers.update(signed_headers(self.signer, method, path, body))
+            headers.update(signed_headers(self.signer, method, path, body, domain=self._domain()))
         r = self.http.request(method, self.base + path, content=body or None, headers=headers)
         try:
             out = r.json()

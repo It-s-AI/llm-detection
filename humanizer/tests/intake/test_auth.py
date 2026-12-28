@@ -91,3 +91,39 @@ def test_polkadot_js_wrapped_signature_accepted(tmp_path):
         "X-Signature": s.sign(b"<Bytes>" + msg + b"</Bytes>").hex(),
     }
     assert v.verify("GET", "/v1/balance", h, b"") == s.ss58_address
+
+
+def test_a_request_signed_for_one_api_is_refused_by_the_other(tmp_path):
+    from humanizer_eval.intake.auth import DETECTOR_DOMAIN
+
+    s = SeedSigner(b"\x07" * 32)
+    hum = _verifier(tmp_path)
+    det = Verifier(NonceStore(tmp_path / "d.sqlite", ttl=600), max_skew=300, now=lambda: 1_700_000_000.0,
+                   domain=DETECTOR_DOMAIN)  # fmt: skip
+    body = b'{"commitment":"x"}'
+    h = signed_headers(s, "POST", "/v1/submissions", body, ts=1_700_000_010)
+    with pytest.raises(AuthError, match="bad signature"):
+        det.verify("POST", "/v1/submissions", h, body)
+    assert hum.verify("POST", "/v1/submissions", h, body) == s.ss58_address
+    h = signed_headers(s, "POST", "/v1/submissions", body, ts=1_700_000_010, domain=DETECTOR_DOMAIN)
+    with pytest.raises(AuthError, match="bad signature"):
+        hum.verify("POST", "/v1/submissions", h, body)
+    assert det.verify("POST", "/v1/submissions", h, body) == s.ss58_address
+
+
+def test_the_client_signs_with_the_domain_the_api_names(tmp_path):
+    import httpx
+
+    from humanizer_eval.intake.auth import DETECTOR_DOMAIN
+    from humanizer_eval.intake.client import MinerClient
+
+    s = SeedSigner(b"\x07" * 32)
+    det = Verifier(NonceStore(tmp_path / "d.sqlite", ttl=600), max_skew=300, domain=DETECTOR_DOMAIN)
+
+    def handler(req):
+        if req.url.path == "/v1/info":
+            return httpx.Response(200, json={"auth_domain": DETECTOR_DOMAIN})
+        return httpx.Response(200, json={"hotkey": det.verify(req.method, req.url.path, dict(req.headers), b"")})
+
+    c = MinerClient("https://det.example", s, http=httpx.Client(transport=httpx.MockTransport(handler)))
+    assert c._req("GET", "/v1/balance")["hotkey"] == s.ss58_address
