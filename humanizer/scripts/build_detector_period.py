@@ -118,6 +118,10 @@ def main() -> int:
     out_dir = var_dir() / "detector_periods" / a.period
     cfg = load_config()
     seed_source = "manual"
+    fixed = commitments.fixed_reason(out_dir)
+    if fixed is not None:
+        print(f"{a.period} is fixed ({fixed}): its rows can no longer change")
+        return 1
     if commitments.load(out_dir) is not None:  # a committed period: its seed and its make-up come from the commitment
         if a.seed is not None:
             print(f"{a.period} is committed: its seed is H(secret || blockhash), --seed is for test builds only")

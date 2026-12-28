@@ -218,6 +218,22 @@ def notarize_manifest(pdir: Path, notary: Any) -> dict[str, Any]:
     return rec
 
 
+def fixed_reason(pdir: Path) -> str | None:
+    """Why the period's rows and texts can no longer change (its manifest notarized, served or revealed),
+    or None: a build or an assemble on it would make texts that no longer match what is fixed."""
+    from .context import REVEALED, SERVED
+
+    pdir = Path(pdir)
+    rec = load(pdir)
+    if rec is not None and rec.get("notary_manifest"):
+        return "its manifest is notarized"
+    if (pdir / REVEALED).exists():
+        return "it is revealed"
+    if (pdir / SERVED).exists():
+        return "it has been served"
+    return None
+
+
 def is_notarized(pdir: Path) -> bool:
     """Both remarks are recorded and the manifest remark names this period's texts and answers."""
     rec = load(pdir)

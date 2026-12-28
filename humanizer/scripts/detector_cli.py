@@ -66,6 +66,9 @@ def cmd_assemble(a) -> int:
     from detector_eval import commitments
 
     d = _pdir(a.period)
+    fixed = commitments.fixed_reason(d)
+    if fixed is not None:
+        raise SystemExit(f"{a.period} is fixed ({fixed}): it is not assembled again")
     plan_seed = json.loads((d / "plan.json").read_text())["seed"] if (d / "plan.json").exists() else None
     seed = a.seed if a.seed is not None else plan_seed
     if seed is None:

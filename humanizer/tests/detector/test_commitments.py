@@ -184,3 +184,34 @@ def test_commitment_rules(tmp_path):
     with pytest.raises(RuntimeError, match="changed since the commitment"):
         cm.build_seed(other, KEY, chain, {**cfg, "n_texts": 1})
     assert _jsonl([{"a": 1}]) == b'{"a": 1}\n'
+
+
+def test_a_notarized_served_or_revealed_period_is_fixed(tmp_path):
+    from detector_eval.context import REVEALED, SERVED
+
+    d, _, _ = _built(tmp_path)
+    assert "notarized" in cm.fixed_reason(d)
+    other = tmp_path / "d3"
+    other.mkdir()
+    assert cm.fixed_reason(other) is None
+    (other / SERVED).write_text("1\n")
+    assert "served" in cm.fixed_reason(other)
+    (other / REVEALED).write_text("revealed\n")
+    assert "revealed" in cm.fixed_reason(other)
+
+
+def test_assemble_refuses_a_fixed_period(tmp_path, monkeypatch):
+    import importlib.util
+    import types
+    from pathlib import Path
+
+    d, _, _ = _built(tmp_path)
+    spec = importlib.util.spec_from_file_location(
+        "detector_cli", Path(__file__).resolve().parents[2] / "scripts" / "detector_cli.py")
+    cli = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cli)
+    monkeypatch.setattr(cli, "_pdir", lambda pid: d)
+    before = (d / "manifest.json").read_text()
+    with pytest.raises(SystemExit, match="fixed"):
+        cli.cmd_assemble(types.SimpleNamespace(period="d2", seed=None))
+    assert (d / "manifest.json").read_text() == before and cm.is_notarized(d)
