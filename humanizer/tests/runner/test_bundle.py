@@ -187,6 +187,20 @@ def test_a_full_disk_past_twice_the_archive_is_the_bundles(tmp_path, monkeypatch
     assert bmod._main([str(p), "--extract", str(tmp_path / "x4"), "--archive-bytes", str(size)]) == bmod.EXIT_TOO_BIG
 
 
+def test_a_bundle_unpacking_far_past_twice_its_archive_is_too_big_with_room_left(tmp_path, monkeypatch):
+    from humanizer_eval.runner import bundle as bmod
+
+    p = make_tar(tmp_path, [file_member("submission.json", json.dumps(MANIFEST).encode()),
+                            file_member("weights/zeros.bin", b"\x00" * 200_000)])  # fmt: skip
+    size = p.stat().st_size
+    monkeypatch.setattr(bmod, "UNPACK_SLACK_BYTES", 10_000)
+    with pytest.raises(bmod.TooBig):  # the disk has room: still past what the pod was checked for
+        bmod.scan_bundle(p.open("rb"), extract_to=tmp_path / "x1", archive_bytes=size)
+    monkeypatch.setattr(bmod, "UNPACK_SLACK_BYTES", 10**6)  # within the slack: unpacked
+    assert bmod.scan_bundle(p.open("rb"), extract_to=tmp_path / "x2", archive_bytes=size).unpacked > 2 * size
+    assert bmod.scan_bundle(p.open("rb"), archive_bytes=size).members == 2  # a check without unpacking
+
+
 def test_the_pod_scripts_pass_the_archive_size():
     from humanizer_eval.runner.evaluate import fetch_script, local_unpack_script
 

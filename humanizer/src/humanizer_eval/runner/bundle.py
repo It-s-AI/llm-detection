@@ -26,6 +26,9 @@ MAX_BUNDLE_BYTES = 50 * 1024**3  # D-61 (100 GB until 2026-11-17)
 MAX_HEADER_RECORD = 64 * 1024  # one pax/long-name record
 MAX_HEADER_BYTES = 512 * 2**20  # all headers of the archive
 MAX_MEMBERS = 200_000
+#: with the archive's size known, what the members may unpack to past twice it (the pod's disk is checked for
+#: twice the archive plus the base image's room: more than that leaves no room for the rest of the setup)
+UNPACK_SLACK_BYTES = 512 * 2**20
 MAX_MANIFEST_BYTES = 64 * 1024
 
 
@@ -184,8 +187,9 @@ def scan_bundle(f, max_bytes: int = MAX_BUNDLE_BYTES, extract_to: Path | str | N
     Nothing is trusted before the end: the caller compares the sha256 with the committed one and removes
     ``extract_to`` on a mismatch; nothing in it runs before that. Raises ``BundleError`` (the bundle's
     fault), ``Truncated`` (the stream ended inside the archive) or ``DiskFull`` (ours). With
-    ``archive_bytes`` (the archive's size), a full disk once the members unpack to more than twice that
-    (the room the pod was checked for) is the bundle's: ``TooBig``."""
+    ``archive_bytes`` (the archive's size), members that unpack to more than twice that (the room the pod
+    was checked for; ``UNPACK_SLACK_BYTES`` more at most, or any more when the disk fills) are the
+    bundle's: ``TooBig``."""
     root = Path(extract_to) if extract_to is not None else None
     magic = b""
     while len(magic) < 512:  # plain tar or gzip only: bz2/xz decompress slowly enough to stall the pod
@@ -216,6 +220,8 @@ def scan_bundle(f, max_bytes: int = MAX_BUNDLE_BYTES, extract_to: Path | str | N
                 total += m.size
                 if total > max_bytes * 2:
                     raise BundleError("uncompressed size too large (possible archive bomb)")
+                if root is not None and archive_bytes and total > 2 * archive_bytes + UNPACK_SLACK_BYTES:
+                    raise TooBig(f"the bundle unpacks to more than twice its {archive_bytes} bytes")
                 # header records (pax, GNU long names) count too: inflated and parsed, never in m.size
                 if any(len(str(v)) > MAX_HEADER_RECORD for v in (m.pax_headers or {}).values()) or (
                     tf.offset - total > MAX_HEADER_BYTES
