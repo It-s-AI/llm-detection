@@ -541,6 +541,19 @@ def test_fingerprint_covers_code_config_and_detectors():
     assert fp != scoring_fingerprint(cfg, {k: v for k, v in dets.items() if k != "zerogpt"}, {"n_boot": 2000})
 
 
+def test_fingerprint_covers_the_modules_the_gates_import():
+    import ast
+
+    from humanizer_eval.evaluation.conditions import PKG, SCORING_MODULES
+
+    for gate in ("gates/judges.py", "gates/meaning.py", "gates/normalize.py"):
+        for node in ast.walk(ast.parse((PKG / gate).read_text())):
+            if isinstance(node, ast.ImportFrom) and (node.module or "").startswith("humanizer_eval."):
+                rel = node.module.removeprefix("humanizer_eval.").replace(".", "/") + ".py"
+                if rel.startswith(("gates/", "lang", "scoring/")):
+                    assert rel in SCORING_MODULES, f"{gate} imports {rel}, which decides levels"
+
+
 def test_canary_tolerance_absorbs_gptzeros_two_backends_only(monkeypatch):
     from humanizer_eval.evaluation import conditions
 
