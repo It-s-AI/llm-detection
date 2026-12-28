@@ -359,3 +359,24 @@ def test_winston_names_the_language_and_refuses_arabic():
     arabic = "يعد التعليم من أهم ركائز التنمية في المجتمعات الحديثة، إذ يسهم في بناء الإنسان. " * 8
     a = det.score([arabic])[0]
     assert len(seen) == 1 and not a.ok and "'ar' is not supported" in a.error and a.cost_usd == 0.0
+
+
+def test_pangram_poll_error_is_not_a_refusal_of_the_text(tmp_path):
+    import httpx
+
+    from humanizer_eval.detectors.base import DetectorError
+    from humanizer_eval.evaluation.pipeline import _ours, _refusal
+
+    det = Pangram(http("pangram", base_url=Pangram.BASE), ledger=ledger(tmp_path), cost_fn=pangram_cost,
+                  poll_interval=0, sleep=lambda _s: None)  # fmt: skip
+
+    class Fake:
+        def request(self, method, path, json=None):
+            if method == "POST":
+                return httpx.Response(200, json={"task_id": "t1"})
+            return httpx.Response(404, json={"detail": "Task not found"})
+
+    det.http = Fake()
+    with pytest.raises(DetectorError) as e:
+        det._call("some text")
+    assert not _refusal(str(e.value)) and _ours(str(e.value))

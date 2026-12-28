@@ -420,7 +420,10 @@ class Pangram(VendorDetector):
             raise DetectorError("pangram: no task_id in response")
         deadline = time.monotonic() + self.poll_timeout
         while True:
-            body = _check(self.http.request("GET", f"/task/{task_id}"), "pangram")
+            r = self.http.request("GET", f"/task/{task_id}")
+            if r.status_code >= 400:  # the lookup of an accepted task: the vendor's side, never the text's
+                raise DetectorError(f"pangram: task lookup unavailable (status {r.status_code})")
+            body = _check(r, "pangram")
             stage = body.get("stage")
             if stage == "STAGE_SUCCESS":
                 return body
