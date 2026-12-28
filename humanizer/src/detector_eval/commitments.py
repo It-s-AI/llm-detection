@@ -325,6 +325,11 @@ def verify_reveal(root: Path, *, chain: Any = None, notary_address: str | None =
         plan.get("seed") == seed, f"the plan's seed is H(secret || blockhash({rec['seed_block']})) -> {seed}"
     )
     ov = plan.get("overrides") or {}
+    check(
+        not any(ov.get(k) for k in ("models", "per_model")) and ov.get("n_human") is None
+        and ov.get("n_texts") in (None, cfg.get("n_texts")),
+        "the counts and models are the committed config's (no build-time overrides)",
+    )
     want = make_plan(
         cfg,
         seed=seed,

@@ -118,6 +118,17 @@ def main() -> int:
     out_dir = var_dir() / "detector_periods" / a.period
     cfg = load_config()
     seed_source = "manual"
+    if commitments.load(out_dir) is not None:  # a committed period: its seed and its make-up come from the commitment
+        if a.seed is not None:
+            print(f"{a.period} is committed: its seed is H(secret || blockhash), --seed is for test builds only")
+            return 1
+        extra = [f for f, v in (("--models", a.models), ("--per-model", a.per_model), ("--n-human", a.n_human),
+                                ("--n-texts", a.n_texts if a.n_texts not in (None, cfg["n_texts"]) else None))
+                 if v]  # fmt: skip
+        if extra or a.n_human is not None:
+            print(f"{a.period} is committed: its counts and models are the committed config's "
+                  f"({', '.join(extra or ['--n-human'])} is for test builds only)")
+            return 1
     if a.seed is None:
         rec = commitments.load(out_dir)
         if rec is not None:  # the committed seed (the same on a resumed build: same shards, other documents)

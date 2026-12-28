@@ -60,9 +60,9 @@ def _rows(plan):
     return rows
 
 
-def _built(tmp_path, *, lead=60):
+def _built(tmp_path, *, lead=60, overrides=None):
     """commit -> (B final) -> plan + rows -> assemble -> manifest remark, as the scripts do."""
-    cfg = load_config()
+    cfg = {**load_config(), "n_texts": 60}  # a small period, committed as such
     chain = FakeChain()
     notary = FakeNotary(chain)
     d = tmp_path / "d2"
@@ -73,8 +73,10 @@ def _built(tmp_path, *, lead=60):
     chain.h = rec["seed_block"] + cm.FINALITY_BLOCKS
     seed, bh = cm.build_seed(d, KEY, chain, cfg)
     assert bh == f"{rec['seed_block']:064x}" and seed == cm.seed_of(cm.secret_of(d, KEY), bh)
-    plan = make_plan(cfg, seed=seed, n_texts=60)
-    plan["overrides"] = {"n_texts": 60, "backends": ["ollama", "remote"]}
+    plan = make_plan(cfg, seed=seed)
+    plan["overrides"] = {"backends": ["ollama", "remote"], **(overrides or {})}
+    if (overrides or {}).get("n_human") is not None:
+        plan["n_human"] = overrides["n_human"]
     (d / "plan.json").write_text(json.dumps(plan))
     rows = _rows(plan)
     tiers = {m["name"]: t for t, v in cfg["proprietary_tiers"].items() for m in v["models"]}
@@ -110,6 +112,12 @@ def test_commit_build_notarize_reveal_verify(tmp_path):
                  "assemble(rows, seed) gives the published answers", f"remarks signed by {SIGNER_SS58}",
                  "manifest on chain before the first evaluation", "Pile shards drawn by the seed"):  # fmt: skip
         assert want in text
+
+
+def test_a_build_time_override_of_the_counts_fails_the_reveal(tmp_path):
+    d, chain, rows = _built(tmp_path, overrides={"n_human": 0})
+    rep = cm.verify_reveal(_reveal(d, tmp_path, rows, started_at=TS + 60), chain=chain, notary_address=SIGNER_SS58)
+    assert not rep["ok"] and any("no build-time overrides" in f for f in rep["failures"])
 
 
 def test_unnotarized_period_is_not_served(tmp_path):
