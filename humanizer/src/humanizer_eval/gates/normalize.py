@@ -189,6 +189,10 @@ def _fix_homoglyph_word(word: str) -> str:
 _SELECTORS = re.compile("[\ufe00-\ufe0f\U000e0100-\U000e01ef\u180b-\u180f\u2800]")
 
 
+#: control characters (category Cc) other than tab and newline
+_CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]")
+
+
 def normalize(text: str, lang: str = "en") -> tuple[str, NormalizationReport]:
     """G0 of one output; ``lang`` is the item's language ("en"/"ar"; an unknown code raises)."""
     lang = check_lang(lang)
@@ -198,7 +202,9 @@ def normalize(text: str, lang: str = "en") -> tuple[str, NormalizationReport]:
     s, rep.removed_invisible = _INVISIBLE.subn("", s)
     s, n_sel = _SELECTORS.subn("", s)  # invisible, category Mn/So: not caught by the Cf filter below
     rep.removed_invisible += n_sel
-    s = s.replace("\r\n", "\n").replace("\r", "\n")
+    s = s.replace("\r\n", "\n").replace("\r", "\n").replace("\u2028", "\n").replace("\u2029", "\n\n")
+    s, n_ctl = _CONTROL.subn("", s)  # C0/C1 controls other than tab and newline (as pool/clean.py)
+    rep.removed_invisible += n_ctl
     # remaining format characters (category Cf) other than newlines/tabs
     s = "".join(ch for ch in s if unicodedata.category(ch) not in ("Cf", "Cs"))  # Cs: lone surrogates
     if lang == "ar":

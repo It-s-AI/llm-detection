@@ -54,3 +54,13 @@ def test_variation_selectors_and_braille_blank_are_removed():
     from humanizer_eval.gates.normalize import normalize
 
     assert normalize("T\ufe0fh\u2800e c\U000e0100ity")[0] == "The city"
+
+
+def test_control_characters_are_removed():
+    out, rep = normalize("The re\x1fsult of the st\x01udy was\x0b clear\x7f and pre\x85cise")
+    assert out == "The result of the study was clear and precise" and rep.removed_invisible == 5
+
+
+def test_unicode_line_and_paragraph_separators_become_newlines():
+    out, _ = normalize("one line two line three")
+    assert out == "one line\ntwo line\n\nthree"
