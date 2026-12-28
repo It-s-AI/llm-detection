@@ -478,7 +478,8 @@ class LiumClient:
             try:
                 self._request("DELETE", f"/pods/{pod_id}")
             except RuntimeError as e:
-                if "404" not in str(e):
+                # only Lium's own 404 for this pod (the message carries the pod id, which may contain "404")
+                if not str(e).startswith(f"lium DELETE /pods/{pod_id}: HTTP 404:"):
                     with contextlib.suppress(Exception):
                         self.mark_delete_failed(pod_id)  # reconcile() (before every rent) deletes it again
                     raise
