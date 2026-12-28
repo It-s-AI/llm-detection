@@ -5,14 +5,17 @@ abuser:
 
     python scripts/detector_crown.py kings  [--state-dir var/detector-intake]   # the king history
     python scripts/detector_crown.py unpack <submission_id> --to /secure/dir    # decrypt a bundle to read it
-    python scripts/detector_crown.py ban <hotkey> --reason "reads the gold from the filesystem"
+    python scripts/detector_crown.py ban <hotkey> --reason "reads the gold from the filesystem" --metagraph <snapshot>
     python scripts/detector_crown.py unban <hotkey>
     python scripts/detector_crown.py resume      # after a HALT (our side failed twice): the queue runs again
 
 ``ban`` strikes the hotkey's crowns (the other kings close ranks; the leaderboard follows within a minute)
 and refuses its submissions. With the server's ``--review`` (opt-in) crowns wait instead:
 
-    python scripts/detector_crown.py list | approve <submission_id> | reject <submission_id> --reason "..."
+    python scripts/detector_crown.py list | approve <submission_id> --metagraph <snapshot> | reject <submission_id> --reason "..."
+
+``approve`` and ``ban`` take the server's metagraph snapshot (``--dev-any-hotkey`` when the server has none),
+so the king of now is the server's.
 
 The code review before the run (DD-18): a gray zone waits for the owner (the alert carries the summary):
 
@@ -53,8 +56,13 @@ def main() -> int:
     ap.add_argument("--reason", default="")
     ap.add_argument("--metagraph", type=Path, default=None,
                     help="the server's metagraph snapshot: the king of now counts registrations as the server does")  # fmt: skip
+    ap.add_argument("--dev-any-hotkey", action="store_true",
+                    help="the server runs with --dev-any-hotkey (no metagraph): approve/ban without --metagraph")
     ap.add_argument("--netuid", type=int, default=32)
     a = ap.parse_args()
+    if a.cmd in ("approve", "ban") and a.metagraph is None and not a.dev_any_hotkey:
+        # the king of now must be the server's (a deregistered king is passed over there)
+        raise SystemExit(f"{a.cmd}: give --metagraph (the server's snapshot), or --dev-any-hotkey")
     state = a.state_dir or (var_dir() / "detector-intake")
     key = load_or_create_key(var_dir() / "keys" / "detector_period.key")
     archive = PrivateArchive(state / "archive", key)
