@@ -234,3 +234,25 @@ def test_a_text_with_unicode_line_separators_loads(tmp_path):
 
     (tmp_path / "rows.jsonl").write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows))
     assert len([x for x in builder_rows(tmp_path, b"k" * 32).split("\n") if x]) == 4
+
+
+def test_assemble_uses_the_committed_config_tiers(tmp_path):
+    import importlib.util
+    import sys
+    from pathlib import Path
+
+    scripts = Path(__file__).resolve().parents[2] / "scripts"
+    sys.path.insert(0, str(scripts))
+    spec = importlib.util.spec_from_file_location("detector_cli", scripts / "detector_cli.py")
+    cli = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cli)
+    key = b"k" * 32
+    d = tmp_path / "p"
+    d.mkdir()
+    (d / "rows.jsonl").write_text("".join(json.dumps(r) + "\n" for r in _rows()))
+    committed = {"proprietary_tiers": {"frozen": {"models": [{"name": "openai/gpt-6.2-sol"}]}}}
+    (d / "config.json").write_text(json.dumps(committed))
+    m = cli.assemble_period(d, 3, "p0", key)
+    assert m["by_tier"].get("frozen") == 10 and "anthropic/claude-haiku-5.5" not in json.dumps(committed)
+    _, gold = load(d, key)
+    assert {g["tier"] for g in gold.values() if g["model"] == "anthropic/claude-haiku-5.5"} == {"open_source"}

@@ -49,7 +49,8 @@ def assemble_period(d: Path, seed: int, period_id: str, key: bytes) -> dict:
     plain, enc = d / "rows.jsonl", d / "rows.jsonl.enc"
     text = builder_rows(d, key)
     rows = [json.loads(x) for x in text.split("\n") if x]
-    cfg = load_config()
+    # a committed period is assembled with the config it committed to (the reveal checks it against that)
+    cfg = json.loads((d / "config.json").read_text()) if (d / "config.json").exists() else load_config()
     tiers = {m["name"]: t for t, v in cfg["proprietary_tiers"].items() for m in v["models"]}
     items, gold, manifest = assemble(rows, seed=seed, period_id=period_id, tiers=tiers)
     write(d, items, gold, manifest, key)
@@ -72,6 +73,11 @@ def cmd_assemble(a) -> int:
     rec = commitments.load(d)
     if rec is not None and seed != plan_seed:  # a committed period is shuffled with its committed seed only
         raise SystemExit(f"{a.period} is committed: its seed is the plan's ({plan_seed}), not {seed}")
+    if rec is not None and rec.get("block_hash"):
+        want = commitments.seed_of(commitments.secret_of(d, _key()), rec["block_hash"])
+        if seed != want:
+            raise SystemExit(f"{a.period} is committed: its seed is H(secret || blockhash) = {want}, "
+                             f"the plan has {seed}")  # fmt: skip
     manifest = assemble_period(d, seed, a.period, _key())
     if rec is not None:
         manifest = commitments.stamp_manifest(d)
