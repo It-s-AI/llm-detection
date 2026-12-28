@@ -214,6 +214,39 @@ def test_failing_king_rerun_halts_after_two_tries(tmp_path):
     assert w.halted() is None
 
 
+def test_king_answers_that_cannot_be_stored_halt_instead_of_a_new_rerun(tmp_path):
+    r = FakeRunner(_answers(_period(), smart=True))
+    w, ctx = _setup(tmp_path, r)
+    _submit(w)
+    w.run_once()  # s1 is king on p1
+    w.env.archive.kept.add("s1")
+    w.env.archive.open_to = lambda sid, dest: dest
+    ctx2 = DetectorPeriod("p2", ctx.items, ctx.gold, seed=8)
+    w.env.period = lambda: ctx2
+    save = w.env.king_outputs.save
+    w.env.king_outputs.save = lambda ko: (_ for _ in ()).throw(OSError(28, "No space left on device"))
+    calls = r.calls
+    assert w.run_once() is None and r.calls == calls + 1
+    assert w.halted() is not None
+    assert w.run_once() is None and r.calls == calls + 1  # halted: no second rental
+    w.env.king_outputs.save = save
+    w.resume()
+    assert w.halted() is None
+
+
+def test_a_park_resumed_by_hand_keeps_one_retry_on_another_executor(tmp_path):
+    r = InfraRunner(_answers(_period(), smart=False), bad=("ex1", "ex2"))
+    w, _ = _setup(tmp_path, r)
+    _submit(w)
+    w.run_once()
+    assert w.run_once()["state"] == "paused"  # parked, halted
+    w.queue.update("s1", state="queued", retry_at=None)  # scripts/parked.py resume
+    w.resume()
+    r.bad = {"ex1"}
+    assert w.run_once()["state"] == "queued" and w.halted() is None  # one failure: retried, not parked
+    assert w.run_once()["state"] == "done"
+
+
 def test_miner_error_is_charged_and_scores_as_wrong(tmp_path):
     w, _ = _setup(tmp_path, FakeRunner({}, status="miner_error"))
     _submit(w)

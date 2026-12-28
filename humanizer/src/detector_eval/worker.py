@@ -130,6 +130,7 @@ class DetectorWorker(QueueWorker):
     def __init__(self, queue: SubmissionQueue, service: Any, billing: Any, env: DetectorEnv, **kw: Any):
         super().__init__(queue, service, billing, env, **kw)  # type: ignore[arg-type]
         self.env: DetectorEnv = env  # type: ignore[assignment]
+        self._halt_unsaved: str | None = None  # a halt whose HALTED file could not be written
 
     # --- the king ---------------------------------------------------------------------------------
     def _state(self) -> KingState:
@@ -184,9 +185,14 @@ class DetectorWorker(QueueWorker):
                     self._alert(f"detector king {want} re-run on {ctx.period_id} failed: {e}; one more try",
                                 dedupe=f"dking-{ctx.period_id}")  # fmt: skip
                 raise KingUnavailable(f"king re-run on {ctx.period_id} failed: {e}") from e
-            self._clear_infra_state(ikey)
             ko = KingRunOutputs(ctx.period_id, ctx.h_id, want, cur.hotkey, run.outputs, run.pod_seconds)
-            self.env.king_outputs.save(ko)
+            try:
+                self.env.king_outputs.save(ko)
+            except Exception as e:  # the run is not repeated while its answers cannot be stored
+                self._halt(f"king {want} answers on {ctx.period_id} could not be stored "
+                           f"({type(e).__name__}: {e})"[:300])  # fmt: skip
+                raise KingUnavailable(f"king answers on {ctx.period_id} could not be stored: {e}") from e
+            self._clear_infra_state(ikey)
             return ko
 
     def _rerun_king(self, ctx: DetectorPeriod, sid: str, hotkey: str) -> RunOutput:
@@ -270,6 +276,8 @@ class DetectorWorker(QueueWorker):
     def halted(self) -> dict[str, Any] | None:
         p = self._state_dir() / "HALTED"
         if not p.exists():
+            if self._halt_unsaved is not None:
+                return {"reason": f"{self._halt_unsaved} (HALTED could not be written: restart after the fix)"}
             return None
         try:
             return json.loads(p.read_text())
@@ -278,8 +286,11 @@ class DetectorWorker(QueueWorker):
 
     def _halt(self, reason: str) -> None:
         p = self._state_dir() / "HALTED"
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(json.dumps({"reason": reason, "at": self._now()}))
+        try:
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(json.dumps({"reason": reason, "at": self._now()}))
+        except OSError:  # a full disk: this process stays halted
+            self._halt_unsaved = reason
         self._alert(f"detector queue HALTED: {reason}. Look, then: scripts/detector_crown.py resume",
                     dedupe="dhalt")  # fmt: skip
 
@@ -333,6 +344,8 @@ class DetectorWorker(QueueWorker):
                 self.queue.update(key, state="queued", retry_at=None, attempts=0, pauses=0)
                 self.queue.note(key, paused="resumed by the owner")
                 resumed.append(key)
+            elif row is not None and row.state == "queued":  # queued again by hand (scripts/parked.py resume)
+                p.unlink()
         with contextlib.suppress(FileNotFoundError):
             (self._state_dir() / "HALTED").unlink()
         return {"resumed": resumed}
