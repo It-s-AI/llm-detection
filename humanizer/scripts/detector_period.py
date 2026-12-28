@@ -103,13 +103,19 @@ def main() -> int:
         if not (d / SERVED).exists() and not a.force:
             raise SystemExit(f"{a.period} has never been the current period: revealing it would publish the "
                              f"answers of a period still to come (--force to reveal it anyway)")  # fmt: skip
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from rotate_period import open_on_period  # the same rule as the humanizer's reveal
+
+        state = a.state_dir or var_dir() / "detector-intake"
+        if n_open := open_on_period(state, a.period):
+            raise SystemExit(f"{a.period}: {n_open} evaluations still deciding on its texts (queued, running or "
+                             f"waiting for their crown): it is revealed once they are done")  # fmt: skip
         (d / REVEALED).write_text("revealed\n")  # never served from now on (CurrentDetectorPeriod)
         try:
             code = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True,
                                   cwd=Path(__file__).resolve().parent).stdout.strip() or None  # fmt: skip
         except OSError:
             code = None
-        state = a.state_dir or var_dir() / "detector-intake"
         out = var_dir() / "detector_public" / "periods" / a.period
         info = commitments.write_reveal(d, key, out, rows_text=builder_rows(d, key),
                                         items=decrypt_at_rest(key, (d / "items.enc").read_bytes()),
