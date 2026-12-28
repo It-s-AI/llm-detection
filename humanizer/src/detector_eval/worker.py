@@ -304,6 +304,9 @@ class DetectorWorker(QueueWorker):
 
     def serve(self, stop: threading.Event, idle_s: float = 15.0) -> None:
         clean_workdir(self.env.workdir)  # leftovers of a killed process (plaintext bundle, period texts)
+        strays = getattr(self.env.archive, "remove_plaintext", None)
+        if callable(strays):
+            strays()  # a kill mid-archive leaves the downloaded plaintext next to its encrypted copy
         super().serve(stop, idle_s)
 
     def run_once(self) -> dict[str, Any] | None:

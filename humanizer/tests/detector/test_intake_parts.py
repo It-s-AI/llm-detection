@@ -121,6 +121,29 @@ def test_private_archive_keeps_only_ciphertext(tmp_path, monkeypatch):
         arch.publish_url("s1")
 
 
+def test_private_archive_after_a_kill_mid_store(tmp_path):
+    data = b"the king's weights"
+    sha = hashlib.sha256(data).hexdigest()
+    arch = PrivateArchive(tmp_path / "arch", KEY, http=_http(data))
+    d = tmp_path / "arch" / "s1"
+    d.mkdir(parents=True)
+    encrypt_file(KEY, _write(d / "bundle.tar", data), arch.path("s1"))  # killed before sha256 and the unlink
+    assert not arch.has("s1")  # not crowned on a bundle that cannot be re-run
+    arch.store("s1", "https://hf.example/b.tar", sha, 10_000)
+    assert arch.has("s1") and not (d / "bundle.tar").exists()
+    assert arch.open_to("s1", tmp_path / "p.tar").read_bytes() == data
+    _write(d / "bundle.tar", data)  # a plaintext left after the store finished: removed on the next store
+    arch.store("s1", "https://hf.example/b.tar", sha, 10_000)
+    assert not (d / "bundle.tar").exists()
+    _write(d / "bundle.tar", data)  # or at the worker's start
+    assert arch.remove_plaintext() == ["s1"] and not (d / "bundle.tar").exists() and arch.has("s1")
+
+
+def _write(p, data):
+    p.write_bytes(data)
+    return p
+
+
 def test_private_archive_refuses_a_changed_bundle(tmp_path):
     arch = PrivateArchive(tmp_path / "arch", KEY, http=_http(b"other bytes"))
     with pytest.raises(ArchiveError):

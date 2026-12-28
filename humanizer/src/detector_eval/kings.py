@@ -126,20 +126,39 @@ class PrivateArchive(Archive):
     def ids(self) -> list[str]:
         return sorted(p.parent.name for p in self.root.glob("*/bundle.tar.enc")) if self.root.exists() else []
 
+    def remove_plaintext(self) -> list[str]:
+        """Plaintext bundles (and partial downloads) left in the archive by a killed process: removed."""
+        gone: list[str] = []
+        if not self.root.exists():
+            return gone
+        for p in [*self.root.glob("*/bundle.tar"), *self.root.glob("*/bundle.part")]:
+            p.unlink(missing_ok=True)
+            gone.append(p.parent.name)
+        return gone
+
+    def has(self, sid: str) -> bool:
+        """Archived in full: the encrypted bundle and its sha256 (written before the bundle lands)."""
+        return self.path(sid).exists() and (self.path(sid).parent / "sha256").exists()
+
     def store(self, sid: str, url: str, sha256: str, max_bytes: int) -> Path:
         dest = self.path(sid)
-        if dest.exists():
+        stray = self.root / sid / "bundle.tar"  # a plaintext left by a kill mid-store
+        if self.has(sid):
+            stray.unlink(missing_ok=True)
             return dest
+        dest.unlink(missing_ok=True)  # an encrypted copy without its sha256: stored again
         self.root.mkdir(parents=True, exist_ok=True)
         os.chmod(self.root, 0o700)
         # the humanizer's download (https only, size cap, sha256 checked) to <root>/<sid>/bundle.tar
         plain = Archive(self.root, http=self.http).store(sid, url, sha256, max_bytes)
+        sha_file = dest.parent / "sha256"
         try:
             os.chmod(plain.parent, 0o700)
+            sha_file.write_text(sha256)  # before the bundle: has() never sees a bundle without it
             if encrypt_file(self.key, plain, dest) != sha256:
                 dest.unlink(missing_ok=True)
+                sha_file.unlink(missing_ok=True)
                 raise ArchiveError("bundle changed while it was encrypted")
-            (dest.parent / "sha256").write_text(sha256)
         finally:
             plain.unlink(missing_ok=True)  # the plaintext never stays on disk
         return dest
