@@ -10,8 +10,10 @@ The current period is the one named in ``<periods>/CURRENT`` (one line, the peri
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import threading
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -68,6 +70,10 @@ def load_period(pdir: Path, key: bytes, *, require_notarized: bool = False) -> D
     return DetectorPeriod(pdir.name, items, gold, period_seed(pdir.name), dir=pdir)
 
 
+SERVED = "served"  # in a period dir: it has been the current period (only then can it be revealed)
+REVEALED = "revealed"  # in a period dir: its gold is public; it is never served again
+
+
 class CurrentDetectorPeriod:
     """``<periods>/CURRENT`` -> the loaded period, reloaded when the name changes."""
 
@@ -91,4 +97,11 @@ class CurrentDetectorPeriod:
         pid = (self.periods / "CURRENT").read_text().strip()
         if not pid or "/" in pid or pid.startswith("."):
             raise RuntimeError("periods/CURRENT must name a period directory")
-        return self._get(pid)
+        pdir = self.periods / pid
+        if (pdir / REVEALED).exists():
+            raise RuntimeError(f"period {pid} was revealed: its answers are public, it cannot be served")
+        ctx = self._get(pid)
+        if not (pdir / SERVED).exists():
+            with contextlib.suppress(OSError):
+                (pdir / SERVED).write_text(f"{time.time():.0f}\n")
+        return ctx

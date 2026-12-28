@@ -24,6 +24,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from detector_eval import commitments
+from detector_eval.context import REVEALED, SERVED
 from detector_eval.period import builder_rows
 from detector_eval.plan import load_config
 from humanizer_eval.evaluation import SubmissionStore
@@ -75,6 +76,7 @@ def main() -> int:
     ap.add_argument("--notary-python", default=None, help="a Python with bittensor (the validator env)")
     ap.add_argument("--notary-network", default="finney", help="must be the chain of --rpc")
     ap.add_argument("--state-dir", type=Path, default=None, help="the detector intake's state (reveal)")
+    ap.add_argument("--force", action="store_true", help="reveal a period that was never the current one")
     a = ap.parse_args()
     periods = var_dir() / "detector_periods"
     d = periods / a.period
@@ -98,6 +100,10 @@ def main() -> int:
         cur = (periods / "CURRENT").read_text().strip() if (periods / "CURRENT").exists() else None
         if cur == a.period:
             raise SystemExit(f"{a.period} is the current period: it is revealed after it closes")
+        if not (d / SERVED).exists() and not a.force:
+            raise SystemExit(f"{a.period} has never been the current period: revealing it would publish the "
+                             f"answers of a period still to come (--force to reveal it anyway)")  # fmt: skip
+        (d / REVEALED).write_text("revealed\n")  # never served from now on (CurrentDetectorPeriod)
         try:
             code = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True,
                                   cwd=Path(__file__).resolve().parent).stdout.strip() or None  # fmt: skip

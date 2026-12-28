@@ -80,6 +80,23 @@ def test_current_period_reads_CURRENT(tmp_path):
         CurrentDetectorPeriod(tmp_path, KEY)()
 
 
+def test_a_revealed_period_is_never_served_and_serving_marks_it(tmp_path):
+    from detector_eval.context import REVEALED, SERVED
+    from detector_eval.period import assemble
+
+    rows = [{"text_auged": "x y z", "auged_segmentation_labels": [0, 1, 1], "label": True, "model_name": "m",
+             "mode": "ai"} for _ in range(5)]  # fmt: skip
+    items, gold, man = assemble(rows, seed=1, period_id="d1")
+    write(tmp_path / "d1", items, gold, man, KEY)
+    (tmp_path / "CURRENT").write_text("d1\n")
+    assert not (tmp_path / "d1" / SERVED).exists()
+    CurrentDetectorPeriod(tmp_path, KEY)()
+    assert (tmp_path / "d1" / SERVED).exists()
+    (tmp_path / "d1" / REVEALED).write_text("x")
+    with pytest.raises(RuntimeError, match="revealed"):
+        CurrentDetectorPeriod(tmp_path, KEY)()
+
+
 # --- private archive (closed source) --------------------------------------------------------------
 def _http(data: bytes):
     return httpx.Client(transport=httpx.MockTransport(lambda req: httpx.Response(200, content=data)))
