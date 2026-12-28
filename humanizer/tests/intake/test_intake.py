@@ -1224,3 +1224,19 @@ def test_snapshot_coldkeys_link_the_owners(tmp_path):
     assert seen == [{"5A": "5C", "5B": "5C", "5gone": "5C"}]
     m.registration("5A")  # unchanged file: not read again
     assert len(seen) == 1
+
+
+def test_a_late_row_waits_for_the_tao_at_most_an_hour_past_its_window(tmp_path):
+    from humanizer_eval.intake.service import LATE_GIVE_UP_S
+
+    w = _pay_world(tmp_path)
+    hk = "5Fhk-stuck"
+    sub = w.svc.submit(hk, bundle_url=URL, bundle_sha256=_sha("stuck"), bundle_bytes=10**9)
+    sid = sub["submission_id"]
+    w.svc._converting = lambda hotkey: True  # the deposit never settles (an RPC down, a bridge on hold)
+    w.t[0] = sub["payment"]["expires_ts"] + 60
+    w.converge()
+    assert w.queue.get(sid).state == "awaiting_payment"
+    w.t[0] = sub["payment"]["expires_ts"] + LATE_GIVE_UP_S + 1
+    w.converge()
+    assert w.queue.get(sid).state == "expired"

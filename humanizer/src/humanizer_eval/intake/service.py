@@ -380,7 +380,7 @@ class IntakeService:
         late = row.expires_ts is not None and now > row.expires_ts
         if self.billing.amount_due(row.quote_id) > 0:
             # never while the miner's TAO is on its way (a slow or paused bridge is not the miner's doing)
-            if late and not self._converting(row.hotkey):
+            if late and (now > row.expires_ts + LATE_GIVE_UP_S or not self._converting(row.hotkey)):
                 return self._expire(row)
             return row
         try:
