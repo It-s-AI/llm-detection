@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import struct
 from dataclasses import dataclass
@@ -27,6 +28,7 @@ from humanizer_eval.intake.archive import Archive, ArchiveError
 from humanizer_eval.period.crypto import decrypt_at_rest, encrypt_at_rest, write_private
 
 CHUNK = 16 << 20
+log = logging.getLogger(__name__)
 
 
 @dataclass
@@ -63,20 +65,28 @@ class KingOutputs:
         blob = encrypt_at_rest(self.key, json.dumps(run.to_dict()).encode())
         for p in (self.path_for(run.period_id, run.submission_id), self.path(run.period_id)):
             p.parent.mkdir(parents=True, exist_ok=True)
-            write_private(p, blob)
+            tmp = p.with_name(p.name + ".part")
+            try:
+                write_private(tmp, blob)
+                os.replace(tmp, p)  # a kill mid-write leaves the previous file whole
+            finally:
+                tmp.unlink(missing_ok=True)
+
+    def _load(self, p: Path) -> KingRunOutputs | None:
+        if not p.exists():
+            return None
+        try:
+            return KingRunOutputs(**json.loads(decrypt_at_rest(self.key, p.read_bytes())))
+        except Exception as e:  # an unreadable file is as good as none: the king is run again
+            log.error("king outputs %s unreadable (%s): treated as missing", p, type(e).__name__)
+            return None
 
     def load_for(self, period_id: str, submission_id: str) -> KingRunOutputs | None:
         """The answers ``submission_id`` gave on the period while it was king, if stored."""
-        p = self.path_for(period_id, submission_id)
-        if not p.exists():
-            return None
-        return KingRunOutputs(**json.loads(decrypt_at_rest(self.key, p.read_bytes())))
+        return self._load(self.path_for(period_id, submission_id))
 
     def load(self, period_id: str) -> KingRunOutputs | None:
-        p = self.path(period_id)
-        if not p.exists():
-            return None
-        return KingRunOutputs(**json.loads(decrypt_at_rest(self.key, p.read_bytes())))
+        return self._load(self.path(period_id))
 
 
 def encrypt_file(key: bytes, src: Path, dest: Path) -> str:

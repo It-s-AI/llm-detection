@@ -718,3 +718,16 @@ def test_approve_after_a_new_king_and_a_new_period_decides_on_the_runs_period(tm
     w.env.period = _Periods(ctx, ctx2)
     w.env.period.cur = "p2"
     assert w.approve("s1")["crowned"] is True and w._current_king_id() == "s1"
+
+
+def test_king_outputs_are_replaced_whole_and_a_torn_file_reads_as_missing(tmp_path):
+    ko = KingOutputs(tmp_path / "kings", KEY)
+    run = KingRunOutputs("p1", "h", "s1", "hk", {"a": "[0.5]"})
+    ko.save(run)
+    assert ko.load("p1") == run and ko.load_for("p1", "s1") == run
+    assert not list((tmp_path / "kings").rglob("*.part"))
+    p = ko.path("p1")
+    p.write_bytes(p.read_bytes()[:20])  # a write cut short
+    assert ko.load("p1") is None and ko.load_for("p1", "s1") == run
+    ko.save(run)
+    assert ko.load("p1") == run
