@@ -321,9 +321,11 @@ class TaoRail:
                 c.execute("UPDATE deposits SET checked_ts = ? WHERE hotkey = ?", (self._now(), hotkey))
                 busy = c.execute("SELECT 1 FROM inbound WHERE hotkey = ? AND stage = 'bridging'",
                                  (hotkey,)).fetchone()  # fmt: skip
-                reverted = c.execute(
-                    "SELECT COUNT(*) FROM inbound WHERE hotkey = ? AND stage = 'failed' AND note = ?",
-                    (hotkey, "bridge call reverted"),
+                reverted = c.execute(  # in a row: since the deposit's last bridge that went through
+                    "SELECT COUNT(*) FROM inbound WHERE hotkey = ? AND stage = 'failed' AND note = ? AND rowid > "
+                    "COALESCE((SELECT MAX(rowid) FROM inbound WHERE hotkey = ? "
+                    "AND stage NOT IN ('bridging', 'failed')), 0)",
+                    (hotkey, "bridge call reverted", hotkey),
                 ).fetchone()[0]
             if d is None:
                 raise TaoError(f"no deposit address for {hotkey}")

@@ -259,6 +259,21 @@ def test_a_small_amount_asked_is_still_bridged_and_credited(tmp_path, cents):
     assert settle_all(r, HK) >= cents and acc.balance(HK) >= cents
 
 
+def test_reverted_bridge_calls_are_counted_since_the_last_bridge_that_went_through(tmp_path):
+    r, route, acc, _ = rail(tmp_path)
+    for _ in range(2):  # two reverts, then a bridge that goes through
+        send(r, route, HK, 1.0)
+        route.revert_next = True
+        settle_all(r, HK, n=2)
+        assert settle_all(r, HK) > 0
+    send(r, route, HK, 1.0)
+    route.revert_next = True
+    settle_all(r, HK, n=2)
+    assert settle_all(r, HK) > 0  # 3 reverts in all, never 3 in a row: not stopped
+    reverts = [x for x in r.inbound(HK) if x["stage"] == "failed"]
+    assert len(reverts) == 3
+
+
 def test_each_deposit_is_bridged_whole_swapped_and_credited_in_usdc(tmp_path):
     r, route, acc, _ = rail(tmp_path)
     route.lag = 2
