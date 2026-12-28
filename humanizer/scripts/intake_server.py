@@ -291,6 +291,9 @@ def main() -> int:
     worker = QueueWorker(queue, svc, billing, env, concurrency=max(1, args.parallel), alerter=alerter)
     stop = threading.Event()
     if not args.no_worker:
+        from humanizer_eval.runner.evaluate import scrub_run_dirs
+
+        scrub_run_dirs(state / "periods")  # period texts and outputs a killed pod run left in plaintext
         threading.Thread(target=worker.serve, args=(stop,), kwargs={"idle_s": 5}, daemon=True).start()
     if args.mirror_repo and not s.hf_mirror_token:
         raise SystemExit("--mirror-repo needs HF_MIRROR_TOKEN")

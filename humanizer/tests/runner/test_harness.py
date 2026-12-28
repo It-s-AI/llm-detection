@@ -355,3 +355,54 @@ def test_the_workdir_image_has_inodes_for_every_member_a_bundle_may_have():
     for size, want in ((30 << 30, WORKDIR_MIN_INODES), (400 << 30, (400 << 30) // 262144)):
         r = subprocess.run(["bash", "-c", f"s={size}; n=$(( {calc} echo $n"], capture_output=True, text=True)
         assert int(r.stdout) == want, r.stderr
+
+
+def test_a_pod_job_leaves_no_period_texts_or_outputs_in_plaintext(tmp_path, monkeypatch):
+    import json as _json
+    from types import SimpleNamespace
+
+    from humanizer_eval.runner import evaluate
+
+    class Sess:
+        def __init__(self, *a):
+            pass
+
+        def run(self, script, timeout):
+            return subprocess.CompletedProcess([], 0, "0\n" if "DONE" in script else "", "")
+
+        def put(self, *a, **k):
+            pass
+
+        def get(self, remote, local):
+            if remote == "/work/result":
+                (local / "result").mkdir()
+                (local / "result" / "outputs.jsonl").write_text(_json.dumps({"id": "a", "text": "out"}) + "\n")
+                (local / "result" / "meta.json").write_text("{}")
+
+    class Client:
+        def rent(self, *a, **k):
+            return SimpleNamespace(pod_id="p1")
+
+        def pods(self):
+            return [{"id": "p1", "status": "RUNNING", "ssh_connect_cmd": "ssh root@1.2.3.4 -p 22"}]
+
+        def delete(self, pid):
+            return SimpleNamespace(actual_usd=0.05)
+
+    monkeypatch.setattr(evaluate, "PodSession", Sess)
+    monkeypatch.setattr(evaluate.time, "sleep", lambda s: None)
+    key = tmp_path / "k"
+    key.with_suffix(".pub").write_text("ssh-ed25519 AAAA x")
+    w = tmp_path / "w"
+    r = evaluate.run_pod_job([{"id": "a", "text": "secret"}], client=Client(), executor={"id": "e"}, ssh_key=key,
+                             workdir=w, purpose="eval-x", bundle_url="https://h/b.tar", bundle_sha256="a" * 64,
+                             poll_seconds=0)  # fmt: skip
+    assert r.status == "ok" and r.outputs == {"a": "out"}
+    assert not (w / "in").exists() and not (w / "result").exists()
+
+    left = tmp_path / "periods" / "p1" / "submissions" / "s1" / "run"
+    (left / "in").mkdir(parents=True)
+    (left / "in" / "items.jsonl").write_text("secret")
+    (left / "result").mkdir()
+    evaluate.scrub_run_dirs(tmp_path / "periods")
+    assert not (left / "in").exists() and not (left / "result").exists()

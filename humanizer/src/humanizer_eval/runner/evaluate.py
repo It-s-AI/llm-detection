@@ -404,6 +404,20 @@ def disk_needed(bundle_bytes: int | None, *, stored: bool = False) -> int | None
     return (3 if stored else 2) * int(bundle_bytes) + DISK_SLACK_BYTES
 
 
+def scrub_run_dir(workdir: Path) -> None:
+    """After a pod run: the period's texts (``in/``) and what the miner's code wrote (``result/``: outputs,
+    meta, log) go; the run is kept encrypted by the caller (``SubmissionStore``)."""
+    for sub in ("in", "result"):
+        shutil.rmtree(Path(workdir) / sub, ignore_errors=True)
+
+
+def scrub_run_dirs(periods_root: Path) -> None:
+    """At the worker's start: ``<periods>/*/submissions/*/run/{in,result}`` left by a killed process."""
+    for run in Path(periods_root).glob("*/submissions/*/run"):
+        if run.is_dir():
+            scrub_run_dir(run)
+
+
 def run_pod_job(
     items: list[dict[str, Any]],
     *,
@@ -438,6 +452,7 @@ def run_pod_job(
     else:
         fetch = fetch_script(bundle_url, bundle_sha256 or "", archive_bytes=bundle_bytes)
     workdir.mkdir(parents=True, exist_ok=True)
+    workdir.chmod(0o700)
     for stale in ("result", "pod.json", "bundle_error.json", "infra_error.json", "build.log"):
         p = workdir / stale  # left by an earlier run in this workdir (a king re-runs in the same one)
         shutil.rmtree(p, ignore_errors=True) if p.is_dir() else p.unlink(missing_ok=True)
@@ -456,6 +471,7 @@ def run_pod_job(
         # 'rent refused': nothing was created (a clear refusal, or our own guard); 'rent failed': a pod
         # may have been created and billed (a timeout, a 5xx), so it counts like any paid attempt
         tag = "rent refused" if isinstance(e, (RentRefused, GuardError)) else "rent failed"
+        scrub_run_dir(workdir)
         return PodJobResult("infra_error", f"{tag}: {type(e).__name__}: {e}", {}, {}, {}, None,
                             round(time.time() - t0, 1), workdir)  # fmt: skip
     status, reason, outputs, meta, podinfo = "infra_error", "", {}, {}, {}
@@ -580,6 +596,7 @@ def run_pod_job(
                         client.mark_delete_failed(pod.pod_id)
                 else:
                     time.sleep(5)
+        scrub_run_dir(workdir)  # outputs, meta and podinfo are read above; no plaintext stays on disk
     return PodJobResult(status, reason, outputs, meta, podinfo, cost, round(time.time() - t0, 1),
                         workdir)  # fmt: skip
 
