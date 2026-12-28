@@ -278,7 +278,12 @@ rm -rf /work/sub && mkdir -p /work/sub
 """
 
 
-def fetch_script(url: str, sha256: str, max_bytes: int = MAX_BUNDLE_BYTES) -> str:
+def _archive_flag(archive_bytes: int | None) -> str:
+    """The checker's ``--archive-bytes`` (a full disk past twice the archive is the bundle's), when known."""
+    return f" --archive-bytes {int(archive_bytes)}" if archive_bytes and int(archive_bytes) > 0 else ""
+
+
+def fetch_script(url: str, sha256: str, max_bytes: int = MAX_BUNDLE_BYTES, archive_bytes: int | None = None) -> str:
     """Pod side: download a remote bundle and unpack it in ONE pass: curl streams into the checker
     (runner/bundle.py), which hashes the bytes, checks every header before its member is written and
     compares the sha256 at the end. Nothing in /work/sub runs before that; a mismatch removes it.
@@ -298,7 +303,7 @@ def fetch_script(url: str, sha256: str, max_bytes: int = MAX_BUNDLE_BYTES) -> st
         + f"""# -f: an HTTP error writes nothing into the stream (only then can --retry start over cleanly)
 curl -fsSL --proto =https --proto-redir =https --retry 3 --connect-timeout 30 --max-filesize {int(max_bytes)} \\
   -o /dev/fd/3 -w '%{{http_code}}' {shlex.quote(url)} 3>&1 >/work/http_code 2>/work/fetch.log \\
-  | python3 /work/inspect_bundle.py - --extract /work/sub --sha256 {sha256} --max-bytes {int(max_bytes)} \\
+  | python3 /work/inspect_bundle.py - --extract /work/sub --sha256 {sha256} --max-bytes {int(max_bytes)}{_archive_flag(archive_bytes)} \\
     > /work/bundle_info.json 2>/work/inspect.log
 ps=("${{PIPESTATUS[@]}}"); rc=${{ps[0]}}; prc=${{ps[1]}}
 code=$(cat /work/http_code 2>/dev/null); code=${{code:-000}}
@@ -313,14 +318,14 @@ esac
     )
 
 
-def local_unpack_script(sha256: str) -> str:
+def local_unpack_script(sha256: str, archive_bytes: int | None = None) -> str:
     """Pod side: the same one-pass check and unpack for a bundle copied to /work/bundle.tar (scp), which is
     removed after."""
     if not (len(sha256) == 64 and all(c in "0123456789abcdef" for c in sha256)):
         raise ValueError("sha256 must be lowercase hex")
     return (
         _unpack_head()
-        + f"""python3 /work/inspect_bundle.py - --extract /work/sub --sha256 {sha256} < /work/bundle.tar \\
+        + f"""python3 /work/inspect_bundle.py - --extract /work/sub --sha256 {sha256}{_archive_flag(archive_bytes)} < /work/bundle.tar \\
   > /work/bundle_info.json 2>/work/inspect.log
 prc=$?; rc=0; code=local
 rm -f /work/bundle.tar
@@ -406,6 +411,7 @@ def run_pod_job(
     bundle_url: str | None = None,
     bundle_sha256: str | None = None,
     need_bytes: int | None = None,
+    bundle_bytes: int | None = None,
     seed: int = 0,
     time_limit_s: int = 3600,
     max_hours: int = 2,
@@ -422,9 +428,10 @@ def run_pod_job(
     if (bundle is None) == (bundle_url is None):
         raise ValueError("give exactly one of bundle, bundle_url")
     if bundle is not None:
-        fetch = local_unpack_script(inspect_bundle(bundle).sha256)  # never extract on the orchestrator
+        # never extract on the orchestrator
+        fetch = local_unpack_script(inspect_bundle(bundle).sha256, archive_bytes=Path(bundle).stat().st_size)
     else:
-        fetch = fetch_script(bundle_url, bundle_sha256 or "")
+        fetch = fetch_script(bundle_url, bundle_sha256 or "", archive_bytes=bundle_bytes)
     workdir.mkdir(parents=True, exist_ok=True)
     for stale in ("result", "pod.json", "bundle_error.json", "infra_error.json", "build.log"):
         p = workdir / stale  # left by an earlier run in this workdir (a king re-runs in the same one)

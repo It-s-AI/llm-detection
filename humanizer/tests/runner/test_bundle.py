@@ -160,3 +160,37 @@ def test_inspect_reads_the_file_once_and_agrees_with_scan(tmp_path):
     cut.write_bytes(p.read_bytes()[:40])
     with pytest.raises(BundleError):
         inspect_bundle(cut)
+
+
+def test_a_full_disk_past_twice_the_archive_is_the_bundles(tmp_path, monkeypatch):
+    import errno
+
+    from humanizer_eval.runner import bundle as bmod
+
+    p = make_tar(tmp_path, [file_member("submission.json", json.dumps(MANIFEST).encode()),
+                            file_member("weights/zeros.bin", b"\x00" * 200_000)])  # fmt: skip
+    size = p.stat().st_size
+    real = bmod._write_member
+
+    def full(tf, m, root):
+        if m.name.startswith("weights/"):
+            raise bmod.DiskFull(errno.ENOSPC, "no space")
+        return real(tf, m, root)
+
+    monkeypatch.setattr(bmod, "_write_member", full)
+    with pytest.raises(bmod.TooBig):  # 200 kB of zeros from a ~1 kB gzip: past the room checked for
+        bmod.scan_bundle(p.open("rb"), extract_to=tmp_path / "x1", archive_bytes=size)
+    with pytest.raises(bmod.DiskFull):  # the archive's size unknown, or within twice it: ours
+        bmod.scan_bundle(p.open("rb"), extract_to=tmp_path / "x2")
+    with pytest.raises(bmod.DiskFull):
+        bmod.scan_bundle(p.open("rb"), extract_to=tmp_path / "x3", archive_bytes=10**9)
+    assert bmod._main([str(p), "--extract", str(tmp_path / "x4"), "--archive-bytes", str(size)]) == bmod.EXIT_TOO_BIG
+
+
+def test_the_pod_scripts_pass_the_archive_size():
+    from humanizer_eval.runner.evaluate import fetch_script, local_unpack_script
+
+    url = "https://huggingface.co/a/b/resolve/" + "c" * 40 + "/bundle.tar"
+    assert "--archive-bytes 123" in fetch_script(url, "a" * 64, archive_bytes=123)
+    assert "--archive-bytes" not in fetch_script(url, "a" * 64)
+    assert "--archive-bytes 9" in local_unpack_script("a" * 64, archive_bytes=9)

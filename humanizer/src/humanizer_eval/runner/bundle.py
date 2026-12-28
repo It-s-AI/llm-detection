@@ -176,13 +176,16 @@ def _write_member(tf: tarfile.TarFile, m: tarfile.TarInfo, root: Path) -> None:
         raise BundleError(f"cannot unpack {m.name!r}: {e.strerror}") from None
 
 
-def scan_bundle(f, max_bytes: int = MAX_BUNDLE_BYTES, extract_to: Path | str | None = None) -> BundleInfo:
+def scan_bundle(f, max_bytes: int = MAX_BUNDLE_BYTES, extract_to: Path | str | None = None,
+                archive_bytes: int | None = None) -> BundleInfo:  # fmt: skip
     """Check a bundle read from a stream (a file, a pipe from the download) in one pass: its sha256, its
     headers and its manifest; with ``extract_to``, each checked member is written there as it streams by.
 
     Nothing is trusted before the end: the caller compares the sha256 with the committed one and removes
     ``extract_to`` on a mismatch; nothing in it runs before that. Raises ``BundleError`` (the bundle's
-    fault), ``Truncated`` (the stream ended inside the archive) or ``DiskFull`` (ours)."""
+    fault), ``Truncated`` (the stream ended inside the archive) or ``DiskFull`` (ours). With
+    ``archive_bytes`` (the archive's size), a full disk once the members unpack to more than twice that
+    (the room the pod was checked for) is the bundle's: ``TooBig``."""
     root = Path(extract_to) if extract_to is not None else None
     magic = b""
     while len(magic) < 512:  # plain tar or gzip only: bz2/xz decompress slowly enough to stall the pod
@@ -220,7 +223,13 @@ def scan_bundle(f, max_bytes: int = MAX_BUNDLE_BYTES, extract_to: Path | str | N
                     raise BundleError("archive headers too large (possible archive bomb)")
                 is_manifest = PurePosixPath(m.name).parts == ("submission.json",) and m.isfile()
                 if root is not None:
-                    _write_member(tf, m, root)
+                    try:
+                        _write_member(tf, m, root)
+                    except DiskFull:
+                        if archive_bytes and total > 2 * archive_bytes:
+                            raise TooBig(f"the bundle unpacks to more than twice its {archive_bytes} bytes"
+                                         ) from None  # fmt: skip
+                        raise
                     if is_manifest:
                         manifest_raw = (root / "submission.json").read_bytes()[: MAX_MANIFEST_BYTES + 1]
                 elif is_manifest:
@@ -285,10 +294,11 @@ def _main(argv: list[str]) -> int:
     ap.add_argument("--extract")
     ap.add_argument("--sha256")
     ap.add_argument("--max-bytes", type=int, default=MAX_BUNDLE_BYTES)
+    ap.add_argument("--archive-bytes", type=int, default=None, help="the archive's size, when known")
     a = ap.parse_args(argv)
     f = sys.stdin.buffer if a.path == "-" else open(a.path, "rb")  # noqa: SIM115
     try:
-        info = scan_bundle(f, a.max_bytes, a.extract)
+        info = scan_bundle(f, a.max_bytes, a.extract, archive_bytes=a.archive_bytes)
     except DiskFull as e:
         print(f"disk: {e}", file=sys.stderr)
         return EXIT_DISK
