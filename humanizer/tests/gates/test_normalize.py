@@ -80,3 +80,11 @@ def test_genuine_words_of_other_scripts_are_kept():
     genuine = "λόγος слово բարեւ"
     s, rep = normalize(f"the word {genuine} here")
     assert genuine in s and rep.homoglyph_words == 0
+
+
+def test_small_capitals_lisu_and_cherokee_lookalikes_are_mapped():
+    assert normalize("ᴄᴏst of ꜱᴜpport")[0] == "cost of support"
+    assert normalize("ꓔhe ꓲt ꓢtudy")[0] == "The It Study"
+    assert normalize("Ꭲhe cat")[0] == "The cat"
+    assert normalize("ꭲhe")[0] == "the"  # Cherokee small letter
+    assert normalize("hеllᴏ")[0] == "hello"

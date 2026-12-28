@@ -121,8 +121,36 @@ _HOMOGLYPHS = str.maketrans(
         "\u0269": "i",  # Latin Small Iota
     }
 )
+# Latin small capitals (NFKC keeps them): rendered like the lowercase letter
+_SMALL_CAPS = {
+    "\u1d00": "a", "\u0299": "b", "\u1d04": "c", "\u1d05": "d", "\u1d07": "e", "\ua730": "f",
+    "\u0262": "g", "\u029c": "h", "\u026a": "i", "\u1d0a": "j", "\u1d0b": "k", "\u029f": "l",
+    "\u1d0d": "m", "\u0274": "n", "\u1d0f": "o", "\u1d18": "p", "\ua7af": "q", "\u0280": "r",
+    "\ua731": "s", "\u1d1b": "t", "\u1d1c": "u", "\u1d20": "v", "\u1d21": "w", "\u028f": "y",
+    "\u1d22": "z",
+}  # fmt: skip
+# Lisu letters that render like Latin capitals
+_LISU = {
+    "\ua4d0": "B", "\ua4d1": "P", "\ua4d2": "d", "\ua4d3": "D", "\ua4d4": "T", "\ua4d6": "G", "\ua4d7": "K",
+    "\ua4d9": "J", "\ua4da": "C", "\ua4dc": "Z", "\ua4dd": "F", "\ua4df": "M", "\ua4e0": "N", "\ua4e1": "L",
+    "\ua4e2": "S", "\ua4e3": "R", "\ua4e6": "V", "\ua4e7": "H", "\ua4ea": "W", "\ua4eb": "X", "\ua4ec": "Y",
+    "\ua4ee": "A", "\ua4f0": "E", "\ua4f2": "I", "\ua4f3": "O", "\ua4f4": "U",
+}  # fmt: skip
+# Cherokee capitals that render like Latin letters; the Cherokee small letters (U+AB70..U+ABBF, which NFKC
+# keeps) render like small capitals of the same letters: mapped to the lowercase letter
+_CHEROKEE = {
+    "\u13a0": "D", "\u13a1": "R", "\u13a2": "T", "\u13a5": "i", "\u13a9": "Y", "\u13aa": "A", "\u13ab": "J",
+    "\u13ac": "E", "\u13b3": "W", "\u13b7": "M", "\u13bb": "H", "\u13bd": "Y", "\u13c0": "G", "\u13c2": "h",
+    "\u13c3": "Z", "\u13cf": "b", "\u13d2": "R", "\u13d4": "W", "\u13d5": "S", "\u13da": "S", "\u13de": "L",
+    "\u13df": "C", "\u13e2": "P", "\u13e6": "K", "\u13e7": "d", "\u13f4": "B",
+}  # fmt: skip
+_HOMOGLYPHS.update({ord(k): v for k, v in {**_SMALL_CAPS, **_LISU, **_CHEROKEE}.items()})
+_HOMOGLYPHS.update({ord(k) - 0x13A0 + 0xAB70: v.lower() for k, v in _CHEROKEE.items() if ord(k) < 0x13F0})
 _LATIN = re.compile(r"[A-Za-z]")
-_NONLATIN_LETTER = re.compile(_cls(0x0131, 0x0237, range(0x0250, 0x02B0), range(0x0370, 0x0590)))
+_NONLATIN_LETTER = re.compile(
+    _cls(0x0131, 0x0237, range(0x0250, 0x02B0), range(0x0370, 0x0590), range(0x13A0, 0x1400),
+         range(0x1D00, 0x1D2C), range(0xA4D0, 0xA500), range(0xA730, 0xA732), 0xA7AF, range(0xAB70, 0xABC0))
+)  # fmt: skip
 #: letters of a word written only with look-alikes of Latin letters (and ASCII letters)
 _LOOKALIKE_OR_LATIN = frozenset(chr(c) for c in _HOMOGLYPHS) | frozenset(
     "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
