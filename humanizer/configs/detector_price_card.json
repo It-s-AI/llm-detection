@@ -1,10 +1,17 @@
 {
-  "version": "detector-2026-12-17",
+  "version": "detector-2026-12-28",
   "currency": "usdc",
-  "comment": "Price card of the detector competition (detector-spec DD-40). The miner pays only the GPU pod that runs its detector on the period's texts (one H100 80GB, a fresh pod per submission, incl. setup); there are no paid detectors or judges, and the period's own data is paid by the owner. The quote holds quote_hours; the statement charges the hours used. Changing any rate means a new version (its sha256 is pinned in every quote and statement).",
+  "comment": "Price card of the detector competition (detector-spec DD-40, DD-18). The miner pays the GPU pod that runs its detector on the period's texts (one H100 80GB, a fresh pod per submission, incl. setup) and the code review of its bundle before the run (Claude Opus, the tokens at the judges' rate below, charged whatever the verdict); the period's own data is paid by the owner. The quote holds quote_hours and code_review_quote_usd; the statement charges the hours used and the review's tokens. Changing any rate means a new version (its sha256 is pinned in every quote and statement).",
   "lium": {
     "rate_per_hour_usd": 4.5,
     "quote_hours": 2.0
   },
-  "quote_ttl_seconds": 3600
+  "quote_ttl_seconds": 3600,
+  "judges": {
+    "anthropic/claude-opus-5.6": {
+      "in_per_mtok": 4.0,
+      "out_per_mtok": 20.0
+    }
+  },
+  "code_review_quote_usd": 2.0
 }

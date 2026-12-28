@@ -14,6 +14,13 @@ and refuses its submissions. With the server's ``--review`` (opt-in) crowns wait
 
     python scripts/detector_crown.py list | approve <submission_id> | reject <submission_id> --reason "..."
 
+The code review before the run (DD-18): a gray zone waits for the owner (the alert carries the summary):
+
+    python scripts/detector_crown.py code-list                       # waiting reviews: verdict, quotes
+    python scripts/detector_crown.py code-show <submission_id>       # the whole review (files listed)
+    python scripts/detector_crown.py code-ok <submission_id> [--reason "comment"]       # the run goes on
+    python scripts/detector_crown.py code-reject <submission_id> --reason "shown to the miner"
+
 Run it on the evaluator's host with the server's state dir.
 """
 
@@ -39,7 +46,7 @@ from humanizer_eval.period.crypto import load_or_create_key
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("cmd", choices=("kings", "list", "unpack", "approve", "reject", "ban", "unban", "resume",
-                                    "status"))
+                                    "status", "code-list", "code-show", "code-ok", "code-reject"))
     ap.add_argument("sid", nargs="?")
     ap.add_argument("--state-dir", type=Path, default=None)
     ap.add_argument("--to", type=Path, default=None)
@@ -55,6 +62,20 @@ def main() -> int:
     if a.cmd == "list":
         for p in sorted(reviews.glob("*.json")):
             print(json.dumps(json.loads(p.read_text())))
+        return 0
+    if a.cmd == "code-list":
+        for p in sorted((state / "code_reviews").glob("*.json")):
+            d = json.loads(p.read_text())
+            print(json.dumps({k: d.get(k) for k in ("submission_id", "hotkey", "name", "verdict", "summary",
+                                                     "findings", "notes")}, indent=1))  # fmt: skip
+        return 0
+    if a.cmd == "code-show":
+        if not a.sid:
+            raise SystemExit("give a submission id")
+        hits = sorted((state / "code_reviews").glob(f"{a.sid}.*"))
+        if not hits:
+            raise SystemExit(f"no code review file for {a.sid}")
+        print(hits[0].read_text())
         return 0
     if a.cmd == "kings":
         sp = state / "king_state.json"
@@ -86,6 +107,10 @@ def main() -> int:
     w = DetectorWorker(SubmissionQueue(state / "queue.sqlite"), SimpleNamespace(enqueue_ready=lambda: None), None, env)
     if a.cmd == "resume":
         print(json.dumps(w.resume()))
+    elif a.cmd in ("code-ok", "code-reject"):
+        if a.cmd == "code-reject" and not a.reason:
+            raise SystemExit("--reason: shown to the miner with the review's verdict")
+        print(json.dumps(w.code_review_decide(a.sid, a.cmd == "code-ok", a.reason)))
     elif a.cmd == "approve":
         print(json.dumps(w.approve(a.sid)))
     elif a.cmd == "ban":

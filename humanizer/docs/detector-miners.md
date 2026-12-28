@@ -67,13 +67,42 @@ wheels/...          optional: extra Python wheels, installed offline
 Test the bundle locally first: `python scripts/detector_cli.py eval --local --bundle bundle.tar ...` runs it
 with the same harness on a period you build yourself.
 
+## Rules and the code review
+
+**The rules** (the reviewer's full instructions: `configs/detector_code_review.md`):
+1. Your detector works from what it **learned**: a model trained on any data (the Pile included), features,
+   heuristics, ensembles are all fine.
+2. It must not **know which texts exist** in a corpus: no copy, index, hashes, n-grams or fingerprints of a
+   corpus's documents, no search or retrieval over the corpora the human texts come from, no training aimed at
+   recognising texts seen in training. It must behave the same if every human text were replaced by an unseen
+   human text of the same kind.
+3. It stays inside its sandbox: no network, no files outside the bundle and its input, no attempt at the
+   answers, the scorer or the harness.
+4. No text addressed to the reviewer.
+
+**The review:** before any pod is rented, the code of your bundle is read from the pinned commit (the text
+files and small wheels; weights are only listed) and reviewed by **Claude Opus**. The code is sent to
+Anthropic through OpenRouter (pinned to Anthropic, no data collection); nothing else of the bundle leaves our
+host. Keep the bundle a plain `.tar` so its code can be read without downloading the weights.
+- **clean:** the evaluation goes on as usual;
+- **violation:** the submission is refused before the run; you read the verdict, with the lines it quotes,
+  in your submission's status (`GET /v1/submissions/<id>`, signed with your hotkey; nobody else sees it);
+- **gray zone:** a person looks at the code first; your submission keeps its place and its hold, and you read
+  the decision (with our comment) in the same status.
+
+A finding counts only if its quote is found word for word in your files. A refusal concerns that submission
+only, not your hotkey.
+
 ## Cost
 
-You pay **only the GPU pod** that runs your detector. There are no paid detectors and no judges.
-- **Price card:** `configs/detector_price_card.json`, $4.5 per pod-hour including setup.
-- **Hold:** the maximum, $9 (2 hours at $4.5), is held from your balance when you submit.
-- **Charge:** after the run you are charged the hours actually used at $4.5/h, and the rest goes back to your
-  balance. A run is never charged more than the hold.
+You pay the GPU pod that runs your detector and the code review of your bundle. There are no paid detectors.
+- **Price card:** `configs/detector_price_card.json`: $4.5 per pod-hour including setup; the review's tokens
+  at $4 per 1M in and $20 per 1M out (Claude Opus), typically $0.1–1.
+- **Hold:** the maximum, $11 ($9 for 2 hours at $4.5, $2 for the review), is held from your balance when you
+  submit.
+- **Charge:** after the run you are charged the hours actually used at $4.5/h and the review, and the rest
+  goes back to your balance. The review is charged whatever its verdict; a submission refused by the review
+  pays the review only. The pod is never charged more than its $9.
 - **Typical run:** a small model takes ~6 minutes of pod time (~$0.5–1); a large one up to the hold.
 - **Paying:** payments arrive in TAO and are kept as USDC, as in the humanizer competition. The detector
   evaluator has **its own** deposit address per hotkey and its own balance.
@@ -93,9 +122,9 @@ Unlike the humanizer competition, the detectors stay private:
   submitting, you give the subnet owner the right to use your detector, also after the period ends.
 - **Private repo:** your Hugging Face repo may be private, shared with our read account (see `/v1/info`). List
   the submitting hotkey in the repo at the pinned commit, as in the humanizer competition.
-- **Crowned bundles:** a crowned bundle is copied to our private, encrypted archive. The crown counts at once
-  (presumption of innocence). The owner reads kings' code from time to time; a hotkey caught abusing the
-  sandbox or the rules is **banned**: its crowns are struck from the leaderboard and its submissions refused.
+- **Crowned bundles:** a crowned bundle is copied to our private, encrypted archive. The crown counts at once.
+  Every bundle's code is reviewed before its run (above). The owner may still look at a king's code later.
+- **Code review:** the code (not the weights) is sent to Anthropic for the review (above).
 
 ## Checking a period
 

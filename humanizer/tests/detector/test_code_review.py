@@ -1,0 +1,216 @@
+"""DD-18: the bundle's code is reviewed by Claude Opus before any pod; clean runs, a violation is closed with
+the verdict (the review charged), a gray zone waits for the owner."""
+
+import io
+import json
+import tarfile
+import zipfile
+from types import SimpleNamespace
+
+import pytest
+
+from detector_eval.code_review import (REVIEW_MODEL, BundleCode, CodeReviewer, ReviewResult, ReviewUnavailable,
+                                       read_bundle_code, verify_findings)  # fmt: skip
+from humanizer_eval.billing import PriceCard
+from humanizer_eval.billing.prices import quote
+
+from test_worker import CARD, FakeRunner, _answers, _period, _setup, _submit
+
+
+def _tar(files: dict[str, bytes], gz=False) -> bytes:
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz" if gz else "w") as tf:
+        for name, data in files.items():
+            ti = tarfile.TarInfo(name)
+            ti.size = len(data)
+            tf.addfile(ti, io.BytesIO(data))
+    return buf.getvalue()
+
+
+def _wheel(files: dict[str, str]) -> bytes:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        for k, v in files.items():
+            z.writestr(k, v)
+    return buf.getvalue()
+
+
+BUNDLE = {
+    "submission.json": b'{"name": "d", "entrypoint": "detect:detect", "license": "MIT"}',
+    "src/detect.py": b"def detect(texts):\n    return [0.5 for _ in texts]\n",
+    "weights/model.safetensors": b"\x00\x01" * 5000,
+    "wheels/mylib-1.0-py3-none-any.whl": _wheel({"mylib/__init__.py": "X = 1\n"}),
+}
+
+
+def test_reads_code_lists_weights_and_opens_small_wheels():
+    code = read_bundle_code(io.BytesIO(_tar(BUNDLE)))
+    assert code.complete and set(code.files) == {"submission.json", "src/detect.py",
+                                                  "wheels/mylib-1.0-py3-none-any.whl!/mylib/__init__.py"}
+    w = {e["name"]: e["read"] for e in code.listing}
+    assert w["weights/model.safetensors"].startswith("not read")
+
+
+def test_a_gzip_bundle_is_not_complete():
+    code = read_bundle_code(io.BytesIO(_tar(BUNDLE, gz=True)))
+    assert not code.files and not code.complete
+
+
+def test_range_reader_reads_the_tar_without_the_weights():
+    import httpx
+
+    from detector_eval.code_review import HttpRangeFile
+
+    big = {**BUNDLE, "weights/big.bin": b"\x00" * (3 << 20)}
+    data = _tar(big)
+    seen = []
+
+    def handler(req):
+        a, b = req.headers["Range"].split("=")[1].split("-")
+        seen.append((int(a), int(b)))
+        return httpx.Response(206, content=data[int(a): int(b) + 1])
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    f = HttpRangeFile("https://hf.example/b.tar", len(data), client=client, chunk=64 * 1024)
+    code = read_bundle_code(f)
+    assert "src/detect.py" in code.files and f.fetched < len(data) / 4
+
+
+def test_quotes_must_be_found_word_for_word():
+    files = {"src/detect.py": "import os\nx = open('/data/index.bin')\n"}
+    ok, bad = verify_findings([{"file": "src/detect.py", "quote": "x = open('/data/index.bin')", "why": "."},
+                               {"file": "src/detect.py", "quote": "not there", "why": "."},
+                               {"file": "src/other.py", "quote": "import os", "why": "."}], files)  # fmt: skip
+    assert len(ok) == 1 and len(bad) == 2
+
+
+class FakeRouter:
+    def __init__(self, answer):
+        self.answer, self.calls = answer, 0
+
+    def chat(self, model, messages, **kw):
+        self.calls += 1
+        if isinstance(self.answer, Exception):
+            raise self.answer
+        assert kw["policy"].only == ("anthropic",) and "src/detect.py" in messages[1]["content"]
+        return SimpleNamespace(json=self.answer, prompt_tokens=100_000, completion_tokens=5_000, cost_usd=0.5)
+
+
+def _code():
+    return read_bundle_code(io.BytesIO(_tar(BUNDLE)))
+
+
+def test_a_violation_without_a_found_quote_is_gray():
+    r = CodeReviewer(FakeRouter({"verdict": "violation", "summary": "s", "findings": [
+        {"file": "src/detect.py", "quote": "lookup(text)", "why": "."}]}), rules="R").review(_code())
+    assert r.verdict == "gray" and r.dropped
+
+
+def test_clean_on_code_not_read_in_full_is_gray():
+    code = _code()
+    code.complete = False
+    r = CodeReviewer(FakeRouter({"verdict": "clean", "summary": "fine", "findings": []}), rules="R").review(code)
+    assert r.verdict == "gray"
+
+
+def test_unreadable_code_is_gray_without_a_call():
+    router = FakeRouter({"verdict": "clean", "summary": "", "findings": []})
+    r = CodeReviewer(router, rules="R").review(BundleCode(complete=False, notes=["gz"]))
+    assert r.verdict == "gray" and router.calls == 0
+
+
+def test_the_quote_holds_the_review():
+    st = quote(PriceCard.load(CARD), [30] * 80, [])
+    assert [i.item for i in st.items] == ["code_review", "lium:h100"] and st.total_cents == 1100
+
+
+# --- in the worker -------------------------------------------------------------------------------
+
+
+class FakeReviewer:
+    def __init__(self, verdict, findings=(), fail=False):
+        self.verdict, self.findings, self.fail, self.calls = verdict, list(findings), fail, 0
+
+    def review_bundle(self, url, size):
+        self.calls += 1
+        if self.fail:
+            raise ReviewUnavailable("openrouter down")
+        return ReviewResult(self.verdict, f"summary {self.verdict}", self.findings, model=REVIEW_MODEL,
+                            tokens_in=100_000, tokens_out=5_000)  # fmt: skip
+
+
+def _w(tmp_path, reviewer, smart=False):
+    runner = FakeRunner(_answers(_period(), smart=smart))
+    w, ctx = _setup(tmp_path, runner)
+    w.env.code_review = reviewer
+    alerts = []
+    w.alerter = SimpleNamespace(send=lambda text, dedupe=None: alerts.append(text))
+    _submit(w)
+    return w, runner, alerts
+
+
+REVIEW_CENTS = 50  # 100k in x $4/M + 5k out x $20/M
+
+
+def test_clean_runs_and_charges_the_review_with_the_pod(tmp_path):
+    w, runner, _ = _w(tmp_path, FakeReviewer("clean"))
+    out = w.run_once()
+    assert out["state"] == "done" and runner.calls == 1
+    h = w.billing.accounts.hold("s1")
+    assert h.charged_cents == 225 + REVIEW_CENTS
+
+
+def test_a_violation_is_closed_before_the_pod_with_the_verdict(tmp_path):
+    f = [{"file": "src/detect.py", "quote": "return [0.5 for _ in texts]", "why": "example"}]
+    w, runner, alerts = _w(tmp_path, FakeReviewer("violation", f))
+    out = w.run_once()
+    assert out["state"] == "failed" and runner.calls == 0
+    assert w.billing.accounts.hold("s1").charged_cents == REVIEW_CENTS
+    st = w.env.store_for("p1").status("s1")
+    assert st["stage"] == "failed" and "summary violation" in st["reason"] and "return [0.5" in st["reason"]
+    assert w.queue.get("s1").state == "done" and alerts
+
+
+def test_gray_waits_for_the_owner_then_runs(tmp_path):
+    rv = FakeReviewer("gray", [{"file": "weights/x", "quote": "q", "why": "w"}])
+    w, runner, alerts = _w(tmp_path, rv)
+    assert w.run_once()["state"] == "paused" and runner.calls == 0
+    assert (tmp_path / "code_reviews" / "s1.json").exists() and len(alerts) == 1
+    assert w.queue.get("s1").state == "paused" and w.billing.accounts.hold("s1").status == "open"
+    w.code_review_decide("s1", ok=True)
+    out = w.run_once()
+    assert out["state"] == "done" and runner.calls == 1 and rv.calls == 1  # not reviewed twice
+    assert w.billing.accounts.hold("s1").charged_cents == 225 + REVIEW_CENTS
+
+
+def test_gray_refused_by_the_owner_shows_the_comment(tmp_path):
+    w, runner, _ = _w(tmp_path, FakeReviewer("gray"))
+    w.run_once()
+    w.code_review_decide("s1", ok=False, comment="the data file is a table of the corpus")
+    out = w.run_once()
+    assert out["state"] == "failed" and runner.calls == 0
+    st = w.env.store_for("p1").status("s1")
+    assert "the data file is a table of the corpus" in st["reason"]
+    assert w.billing.accounts.hold("s1").charged_cents == REVIEW_CENTS
+
+
+def test_review_unavailable_pauses_and_charges_nothing(tmp_path):
+    w, runner, _ = _w(tmp_path, FakeReviewer("clean", fail=True))
+    assert w.run_once()["state"] == "paused" and runner.calls == 0
+    assert w.billing.accounts.hold("s1").status == "open"
+    rec = w.env.store_for("p1").load_record("s1") or {}
+    assert "code_review" not in rec
+
+
+def test_an_older_quote_is_not_charged_for_the_review(tmp_path):
+    w, runner, _ = _w(tmp_path, FakeReviewer("clean"))
+    old = PriceCard.load(CARD.parent / "detector_price_cards" / "2026-12-17.json")
+    w.billing.card_for = lambda sid: old
+    w.run_once()
+    assert w.billing.accounts.hold("s1").charged_cents == 225
+
+
+@pytest.mark.parametrize("verdict", ["clean", "gray", "violation"])
+def test_review_result_roundtrip(verdict):
+    r = ReviewResult(verdict, "s", [{"file": "a", "quote": "b", "why": "c"}])
+    assert ReviewResult.from_dict(json.loads(json.dumps(r.to_dict()))) == r

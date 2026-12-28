@@ -30,6 +30,14 @@ Statuses: **✅ accepted**, **🟡 default (can be changed)**, **⏳ decided by 
   crowns are struck (the other kings close ranks, the leaderboard follows the king history), its new
   submissions are refused, queued ones given up unpaid. A review before the crown remains available as an
   option (the server's `--review`; `detector_crown.py approve|reject`).
+- **DD-18 ✅** (owner 2026-12-23, 2026-12-28) **Code review before the run** (`detector_eval/code_review.py`,
+  `configs/detector_code_review.md`): the bundle's code is read from the pinned commit (range reads of the plain
+  tar: text files and small wheels, weights listed) and reviewed by Claude Opus (OpenRouter pinned to Anthropic).
+  clean → the run; violation → refused before the run, the verdict with its quotes in the miner's signed status,
+  the owner told; gray → waits for the owner without a time limit (`detector_crown.py code-ok|code-reject`), the
+  decision and comment shown to the miner. Quotes are checked verbatim (a violation without one is gray; code not
+  read in full is never clean). The miner pays the review (price card line), whatever the verdict; no hotkey ban
+  for a refusal. Our side failing (the host, the model) pauses with a backoff, never charged.
 
 ## Data (a period)
 
@@ -164,3 +172,4 @@ Statuses: **✅ accepted**, **🟡 default (can be changed)**, **⏳ decided by 
 | 2026-12-22 | DD-12: the first v5 release has open-source models only (`ai_split` 1.0/0.0); proprietary models in a later release. |
 | 2026-12-23 | DD-17: the build seed is committed on chain (commit-reveal with the block hash, as D-57), the texts and answers notarized before the first evaluation, the reveal checkable with `verify_detector_period.py`. |
 | 2026-12-28 | DD-21: the time limit is 38 minutes (about 5 minutes to start and load + 0.2 s per text), not 60. |
+| 2026-12-28 | DD-18: Opus code review of every bundle before its run; the price card detector-2026-12-28 adds the review (hold $11). |

@@ -184,6 +184,10 @@ def main() -> int:
     ap.add_argument("--n-boot", type=int, default=1000)
     ap.add_argument("--delta-min", type=float, default=0.005)
     ap.add_argument("--review", action="store_true", help="crowns wait for the owner's code review (opt-in)")
+    ap.add_argument("--no-code-review", action="store_true",
+                    help="no Opus code review before the run (DD-18; on by default)")  # fmt: skip
+    ap.add_argument("--code-review-rules", type=Path, default=None,
+                    help="the reviewer's rules and instructions (default configs/detector_code_review.md)")  # fmt: skip
     ap.add_argument("--closed", action="store_true", help="read-only")
     ap.add_argument("--mode", choices=("prod", "test"), default="test")
     ap.add_argument("--max-evals-per-day", type=int, default=None)
@@ -279,6 +283,16 @@ def main() -> int:
     if not args.no_worker:  # the one process renting into this registry: pods left by a previous run are orphans
         for pid in client.sweep_orphans():
             logging.getLogger("lium").warning("deleted detector pod %s left by a previous run of the server", pid)
+    code_review = None
+    if not args.no_code_review:  # DD-18: the bundle's code reviewed by Claude Opus before any pod
+        from detector_eval.code_review import CodeReviewer
+        from humanizer_eval.llm.openrouter import OpenRouter
+
+        if not s.openrouter_api_key:
+            raise SystemExit("the code review needs OPENROUTER_API_KEY (or --no-code-review)")
+        router = OpenRouter(s.openrouter_api_key, led, log_path=state / "openrouter_calls.jsonl")
+        rules = args.code_review_rules.read_text() if args.code_review_rules else None
+        code_review = CodeReviewer(router, rules=rules)
     env = DetectorEnv(
         period=period,
         store_for=store_for,
@@ -293,6 +307,7 @@ def main() -> int:
         is_registered=is_registered,
         hub=hub,
         secret_key=secret_key,
+        code_review=code_review,
     )
     worker = DetectorWorker(queue, svc, billing, env, alerter=alerter)
     stop = threading.Event()

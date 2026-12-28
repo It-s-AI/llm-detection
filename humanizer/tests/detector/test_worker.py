@@ -95,12 +95,12 @@ def _submit(w, sid="s1", hk="5Fminer", reg_block=1, sha=SHA):
     return q
 
 
-def test_quote_is_pod_only():
+def test_quote_is_the_review_and_the_pod():
     from humanizer_eval.billing.prices import quote
 
     st = quote(PriceCard.load(CARD), [30] * 80, [])
-    assert [i.item for i in st.items] == ["lium:h100"]
-    assert st.total_cents == 900
+    assert [i.item for i in st.items] == ["code_review", "lium:h100"]  # DD-18: the review, then the pod
+    assert st.total_cents == 1100
 
 
 def test_weak_challenger_is_charged_pod_hours_and_not_crowned(tmp_path):
@@ -309,19 +309,19 @@ def test_hold_is_two_hours_at_the_max_price_and_the_rest_comes_back(tmp_path):
     assert card.raw["lium"] == {"rate_per_hour_usd": 4.5, "quote_hours": 2.0}
     w, _ = _setup(tmp_path, FakeRunner(_answers(_period(), smart=False), seconds=900.0))  # 15 min
     q = _submit(w)
-    assert q["hold_cents"] == 900
+    assert q["hold_cents"] == 1100  # + up to $2 for the code review (DD-18)
     assert w.billing.accounts.available("5Fminer") == 0  # all of it held
     w.run_once()
     assert w.billing.accounts.hold("s1").charged_cents == 113  # 0.25 h x $4.5, rounded up
-    assert w.billing.accounts.available("5Fminer") == 900 - 113  # the rest is back on the balance
+    assert w.billing.accounts.available("5Fminer") == 1100 - 113  # the rest is back on the balance
 
 
 def test_a_run_longer_than_the_hold_is_charged_the_hold(tmp_path):
     w, _ = _setup(tmp_path, FakeRunner(_answers(_period(), smart=False), seconds=3 * 3600.0))
     _submit(w)
     w.run_once()
-    assert w.billing.accounts.hold("s1").charged_cents == 900
-    assert w.billing.accounts.available("5Fminer") == 0
+    assert w.billing.accounts.hold("s1").charged_cents == 900  # the pod's part of the hold, at most
+    assert w.billing.accounts.available("5Fminer") == 200
 
 
 # --- crowns decided against the king of now; bans hold at crown time -----------------------------------

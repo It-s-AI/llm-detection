@@ -35,7 +35,7 @@ def _ctx():
 
 
 # --- price card and intake ------------------------------------------------------------------------
-def test_intake_info_and_quote_are_pod_only(tmp_path):
+def test_intake_info_and_quote_are_the_review_and_the_pod(tmp_path):
     billing = BillingService(PriceCard.load(CARD), Accounts(tmp_path / "b.sqlite"))
     ctx = _ctx()
     svc = IntakeService(SubmissionQueue(tmp_path / "q.sqlite"), billing, lambda: ctx,
@@ -43,9 +43,9 @@ def test_intake_info_and_quote_are_pod_only(tmp_path):
                         about={"competition": "detector"})  # fmt: skip
     info = svc.info()
     assert info["crown_detectors"] == [] and info["n_inputs"] == 10
-    assert info["quote_total_usdc"] == "9.00" and info["competition"] == "detector"
+    assert info["quote_total_usdc"] == "11.00" and info["competition"] == "detector"
     q = billing.make_quote("5F", ctx.input_words(), detectors=svc._card_detectors(ctx))
-    assert [i["item"] for i in q["items"]] == ["lium:h100"] and q["hold_cents"] == 900
+    assert [i["item"] for i in q["items"]] == ["code_review", "lium:h100"] and q["hold_cents"] == 1100
 
 
 def test_humanizer_card_still_has_judges_and_detectors():

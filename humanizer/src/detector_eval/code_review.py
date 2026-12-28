@@ -1,0 +1,356 @@
+"""The code review of a detector bundle before its run (detector-spec DD-18).
+
+Before any pod is rented, the bundle's code is read straight from the pinned commit (HTTP range reads of
+the plain ``bundle.tar``: its headers and its small text members, never the weights) and given to Claude
+Opus with the competition's rules (``configs/detector_code_review.md``). Three verdicts:
+
+* ``clean``: the evaluation goes on as usual;
+* ``violation``: the submission is closed before the run; the miner reads the verdict (with the quoted
+  lines) in its own signed status; the owner is told;
+* ``gray``: the submission waits for the owner (no time limit), who decides with
+  ``scripts/detector_crown.py code-ok|code-reject <id>``; the miner reads the owner's comment either way.
+
+Every quote of a finding is checked word for word against the files that were read: a finding whose quote
+is not found does not count, and a violation without one verified quote is a gray zone. A bundle whose
+code could not be read in full is never ``clean`` by the review alone. The miner pays the review (the
+tokens at the price card's rate), whatever the verdict.
+
+The code goes to Anthropic (through OpenRouter, pinned to Anthropic, no data collection); nothing else of
+the bundle leaves the host, and nothing of the period's texts is ever in the prompt.
+"""
+
+from __future__ import annotations
+
+import io
+import json
+import logging
+import re
+import tarfile
+import zipfile
+from dataclasses import asdict, dataclass, field
+from pathlib import Path, PurePosixPath
+from typing import Any
+
+log = logging.getLogger(__name__)
+
+REVIEW_MODEL = "anthropic/claude-opus-5.6"
+RULES_PATH = Path(__file__).resolve().parents[2] / "configs" / "detector_code_review.md"
+VERDICTS = ("clean", "gray", "violation")
+
+# what is read from the bundle: text members, and the Python inside small wheels
+TEXT_SUFFIXES = {".py", ".pyi", ".pyx", ".pxd", ".json", ".yaml", ".yml", ".toml", ".cfg", ".ini", ".txt",
+                 ".md", ".sh", ".c", ".h", ".cpp", ".cc", ".cu", ".rs", ".go", ".js", ".ts", ".jinja",
+                 ".tmpl", ".spec", ".pth"}  # fmt: skip
+MAX_FILE_BYTES = 512 * 1024  # one text member (a bigger one is listed, not read)
+MAX_WHEEL_BYTES = 4 * 2**20  # a wheel this small is opened and its Python read
+MAX_CODE_CHARS = 600_000  # all the code given to the model (~150k tokens)
+MAX_MEMBERS = 200_000
+MAX_OUTPUT_TOKENS = 32_000
+
+
+class ReviewUnavailable(RuntimeError):
+    """Our side (the bundle's host or the model) failed: the review is tried again later, never charged."""
+
+
+# --- reading the bundle ----------------------------------------------------------------------------
+
+
+class HttpRangeFile(io.RawIOBase):
+    """A remote file read with HTTP range requests, seekable, in cached chunks: tarfile reads the headers
+    and skips every member's data with a seek, so a 50 GB bundle costs a few MB of transfer."""
+
+    def __init__(self, url: str, size: int, *, client: Any = None, chunk: int = 1 << 20):
+        import httpx
+
+        self.url, self.size, self.chunk = url, int(size), chunk
+        self.pos = 0
+        self._cache: dict[int, bytes] = {}
+        self.client = client or httpx.Client(follow_redirects=True, timeout=60.0)
+        self.fetched = 0
+
+    def readable(self) -> bool:
+        return True
+
+    def seekable(self) -> bool:
+        return True
+
+    def tell(self) -> int:
+        return self.pos
+
+    def seek(self, offset: int, whence: int = io.SEEK_SET) -> int:
+        base = {io.SEEK_SET: 0, io.SEEK_CUR: self.pos, io.SEEK_END: self.size}[whence]
+        self.pos = max(0, base + offset)
+        return self.pos
+
+    def _block(self, i: int) -> bytes:
+        b = self._cache.get(i)
+        if b is None:
+            start = i * self.chunk
+            end = min(self.size, start + self.chunk) - 1
+            try:
+                r = self.client.get(self.url, headers={"Range": f"bytes={start}-{end}"})
+            except Exception as e:
+                raise ReviewUnavailable(f"reading the bundle: {type(e).__name__}") from e
+            if r.status_code != 206:
+                raise ReviewUnavailable(f"reading the bundle: HTTP {r.status_code} to a range request")
+            b = r.content
+            self.fetched += len(b)
+            if len(self._cache) > 64:
+                self._cache.clear()
+            self._cache[i] = b
+        return b
+
+    def read(self, n: int = -1) -> bytes:
+        if n is None or n < 0:
+            n = self.size - self.pos
+        n = max(0, min(n, self.size - self.pos))
+        out = bytearray()
+        while n > 0:
+            i, off = divmod(self.pos, self.chunk)
+            b = self._block(i)[off: off + n]
+            if not b:
+                break
+            out += b
+            self.pos += len(b)
+            n -= len(b)
+        return bytes(out)
+
+    def readinto(self, buf) -> int:
+        b = self.read(len(buf))
+        buf[: len(b)] = b
+        return len(b)
+
+
+@dataclass
+class BundleCode:
+    files: dict[str, str] = field(default_factory=dict)  # name -> text, what the model reads
+    listing: list[dict[str, Any]] = field(default_factory=list)  # every member: name, size, read or why not
+    notes: list[str] = field(default_factory=list)
+    complete: bool = True  # every code member of src/ was read
+
+    def chars(self) -> int:
+        return sum(len(t) for t in self.files.values())
+
+
+def _is_text(name: str) -> bool:
+    p = PurePosixPath(name)
+    return p.suffix.lower() in TEXT_SUFFIXES or p.name in ("Dockerfile", "Makefile", "requirements.txt")
+
+
+def _decode(raw: bytes) -> str | None:
+    if b"\x00" in raw[:8192]:
+        return None
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+
+
+def read_bundle_code(f) -> BundleCode:
+    """The code of a plain-tar bundle from a seekable file (``HttpRangeFile`` or a local file)."""
+    out = BundleCode()
+    head = f.read(512)
+    f.seek(0)
+    if head[:2] == b"\x1f\x8b" or head[257:262] != b"ustar":
+        out.complete = False
+        out.notes.append("the bundle is not a plain .tar: its code can only be read by unpacking all of it")
+        return out
+    budget = MAX_CODE_CHARS
+    try:
+        with tarfile.open(fileobj=f, mode="r:") as tf:
+            n = 0
+            for m in tf:
+                n += 1
+                if n > MAX_MEMBERS:
+                    out.complete = False
+                    out.notes.append(f"more than {MAX_MEMBERS} members: the rest was not listed")
+                    break
+                name = m.name.lstrip("./")
+                entry: dict[str, Any] = {"name": name, "size": m.size}
+                out.listing.append(entry)
+                if not m.isfile():
+                    entry["read"] = "not a regular file" if not m.isdir() else "directory"
+                    continue
+                in_src = name.startswith("src/") or "/" not in name
+                if name.startswith("wheels/") and name.endswith(".whl"):
+                    budget = _read_wheel(tf, m, name, entry, out, budget)
+                    continue
+                if not _is_text(name):
+                    entry["read"] = "not read (not a text file)"
+                    continue
+                if m.size > MAX_FILE_BYTES or m.size > budget:
+                    entry["read"] = "not read (too large)"
+                    if in_src:
+                        out.complete = False
+                    continue
+                src = tf.extractfile(m)
+                text = _decode(src.read(m.size)) if src is not None else None
+                if text is None:
+                    entry["read"] = "not read (binary)"
+                    if in_src and name.endswith(".py"):
+                        out.complete = False
+                    continue
+                out.files[name] = text
+                budget -= len(text)
+                entry["read"] = "read"
+    except ReviewUnavailable:
+        raise
+    except (tarfile.TarError, EOFError, OSError) as e:
+        out.complete = False
+        out.notes.append(f"the archive could not be read to the end ({type(e).__name__})")
+    return out
+
+
+def _read_wheel(tf: tarfile.TarFile, m: tarfile.TarInfo, name: str, entry: dict[str, Any], out: BundleCode,
+                budget: int) -> int:  # fmt: skip
+    if m.size > MAX_WHEEL_BYTES:
+        entry["read"] = "wheel, not opened (too large)"
+        return budget
+    src = tf.extractfile(m)
+    try:
+        z = zipfile.ZipFile(io.BytesIO(src.read(m.size) if src is not None else b""))
+    except zipfile.BadZipFile:
+        entry["read"] = "wheel, not a valid zip"
+        return budget
+    read = 0
+    for zi in z.infolist():
+        if zi.is_dir() or not _is_text(zi.filename) or zi.file_size > MAX_FILE_BYTES or zi.file_size > budget:
+            continue
+        text = _decode(z.read(zi))
+        if text is None:
+            continue
+        out.files[f"{name}!/{zi.filename}"] = text
+        budget -= len(text)
+        read += 1
+    entry["read"] = f"wheel, {read} text files read of {len(z.infolist())}"
+    return budget
+
+
+# --- the model's verdict -------------------------------------------------------------------------
+
+
+SCHEMA: dict[str, Any] = {
+    "title": "code_review",
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["verdict", "summary", "findings"],
+    "properties": {
+        "verdict": {"type": "string", "enum": list(VERDICTS)},
+        "summary": {"type": "string"},
+        "findings": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["file", "quote", "why"],
+                "properties": {"file": {"type": "string"}, "quote": {"type": "string"}, "why": {"type": "string"}},
+            },
+        },
+    },
+}
+
+
+@dataclass
+class ReviewResult:
+    verdict: str  # clean | gray | violation
+    summary: str
+    findings: list[dict[str, str]] = field(default_factory=list)  # verified quotes only
+    dropped: list[dict[str, str]] = field(default_factory=list)  # quotes not found in the files
+    notes: list[str] = field(default_factory=list)
+    model: str = REVIEW_MODEL
+    tokens_in: int = 0
+    tokens_out: int = 0
+    cost_usd: float = 0.0
+    listing: list[dict[str, Any]] = field(default_factory=list)
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+    @classmethod
+    def from_dict(cls, d: dict[str, Any]) -> ReviewResult:
+        return cls(**{k: d[k] for k in cls.__dataclass_fields__ if k in d})
+
+    def for_miner(self) -> str:
+        """What the miner reads in its status: the verdict's summary and each verified quote."""
+        lines = [self.summary.strip()]
+        for f in self.findings:
+            lines.append(f"- {f['file']}: \"{f['quote'].strip()[:300]}\" ({f['why'].strip()})")
+        return "\n".join(x for x in lines if x)
+
+
+def _norm(s: str) -> str:
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def verify_findings(findings: list[dict[str, str]], files: dict[str, str]) -> tuple[list, list]:
+    """Split the findings into those whose quote is in the named file (whitespace aside) and the rest."""
+    normed = {k: _norm(v) for k, v in files.items()}
+    ok, bad = [], []
+    for f in findings:
+        q = _norm(str(f.get("quote", "")))
+        text = normed.get(str(f.get("file", "")))
+        (ok if q and text is not None and q in text else bad).append(f)
+    return ok, bad
+
+
+def build_messages(code: BundleCode, rules: str) -> list[dict[str, str]]:
+    listing = "\n".join(f"{e['name']}\t{e['size']}\t{e.get('read', '')}" for e in code.listing)
+    parts = [f"## Every member of the bundle (name, bytes, read)\n\n{listing}"]
+    if code.notes:
+        parts.append("## Notes of the reader\n\n" + "\n".join(f"- {n}" for n in code.notes))
+    for name, text in code.files.items():
+        parts.append(f"## File: {name}\n\n```\n{text}\n```")
+    return [{"role": "system", "content": rules},
+            {"role": "user", "content": "\n\n".join(parts)}]  # fmt: skip
+
+
+class CodeReviewer:
+    """One review: the bundle's code to the model, its verdict checked against the files."""
+
+    def __init__(self, router: Any, *, model: str = REVIEW_MODEL, rules: str | None = None,
+                 http_client: Any = None):  # fmt: skip
+        self.router, self.model = router, model
+        self.rules = rules if rules is not None else RULES_PATH.read_text()
+        self.http_client = http_client
+
+    def read(self, url: str, size: int) -> BundleCode:
+        return read_bundle_code(HttpRangeFile(url, size, client=self.http_client))
+
+    def review_bundle(self, url: str, size: int) -> ReviewResult:
+        return self.review(self.read(url, size))
+
+    def review(self, code: BundleCode) -> ReviewResult:
+        if not code.files:
+            return ReviewResult("gray", "the bundle's code could not be read for the review",
+                                notes=list(code.notes), model=self.model, listing=code.listing)  # fmt: skip
+        from humanizer_eval.llm.openrouter import HIDDEN, pinned
+
+        try:
+            res = self.router.chat(self.model, build_messages(code, self.rules), max_tokens=MAX_OUTPUT_TOKENS,
+                                   temperature=0.0, json_schema=SCHEMA, policy=pinned(HIDDEN, ("anthropic",)),
+                                   purpose="detector-code-review")  # fmt: skip
+        except Exception as e:
+            raise ReviewUnavailable(f"the review model: {type(e).__name__}: {str(e)[:200]}") from e
+        d = res.json if isinstance(res.json, dict) else None
+        base = {"model": self.model, "tokens_in": res.prompt_tokens, "tokens_out": res.completion_tokens,
+                "cost_usd": res.cost_usd, "listing": code.listing}  # fmt: skip
+        if d is None or d.get("verdict") not in VERDICTS:
+            return ReviewResult("gray", "the review gave no readable verdict", notes=list(code.notes), **base)
+        ok, bad = verify_findings(list(d.get("findings") or []), code.files)
+        verdict, notes = d["verdict"], list(code.notes)
+        if verdict == "violation" and not ok:
+            verdict = "gray"
+            notes.append("a violation without one quote found in the files: decided by the owner")
+        if verdict == "clean" and not code.complete:
+            verdict = "gray"
+            notes.append("the code was not read in full: decided by the owner")
+        return ReviewResult(verdict, str(d.get("summary") or "")[:4000], ok, bad, notes, **base)
+
+
+def card_review_line(card: Any, model: str) -> bool:
+    """Whether the quote's card prices the review (a quote made before it was added is not charged)."""
+    return model in (card.raw.get("judges") or {})
+
+
+def dumps(r: ReviewResult) -> str:
+    return json.dumps(r.to_dict(), indent=1)

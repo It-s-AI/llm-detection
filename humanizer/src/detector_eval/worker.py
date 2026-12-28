@@ -5,13 +5,16 @@ bundle checks at the pinned commit (``_read_bundle``), copies and lost registrat
 parking for the owner and the restart recovery are inherited unchanged. One submission:
 
 1. the hold is open (``IntakeService`` opened it when the miner paid);
-2. the pod run: ``runner_for(sub).run(sub, period.items, ...)`` with the detector harness (``harness_detector``),
+2. the code review (DD-18, ``code_review.py``): before any pod, the bundle's code is read from the pinned
+   commit and reviewed by Claude Opus: clean goes on, a violation is closed with the verdict (the miner
+   pays the review), a gray zone waits for the owner (``scripts/detector_crown.py code-ok|code-reject``);
+3. the pod run: ``runner_for(sub).run(sub, period.items, ...)`` with the detector harness (``harness_detector``),
    saved (a restart never pays the pod twice);
-3. the score: the validator's reward over every word (``score_outputs``), per tier / mode / model (private);
-4. the crown: the paired bootstrap against the king's stored answers on the same texts (``crown_test``),
+4. the score: the validator's reward over every word (``score_outputs``), per tier / mode / model (private);
+5. the crown: the paired bootstrap against the king's stored answers on the same texts (``crown_test``),
    under the crown lock, against the king of that moment;
-5. the charge: the pod hours on the detector price card (``billing.finish``), the rest of the hold returned;
-6. a winner's bundle is copied to the **private** archive (encrypted; never published, DD-03) and the crown
+6. the charge: the pod hours (and the review) on the detector price card (``billing.finish``), the rest of the hold returned;
+7. a winner's bundle is copied to the **private** archive (encrypted; never published, DD-03) and the crown
    is applied at once (DD-04, owner 2026-12-17: presumption of innocence; the owner checks kings now and
    then and bans an abuser with ``scripts/detector_crown.py ban <hotkey>``). With ``require_review``
    (opt-in) the crown waits for the owner's review instead (``approve|reject <id>``). A crown that waited (its
@@ -47,6 +50,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from detector_eval.code_review import ReviewResult, ReviewUnavailable, card_review_line
 from detector_eval.context import DetectorPeriod
 from detector_eval.crown import crown_test
 from detector_eval.disclosure import public_verdict
@@ -83,6 +87,7 @@ class DetectorEnv:
     secret_key: bytes | None = None
     max_bundle_bytes: int = MAX_BUNDLE_BYTES
     bans_path: Path | None = None  # banned hotkeys (default: <king_state_path's dir>/banned.json)
+    code_review: Any = None  # DD-18: a ``CodeReviewer`` (``review_bundle(url, size)``); None: no review
 
 
 def scrub_workdir(workdir: Path) -> None:
@@ -373,6 +378,10 @@ class DetectorWorker(QueueWorker):
                 and not reg(row.hotkey, row.reg_block):  # fmt: skip
             self._give_up(row, store, "the hotkey lost its registration before the evaluation; nothing was charged")
             return {"submission_id": row.id, "state": "failed"}
+        if fresh and not row.owner_job and self.env.code_review is not None:
+            waiting = self._code_review_step(row, store)
+            if waiting is not None:
+                return waiting
         run = store.load_run(row.id)
         if run is None:
             # when the evaluation saw the texts: the reveal checks the manifest was on chain before (DD-17)
@@ -416,7 +425,8 @@ class DetectorWorker(QueueWorker):
             # decided on the exact verdict, kept in the private record (detector_eval/disclosure.py)
             public = public_verdict(verdict)
             started = (store.status(row.id) or {}).get("started_at")
-            record = {"started_at": started, "result": result, "crown": {**verdict.to_dict(), "king": king.submission_id,
+            review = (store.load_record(row.id) or {}).get("code_review")
+            record = {**({"code_review": review} if review else {}), "started_at": started, "result": result, "crown": {**verdict.to_dict(), "king": king.submission_id,
                                                   "decided_at": self._now()},
                       "run": {"status": run.status, "pod_seconds": run.pod_seconds, "reason": run.reason},
                       "crown_pending": crowned}  # fmt: skip
@@ -424,7 +434,9 @@ class DetectorWorker(QueueWorker):
             card = self.billing.card_for(row.id) if hasattr(self.billing, "card_for") else self.billing.card
             store.save_record(row.id, record)
             store.set_stage(row.id, row.hotkey, "archiving" if crowned else "done", **public)
-            st = make_statement(card, detector_words={}, judge_tokens={}, pod_hours=run.pod_seconds / 3600.0,
+            st = make_statement(card, detector_words={}, judge_tokens=self._review_tokens(card, review),
+                                # the pod at most its own part of the hold: the review's part pays the review
+                                pod_hours=min(run.pod_seconds / 3600.0, float(card.raw["lium"]["quote_hours"])),
                                 meta={"submission_id": row.id, "period_id": ctx.period_id})  # fmt: skip
             settlement = self.billing.finish(row.id, st)
             store.save_statement(row.id, {**st.to_dict(), "settlement": settlement})
@@ -440,6 +452,122 @@ class DetectorWorker(QueueWorker):
         labels = {i: ctx.gold[i]["labels"] for i in ids}
         return crown_test(word_table(ids, labels, king.outputs), word_table(ids, labels, outputs),
                           seed=ctx.seed, **self.env.crown_kw)  # fmt: skip
+
+    # --- the code review before the run (DD-18) -------------------------------------------------------
+    def _code_reviews(self) -> Path:
+        return self._state_dir() / "code_reviews"
+
+    @staticmethod
+    def _review_tokens(card: Any, review: dict[str, Any] | None) -> dict[str, tuple[int, int]]:
+        """The review's tokens for the statement, when the quote's card prices them (an older quote: free)."""
+        if not review or not review.get("result") or not card_review_line(card, review["result"]["model"]):
+            return {}
+        r = review["result"]
+        return {r["model"]: (int(r.get("tokens_in", 0)), int(r.get("tokens_out", 0)))}
+
+    def _code_review_step(self, row: Row, store: SubmissionStore) -> dict[str, Any] | None:
+        """None: the run may go on. Otherwise the submission waits (the owner, or our side) or is closed."""
+        rec = store.load_record(row.id) or {}
+        review = rec.get("code_review")
+        if review is None:
+            store.set_stage(row.id, row.hotkey, "code_review")
+            try:
+                res = self.env.code_review.review_bundle(self._pod_url(row), int(row.bundle_bytes or 0))
+            except ReviewUnavailable as e:
+                return self._review_unavailable(row, store, str(e))
+            except Exception as e:
+                log.exception("code review of %s crashed", row.id)
+                return self._review_unavailable(row, store, f"the review crashed ({type(e).__name__})")
+            review = {"result": res.to_dict(), "at": self._now(), "decision": None}
+            store.save_record(row.id, {**rec, "code_review": review})
+            log.info("code review of %s: %s", row.id, res.verdict)
+        res = ReviewResult.from_dict(review["result"])
+        decision = review.get("decision")
+        if decision == "ok" or (decision is None and res.verdict == "clean"):
+            return None
+        if decision == "reject" or (decision is None and res.verdict == "violation"):
+            return self._review_reject(row, store, res, review.get("comment") or "", by_owner=decision == "reject")
+        return self._review_wait(row, store, res)
+
+    def _review_unavailable(self, row: Row, store: SubmissionStore, why: str) -> dict[str, Any]:
+        """Our side: paused with a backoff (nothing charged), parked for the owner past ``max_pauses``."""
+        pauses = row.pauses + 1
+        if pauses > self.max_pauses:
+            return self._park(row, store, f"the code review stayed unavailable ({why})")
+        wait = min(self.pause_max_s, self.pause_base_s * 2 ** (pauses - 1))
+        self.queue.update(row.id, state="paused", pauses=pauses, retry_at=self._now() + wait)
+        self.queue.note(row.id, paused=f"code review: {why}")
+        store.set_stage(row.id, row.hotkey, "paused", reason="the code review is delayed on our side; it runs "
+                        "again by itself")  # fmt: skip
+        return {"submission_id": row.id, "state": "paused"}
+
+    def _review_wait(self, row: Row, store: SubmissionStore, res: ReviewResult) -> dict[str, Any]:
+        """A gray zone: the owner decides; the submission keeps its hold and its place, without a time limit."""
+        from humanizer_eval.period.crypto import write_private
+
+        d = self._code_reviews()
+        d.mkdir(parents=True, exist_ok=True)
+        p = d / f"{row.id}.json"
+        first = not p.exists()
+        write_private(p, json.dumps({"submission_id": row.id, "hotkey": row.hotkey, "name": row.name or "",
+                                     "repo": row.hf_repo, "commit": row.hf_revision, **res.to_dict()}, indent=1))
+        self.queue.update(row.id, state="paused", retry_at=self._now() + 86400.0, attempts=0)
+        self.queue.note(row.id, paused="code review: waiting for the owner's decision")
+        store.set_stage(row.id, row.hotkey, "code_review",
+                        reason="the automatic code review asked for a person to look at the code; the "
+                               "evaluation goes on after the decision, which you will read here")  # fmt: skip
+        if first:
+            quotes = "; ".join(f"{f['file']}: {f['quote'].strip()[:120]}" for f in res.findings[:3])
+            self._alert(f"detector code review of {row.id} ({row.hotkey}): gray zone. {res.summary[:600]} "
+                        f"{('Quotes: ' + quotes) if quotes else ''} Decide: scripts/detector_crown.py "
+                        f"code-ok {row.id} | code-reject {row.id} --reason \"...\"", dedupe=f"dcode-{row.id}")  # fmt: skip
+        return {"submission_id": row.id, "state": "paused"}
+
+    def _review_reject(self, row: Row, store: SubmissionStore, res: ReviewResult, comment: str, *,
+                       by_owner: bool) -> dict[str, Any]:  # fmt: skip
+        """Closed before the run: the miner pays the review only and reads the verdict in its own status."""
+        card = self.billing.card_for(row.id) if hasattr(self.billing, "card_for") else self.billing.card
+        review = (store.load_record(row.id) or {}).get("code_review")
+        st = make_statement(card, detector_words={}, judge_tokens=self._review_tokens(card, review), pod_hours=0.0,
+                            meta={"submission_id": row.id, "code_review": "rejected"})  # fmt: skip
+        settlement = self.billing.finish(row.id, st)
+        store.save_statement(row.id, {**st.to_dict(), "settlement": settlement})
+        verdict = res.for_miner()
+        if comment:
+            verdict = f"{verdict}\nFrom the subnet owner: {comment}".strip()
+        why = "the subnet owner decided after the code review" if by_owner else "the automatic code review"
+        store.set_stage(row.id, row.hotkey, "failed", charged_cents=settlement["charged_cents"],
+                        reason=f"refused before the run by {why}: the code breaks the detector rules "
+                               f"(docs/detector-miners.md, Rules). Only the review was charged.\n{verdict}")  # fmt: skip
+        self._close(row, "done", note="refused by the code review" + (" (owner)" if by_owner else ""))
+        with contextlib.suppress(FileNotFoundError):
+            p = self._code_reviews() / f"{row.id}.json"
+            p.rename(p.with_suffix(".rejected"))
+        if not by_owner:
+            self._alert(f"detector code review refused {row.id} ({row.hotkey}): {res.summary[:600]}",
+                        dedupe=f"dcode-{row.id}")  # fmt: skip
+        return {"submission_id": row.id, "state": "failed", "code_review": "violation"}
+
+    def code_review_decide(self, sid: str, ok: bool, comment: str = "") -> dict[str, Any]:
+        """The owner's decision on a gray zone (or on any review): the server's worker acts on it at once,
+        the run (``ok``) or the refusal with ``comment`` shown to the miner."""
+        row = self.queue.get(sid)
+        if row is None or row.state != "paused":
+            raise RuntimeError(f"{sid} is not waiting (state {row.state if row else None})")
+        store = self.env.store_for(row.period_id)
+        rec = store.load_record(sid) or {}
+        review = rec.get("code_review")
+        if review is None:
+            raise RuntimeError(f"{sid} has no code review")
+        review = {**review, "decision": "ok" if ok else "reject", "comment": comment, "decided_at": self._now()}
+        store.save_record(sid, {**rec, "code_review": review})
+        self.queue.update(sid, state="queued", retry_at=None, attempts=0, pauses=0)
+        self.queue.note(sid, paused=f"code review decided by the owner: {'ok' if ok else 'refused'}")
+        if ok:
+            with contextlib.suppress(FileNotFoundError):
+                p = self._code_reviews() / f"{sid}.json"
+                p.rename(p.with_suffix(".approved"))
+        return {"submission_id": sid, "decision": review["decision"]}
 
     # --- a winner: private archive, the owner's review, the crown ------------------------------------
     def _reviews(self) -> Path:
