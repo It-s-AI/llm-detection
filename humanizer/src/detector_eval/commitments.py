@@ -347,7 +347,7 @@ def verify_reveal(root: Path, *, chain: Any = None, notary_address: str | None =
     shards = _shard_names(seed, int(plan.get("pile_shards", 2)))
     if shards:
         ok.append(f"Pile shards drawn by the seed: {', '.join(shards)}")
-    rows = [json.loads(x) for x in (root / "rows.jsonl").read_text().splitlines() if x.strip()]
+    rows = [json.loads(x) for x in (root / "rows.jsonl").read_text().split("\n") if x.strip()]
     tiers = {m["name"]: t for t, v in cfg.get("proprietary_tiers", {}).items() for m in v["models"]}
     items, gold, m2 = assemble(rows, seed=seed, period_id=pid, tiers=tiers)
     check(

@@ -218,3 +218,19 @@ def test_king_baseline_refuses_a_run_without_valid_answers(tmp_path, monkeypatch
     store(good, "ok")
     assert cli.cmd_king_baseline(a) == 0
     assert KingOutputs(tmp_path / "state" / "kings", key).load("p0").submission_id == BASELINE_ID
+
+
+def test_a_text_with_unicode_line_separators_loads(tmp_path):
+    from detector_eval.period import assemble, builder_rows, load, write
+
+    texts = ["hello world foo", "a b c", "x\x85y z", "plain text here"]
+    rows = [{"text_auged": t, "auged_segmentation_labels": [0] * len(t.split()), "label": 0} for t in texts]
+    items, gold, man = assemble(rows, seed=1, period_id="d9")
+    assert len(items) == 4
+    write(tmp_path, items, gold, man, b"k" * 32)
+    items2, gold2 = load(tmp_path, b"k" * 32)
+    assert items2 == items and set(gold2) == {g["id"] for g in gold}
+    import json
+
+    (tmp_path / "rows.jsonl").write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows))
+    assert len([x for x in builder_rows(tmp_path, b"k" * 32).split("\n") if x]) == 4

@@ -24,6 +24,12 @@ def _jsonl(rows: list[dict[str, Any]]) -> bytes:
     return "".join(json.dumps(r, ensure_ascii=False, sort_keys=True) + "\n" for r in rows).encode()
 
 
+def lines(s: str) -> list[str]:
+    """JSONL lines split on ``\\n`` only: ``str.splitlines`` also splits on U+2028/U+2029/U+0085 and other
+    characters that ``json.dumps(ensure_ascii=False)`` leaves raw inside a text."""
+    return s.split("\n")
+
+
 def assemble(rows: list[dict[str, Any]], *, seed: int, period_id: str, tiers: dict[str, str] | None = None
              ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], dict[str, Any]]:  # fmt: skip
     """``tiers``: model name -> proprietary tier (frontier/mid/cheap); open-source models get ``open_source``."""
@@ -67,12 +73,12 @@ def write(out: Path, items, gold, manifest, key: bytes) -> None:
 def load(out: Path, key: bytes) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
     items = [
         json.loads(x)
-        for x in decrypt_at_rest(key, (out / "items.enc").read_bytes()).decode().splitlines()
+        for x in lines(decrypt_at_rest(key, (out / "items.enc").read_bytes()).decode())
         if x
     ]
     gold = [
         json.loads(x)
-        for x in decrypt_at_rest(key, (out / "gold.enc").read_bytes()).decode().splitlines()
+        for x in lines(decrypt_at_rest(key, (out / "gold.enc").read_bytes()).decode())
         if x
     ]
     return items, {g["id"]: g for g in gold}
@@ -84,9 +90,9 @@ def builder_rows(d: Path, key: bytes) -> str:
     are not JSON (a row cut off by a killed generator) are dropped. A resumed build and ``assemble`` both read
     this, so a build resumed after an ``assemble`` neither pays for the rows again nor loses them."""
     plain, enc = d / "rows.jsonl", d / "rows.jsonl.enc"
-    old = decrypt_at_rest(key, enc.read_bytes()).decode().splitlines() if enc.exists() else []
+    old = lines(decrypt_at_rest(key, enc.read_bytes()).decode()) if enc.exists() else []
     seen = set(old)  # a resumed build's plaintext starts with the encrypted rows (restored from them)
-    new = [x for x in plain.read_text().splitlines() if x not in seen] if plain.exists() else []
+    new = [x for x in lines(plain.read_text()) if x not in seen] if plain.exists() else []
     out = []
     for x in old + new:
         if not x.strip():

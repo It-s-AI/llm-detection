@@ -48,7 +48,7 @@ def assemble_period(d: Path, seed: int, period_id: str, key: bytes) -> dict:
     with the rows of a build resumed since (``builder_rows``). A leftover ``rows.jsonl.fetch`` goes too."""
     plain, enc = d / "rows.jsonl", d / "rows.jsonl.enc"
     text = builder_rows(d, key)
-    rows = [json.loads(x) for x in text.splitlines()]
+    rows = [json.loads(x) for x in text.split("\n") if x]
     cfg = load_config()
     tiers = {m["name"]: t for t, v in cfg["proprietary_tiers"].items() for m in v["models"]}
     items, gold, manifest = assemble(rows, seed=seed, period_id=period_id, tiers=tiers)
