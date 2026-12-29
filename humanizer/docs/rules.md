@@ -172,7 +172,7 @@ is used for tests only and never decides a crown.
 * **The same detector models.** If a detector vendor changes its model during a period (a new version
   string, or two control texts from H scoring differently), evaluations pause until H and the king are
   rescored by the new model.
-* **The GPU:** every run, the king's included, uses one NVIDIA H100 80GB HBM3 (SXM) GPU, or an NVIDIA H200
+* **The GPU:** every run, the king's included, uses one NVIDIA H100 80GB HBM3 (SXM) GPU, or an NVIDIA H200 / H200 NVL
   when no single H100 HBM3 can be rented; never the slower H100 PCIe. Your code must fit in 80 GB.
 
 LLM judges are not deterministic across different texts, but the same text always gets the same verdict
