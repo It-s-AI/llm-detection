@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import http.server
+import io
 import json
 import os
 import random
@@ -27,13 +28,27 @@ class _Handler(http.server.BaseHTTPRequestHandler):
     ranges = True
     fail_left: dict = {}  # noqa: RUF012
     status = 200
+    first_fail: list = []  # noqa: RUF012  # statuses for the first requests, in order (0: no answer)
+    expire_at: float | None = None  # requests that start later get 403 (a signed link)
+    requests: list = []  # noqa: RUF012
 
     def log_message(self, *a):
         pass
 
     def do_GET(self):
+        self.requests.append(self.headers.get("Range"))
+        if self.first_fail:
+            st = self.first_fail.pop(0)
+            if st == 0:
+                self.close_connection = True
+                return
+            self.send_error(st)
+            return
         if self.status != 200:
             self.send_error(self.status)
+            return
+        if self.expire_at is not None and time.time() > self.expire_at:
+            self.send_error(403)
             return
         rng = self.headers.get("Range")
         if rng and self.ranges:
@@ -61,15 +76,21 @@ class _Handler(http.server.BaseHTTPRequestHandler):
 def server(monkeypatch):
     monkeypatch.setenv("HUMEVAL_PFETCH_ALLOW_HTTP", "1")
 
-    def start(data: bytes, ranges=True, fail=None, status=200):
+    def start(
+        data: bytes, ranges=True, fail=None, status=200, first_fail=(), expire_at=None, path="bundle.tar"
+    ):
         h = type("H", (_Handler,), {"data": data, "ranges": ranges, "fail_left": dict(fail or {}),
-                                     "status": status})  # fmt: skip
+                                     "status": status, "first_fail": list(first_fail), "expire_at": expire_at,
+                                     "requests": []})  # fmt: skip
+        handlers.append(h)
         srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), h)
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         servers.append(srv)
-        return f"http://127.0.0.1:{srv.server_address[1]}/bundle.tar"
+        return f"http://127.0.0.1:{srv.server_address[1]}/{path}"
 
     servers: list = []
+    handlers: list = []
+    start.handlers = handlers
     yield start
     for s in servers:
         s.shutdown()
@@ -103,9 +124,54 @@ def test_too_big_is_63_before_any_byte(server, tmp_path):
 
 
 @pytest.mark.parametrize("status", [404, 403, 503])
-def test_an_http_error_reports_its_code(server, tmp_path, status):
+def test_an_http_error_reports_its_code(server, tmp_path, monkeypatch, status):
+    monkeypatch.setattr(pfetch.time, "sleep", lambda s: None)
     rc, _, code = _run(tmp_path, server(b"x", status=status))
     assert rc == 22 and code == str(status)
+    # a miner's 403/404 is final at once; a server error is asked again, as curl --retry 3 did
+    assert len(server.handlers[-1].requests) == (pfetch.RESOLVE_ATTEMPTS if status == 503 else 1)
+
+
+@pytest.mark.parametrize("first", [[503], [429, 502], [0, 504, 0]])
+def test_a_passing_error_on_the_first_request_is_retried(server, tmp_path, monkeypatch, first):
+    slept: list = []
+    monkeypatch.setattr(pfetch.time, "sleep", slept.append)
+    data = os.urandom(3 * 2**20)
+    rc, out, code = _run(tmp_path, server(data, first_fail=first), "--connections", "2")
+    assert rc == 0 and code == "206" and out.read_bytes() == data
+    assert slept[: len(first)] == [2, 4, 8][: len(first)]
+
+
+def test_the_signed_link_expiry_is_read_from_the_url():
+    assert pfetch._expires_at("https://cdn/x?Expires=1767000000&Signature=s") == 1767000000
+    assert pfetch._expires_at("https://s3/x?X-Amz-Date=20261229T120000Z&X-Amz-Expires=3600") == 1798549200
+    assert pfetch._expires_at("https://huggingface.co/u/r/resolve/abc/bundle.tar") is None
+
+
+def test_a_signed_link_near_its_expiry_reads_the_rest_over_one_connection(server, tmp_path, monkeypatch):
+    # the link expires 1.5 s after the start; ranges stop 1 s before that, one stream opened in time ends it
+    expires = time.time() + 1.5
+    monkeypatch.setattr(pfetch, "EXPIRY_MARGIN_S", 1.0)
+    data = os.urandom(40 * 2**20)
+    url = server(data, expire_at=expires, path=f"bundle.tar?Expires={int(expires) + 1}")
+    real_open = pfetch._open
+
+    def slow_open(*a, **k):  # ranges slow enough that the switch comes before the end
+        time.sleep(0.1)
+        return real_open(*a, **k)
+
+    monkeypatch.setattr(pfetch, "_open", slow_open)
+    f = pfetch.Fetcher(url, 1 << 30, 2, 2**20)
+    f.switch_at = expires - 1.0
+    out = io.BytesIO()
+    _, final, total, resp = f.resolve()
+    resp.close()
+    f.final_url = final
+    f.run_ranges(total, out)
+    assert out.getvalue() == data
+    reqs = server.handlers[-1].requests
+    a, b = (int(x) for x in reqs[-1].split("=", 1)[1].split("-"))
+    assert b == len(data) - 1 and b - a + 1 > 2**20 and a % 2**20 == 0  # the tail came in one request
 
 
 def test_no_answer_is_code_000(tmp_path, monkeypatch):
