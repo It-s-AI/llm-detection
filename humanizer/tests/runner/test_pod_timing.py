@@ -378,3 +378,28 @@ def test_the_miners_window_starts_with_its_run_and_is_bounded(tmp_path, monkeypa
         evaluate.SETUP_SECONDS + window - evaluate.POLL_SECONDS <= elapsed <= evaluate.SETUP_SECONDS + window
     )
     assert elapsed + 15 * 60 < 4 * 3600  # inside the pod's 4 h lifetime with the rent wait
+
+
+def test_a_worker_dying_of_an_unexpected_error_never_hangs_the_writer(server, tmp_path, monkeypatch):
+    calls = {"n": 0}
+    real = pfetch.Fetcher.get_range
+
+    def flaky(self, start, end):
+        calls["n"] += 1
+        if start == 2**20:
+            raise RuntimeError("unexpected")
+        return real(self, start, end)
+
+    monkeypatch.setattr(pfetch.Fetcher, "get_range", flaky)
+    data = os.urandom(3 * 2**20)
+    rc, out, _ = _run(tmp_path, server(data), "--connections", "2")
+    got = out.read_bytes()
+    assert rc == 18 and data.startswith(got) and len(got) <= 2**20  # in order, never past the gap
+
+
+def test_only_the_summary_line_counts_as_a_download(tmp_path):
+    d = tmp_path / "diag"
+    d.mkdir()
+    (d / "fetch.log").write_text("pfetch: range 0-1 failed: OSError\npfetch: rc=0 http=206 bytes=10 seconds=1 "
+                                 "MBps=0.0 connections=8 retries=1\n")  # fmt: skip
+    assert len(evaluate.stage_timings(d)["downloads"]) == 1
