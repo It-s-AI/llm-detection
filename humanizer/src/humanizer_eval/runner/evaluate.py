@@ -109,7 +109,9 @@ def get_fn(max_bytes: int) -> str:
   fi
   if [ $r -eq 90 ]; then
     # -f: an HTTP error writes nothing into the stream (only then can --retry start over cleanly)
-    curl -fsSL --proto =https --proto-redir =https --retry 3 --connect-timeout 30 --max-filesize {int(max_bytes)} \\
+    # a transfer stalled under 1 KB/s for 5 min ends (exit 28: ours) instead of waiting for the setup deadline
+    curl -fsSL --proto =https --proto-redir =https --retry 3 --connect-timeout 30 --speed-limit 1024 \\
+      --speed-time 300 --max-filesize {int(max_bytes)} \\
       -o /dev/fd/3 -w '%{{http_code}}' "$1" 3>&1 >/work/http_code 2>>/work/fetch.log; r=$?
   fi
   return $r
@@ -428,7 +430,7 @@ def stage_timings(diag: Path) -> dict[str, Any]:
         out["last_stage"] = marks[-1][0]
     with contextlib.suppress(OSError):
         for line in (diag / "fetch.log").read_text(errors="replace").splitlines():
-            if line.startswith("pfetch: "):
+            if line.startswith("pfetch: rc="):  # the summary line (not the retry notes)
                 kv = dict(p.split("=", 1) for p in line[8:].split() if "=" in p)
                 out.setdefault("downloads", []).append(
                     {k: kv[k] for k in ("rc", "bytes", "seconds", "MBps", "retries") if k in kv}
@@ -560,7 +562,7 @@ def run_pod_job(
         fetch = fetch_script(bundle_url, bundle_sha256 or "", archive_bytes=bundle_bytes)
     workdir.mkdir(parents=True, exist_ok=True)
     workdir.chmod(0o700)
-    for stale in ("result", "pod.json", "bundle_error.json", "infra_error.json", "build.log"):
+    for stale in ("result", "pod.json", "bundle_error.json", "infra_error.json", "build.log", "diag"):
         p = workdir / stale  # left by an earlier run in this workdir (a king re-runs in the same one)
         shutil.rmtree(p, ignore_errors=True) if p.is_dir() else p.unlink(missing_ok=True)
     (workdir / "in").mkdir(exist_ok=True)

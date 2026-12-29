@@ -192,9 +192,11 @@ class Fetcher:
                 start = i * self.chunk
                 try:
                     data = self.get_range(start, min(size, start + self.chunk) - 1)
-                except Fatal as e:
+                except BaseException as e:  # anything else too: the writer must never wait for a dead worker
                     with cond:
-                        state["error"] = state["error"] or e
+                        state["error"] = state["error"] or (
+                            e if isinstance(e, Fatal) else Fatal(EXIT_PARTIAL)
+                        )
                         cond.notify_all()
                     return
                 with cond:
