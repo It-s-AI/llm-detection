@@ -370,7 +370,9 @@ def test_a_pod_job_leaves_no_period_texts_or_outputs_in_plaintext(tmp_path, monk
             pass
 
         def run(self, script, timeout):
-            return subprocess.CompletedProcess([], 0, "0\n" if "DONE" in script else "", "")
+            if script == evaluate.POLL_CMD:
+                return subprocess.CompletedProcess([], 0, "D=0\nS=ours_collect\n", "")
+            return subprocess.CompletedProcess([], 0, "", "")
 
         def put(self, *a, **k):
             pass
