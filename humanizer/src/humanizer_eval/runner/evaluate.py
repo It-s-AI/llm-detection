@@ -504,13 +504,32 @@ DISK_SMALL = "pod disk too small"
 DISK_SLACK_BYTES = 16 << 30
 
 
-def disk_needed(bundle_bytes: int | None, *, stored: bool = False) -> int | None:
-    """Free bytes /work needs for a bundle of this size: its unpacked copy (up to 2x the archive: a gzip
-    one inflates), the archive itself only when it is ``stored`` on the pod first (one copied with scp; a
-    download streams straight into the unpacked copy) and slack; None when the size is unknown."""
+def disk_needed(bundle_bytes: int | None, *, stored: bool = False, gzip: bool = True) -> int | None:
+    """Free bytes /work needs for a bundle of this size: its unpacked copy (the archive's size for a plain
+    tar; up to 2x for a gzip one, which inflates; unknown counts as gzip), the archive itself only when it
+    is ``stored`` on the pod first (one copied with scp; a download streams straight into the unpacked copy)
+    and slack; None when the size is unknown. A plain 47 GB tar asked 103 GB and found no pod (2026-12-29)."""
     if not bundle_bytes or bundle_bytes <= 0:
         return None
-    return (3 if stored else 2) * int(bundle_bytes) + DISK_SLACK_BYTES
+    return ((2 if gzip else 1) + (1 if stored else 0)) * int(bundle_bytes) + DISK_SLACK_BYTES
+
+
+def bundle_is_gzip(bundle: Path | None = None, url: str | None = None) -> bool:
+    """Whether the archive starts with the gzip magic (its first two bytes; for a URL one range request).
+    Anything unknown or failed answers True: the larger disk is asked, never too little."""
+    try:
+        if bundle is not None:
+            with open(bundle, "rb") as f:
+                return f.read(2) == b"\x1f\x8b"
+        if url and url.startswith("https://"):
+            import httpx
+
+            r = httpx.get(url, headers={"Range": "bytes=0-1"}, follow_redirects=True, timeout=20)
+            if r.status_code in (200, 206):
+                return r.content[:2] == b"\x1f\x8b"
+    except Exception as e:
+        log.info("gzip probe failed (%s): the larger disk is asked", type(e).__name__)
+    return True
 
 
 def scrub_run_dir(workdir: Path) -> None:

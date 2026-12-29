@@ -404,6 +404,55 @@ def test_lium_runner_moves_on_from_a_pod_without_room(tmp_path, monkeypatch):
     assert seen == [("small", 36 << 30), ("big", 36 << 30)] and out.status == "ok"  # a download: 2x + slack
 
 
+def test_pods_without_room_are_not_attempts_and_are_remembered(tmp_path, monkeypatch):
+    """A plain tar asks 1x + slack; pods too small for it are tried past rent_attempts (each costs cents) and
+    not rented again for a bundle that size (sub-08e4ed94, 2026-12-29: 47 GB asked 103 GB, one small pod,
+    parked)."""
+    from humanizer_eval.evaluation.runners import EVAL_MACHINE, LiumRunner, Submission
+    from humanizer_eval.runner import evaluate
+    from humanizer_eval.runner.evaluate import PodJobResult
+
+    ids = ("s1", "s2", "s3", "s4", "big")
+    exs = [{"id": i, "machine_name": EVAL_MACHINE, "price_per_gpu": 3.5, "tier": "secure",
+            "reliability_score": 99, "available_gpu_count": 1, "gpu_count": 1} for i in ids]  # fmt: skip
+    seen = []
+
+    def fake_job(items, *, executor, need_bytes, **kw):
+        seen.append((executor["id"], need_bytes))
+        if executor["id"] != "big":
+            return PodJobResult("infra_error", f"{evaluate.DISK_SMALL}: 50 GB free, 63 GB needed", {}, {}, {},
+                                0.03, 60.0, tmp_path)  # fmt: skip
+        return PodJobResult("ok", "", {"a": "x"}, {}, {"exit": 0}, 0.1, 600.0, tmp_path)
+
+    monkeypatch.setattr(evaluate, "run_pod_job", fake_job)
+    monkeypatch.setattr(evaluate, "bundle_is_gzip", lambda bundle=None, url=None: False)
+
+    class Client:
+        def executors(self):
+            return exs
+
+    sub = Submission("s1", "hk", bundle_url="https://h/b", bundle_sha256="a" * 64, bundle_bytes=47 << 30)
+    run = LiumRunner(Client(), tmp_path / "k")
+    out = run.run(sub, [], 0, tmp_path)
+    assert out.status == "ok" and [i for i, _ in seen] == list(ids)
+    assert {n for _, n in seen} == {(47 << 30) + evaluate.DISK_SLACK_BYTES}  # a plain tar: 1x + slack
+    seen.clear()
+    assert run.run(sub, [], 0, tmp_path).status == "ok" and [i for i, _ in seen] == ["big"]  # small: skipped
+
+
+def test_disk_needed_by_archive_kind(tmp_path):
+    from humanizer_eval.runner import evaluate
+
+    assert evaluate.disk_needed(10 << 30, gzip=False) == (26 << 30)
+    assert evaluate.disk_needed(10 << 30, stored=True, gzip=False) == (36 << 30)
+    plain, gz = tmp_path / "a.tar", tmp_path / "a.tar.gz"
+    plain.write_bytes(b"sub" + b"\0" * 509)
+    gz.write_bytes(b"\x1f\x8b\x08" + b"\0" * 20)
+    assert evaluate.bundle_is_gzip(plain) is False and evaluate.bundle_is_gzip(gz) is True
+    assert evaluate.bundle_is_gzip(tmp_path / "missing") is True  # unknown: the larger disk
+    assert evaluate.bundle_is_gzip(url="http://plain-http/b.tar") is True
+
+
 # --- identical conditions for king and challenger (owner's requirement 2026-11-21) -----------------
 class FlakyGates(FakeGates):
     """The judge fails on output ``bad`` the first ``fails`` times it is asked."""

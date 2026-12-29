@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -182,6 +183,12 @@ def rank_executors(
                                      float(e["price_per_gpu"])))  # fmt: skip
 
 
+#: pods whose disk proved too small: tried for room at most this many per attempt (each costs a few cents)
+MAX_DISK_PROBES = 8
+#: how long an executor's small pod disk is remembered (it is the executor's volume, not a passing state)
+DISK_SEEN_TTL_S = 24 * 3600
+
+
 class LiumRunner:
     """One fresh pod per submission; the pod never holds keys or secrets (D-62).
 
@@ -209,11 +216,12 @@ class LiumRunner:
         self.max_hours = max_hours
         self.rank = rank or (lambda ex: rank_executors(ex, self.max_price, exact=EVAL_MACHINES))
         self.rent_attempts = rent_attempts
+        self._disk_seen: dict[str, tuple[int, float]] = {}  # executor id -> (free bytes its pod had, when)
         self.gpus = gpus
         self.harness_dir = harness_dir  # None: the humanizer's harness
 
     def run(self, sub: Submission, items: list[dict[str, Any]], seed: int, workdir: Path) -> RunOutput:
-        from humanizer_eval.runner.evaluate import DISK_SMALL, disk_needed, run_pod_job
+        from humanizer_eval.runner.evaluate import DISK_SMALL, bundle_is_gzip, disk_needed, run_pod_job
 
         if sub.bundle is not None:
             try:
@@ -228,7 +236,20 @@ class LiumRunner:
             return RunOutput("infra_error", {}, 0.0, "no suitable executor")
         tried: list[dict[str, Any]] = []
         size = sub.bundle.stat().st_size if sub.bundle is not None else sub.bundle_bytes
-        for ex in ranked[: self.rent_attempts]:
+        need = disk_needed(size, stored=sub.bundle is not None,
+                           gzip=bundle_is_gzip(sub.bundle, sub.bundle_url) if size else True)  # fmt: skip
+        # executors whose pod disk was seen too small for this need recently: not rented again for it
+        now = time.time()
+        known_small = {i for i, (free, ts) in self._disk_seen.items()
+                       if need and free < need and now - ts < DISK_SEEN_TTL_S}  # fmt: skip
+        ranked = [ex for ex in ranked if ex.get("id") not in known_small] or ranked
+        rents, probes = 0, 0
+        r, ex = None, ranked[0]
+        for ex in ranked:
+            # a pod too small for the bundle costs cents (deleted after the disk check) and is not an attempt:
+            # every ranked executor may be tried for room, at most MAX_DISK_PROBES of them
+            if rents >= self.rent_attempts or probes >= MAX_DISK_PROBES:
+                break
             r = run_pod_job(
                 items,
                 client=self.client,
@@ -239,7 +260,7 @@ class LiumRunner:
                 bundle=sub.bundle,
                 bundle_url=sub.bundle_url,
                 bundle_sha256=sub.bundle_sha256,
-                need_bytes=disk_needed(size, stored=sub.bundle is not None),
+                need_bytes=need,
                 bundle_bytes=size,
                 seed=seed,
                 time_limit_s=self.time_limit_s,
@@ -252,6 +273,13 @@ class LiumRunner:
             moved_on = ("rent failed", "rent refused", DISK_SMALL)
             if not (r.status == "infra_error" and r.reason.startswith(moved_on)):
                 break
+            if r.reason.startswith(DISK_SMALL):
+                probes += 1
+                m = re.search(r"(\d+) GB free", r.reason)
+                if m and ex.get("id"):
+                    self._disk_seen[ex["id"]] = (int(m.group(1)) << 30, time.time())
+            else:
+                rents += 1
         reason = r.reason
         if reason.startswith("rent refused") and any(t["reason"].startswith("rent failed") for t in tried):
             reason = "rent failed (an earlier executor's rent may have been billed); " + reason
