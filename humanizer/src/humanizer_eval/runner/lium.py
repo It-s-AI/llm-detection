@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import logging
 import re
 import secrets
 import threading
@@ -31,6 +32,8 @@ import httpx
 from humanizer_eval.budget import SpendLedger
 from humanizer_eval.detectors.http import HttpClient, RetryPolicy
 
+log = logging.getLogger(__name__)
+
 API = "https://lium.io/api"
 POD_PREFIX = "humeval-"
 PENDING = "pending:"  # registry key of a rent whose answer was lost (no pod id known yet)
@@ -44,6 +47,7 @@ _ALLOWED: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("GET", re.compile(r"^/executors$")),
     ("GET", re.compile(r"^/templates$")),
     ("POST", re.compile(r"^/executors/[0-9a-f-]{36}/rent$")),
+    ("POST", re.compile(r"^/executors/rent-by-spec$")),  # dry runs only (spec_pick): never rents
     ("POST", re.compile(r"^/pods/[0-9a-f-]{36}/schedule-removal$")),
     ("DELETE", re.compile(r"^/pods/[0-9a-f-]{36}$")),
 )
@@ -144,6 +148,46 @@ class LiumClient:
     def executors(self, **filters) -> list[dict[str, Any]]:
         out = self._request("GET", "/executors", params={"size": 500, **filters})
         return out if isinstance(out, list) else out.get("items", [])
+
+    def spec_pick(
+        self,
+        gpu_type: str,
+        *,
+        min_disk_gb: float,
+        max_price: float,
+        hours: int,
+        ssh_public_key: str,
+        template_id: str | None = None,
+    ) -> dict[str, Any] | None:
+        """The node Lium would rent for this spec (``rent-by-spec`` with ``dry_run``: nothing is rented), as
+        an executor dict (id, machine_name, price_per_gpu), or None when no node matches (409) or the call
+        fails. Lium knows the disk each node gives a pod (``min_disk_gb``), which a listing does not show."""
+        body: dict[str, Any] = {
+            "pod_name": "humeval-dry-run",
+            "gpu_type": gpu_type,
+            "gpu_count": 1,
+            "min_disk_gb": float(min_disk_gb),
+            "max_price_per_gpu_hour": float(max_price),
+            "docker_in_docker": True,
+            "termination_hours": int(hours),
+            "user_public_key": [ssh_public_key],
+            "dry_run": True,  # never False here: renting goes through rent() (ledger, registry, guards)
+        }
+        if template_id:
+            body["template_id"] = template_id
+        try:
+            out = self._request("POST", "/executors/rent-by-spec", json=body)
+        except Exception as e:  # 409 no_executor_matches_spec, or the API's trouble: no pick
+            log.info("lium spec pick %s >= %.0f GB: none (%s)", gpu_type, min_disk_gb, str(e)[:160])
+            return None
+        if not isinstance(out, dict) or not out.get("dry_run", True) or out.get("pod_id"):
+            log.error("lium spec pick answered like a rent: %s", str(out)[:300])  # must never happen
+            return None
+        ex = out.get("selected_executor") or {}
+        if not ex.get("id") or not ex.get("machine_name"):
+            return None
+        price = ex.get("price_per_gpu") or out.get("price_per_hour")
+        return {**ex, "price_per_gpu": float(price)} if price is not None else None
 
     def statement(self, pod_id: str) -> dict[str, Any]:
         return self._request("GET", f"/pods/{pod_id}/statement")

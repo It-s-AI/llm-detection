@@ -12,6 +12,7 @@ pays for the pod time used) or ``infra_error`` (our side failed; the hold is rel
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import subprocess
@@ -160,7 +161,7 @@ def _one_gpu_rentable(e: dict[str, Any]) -> bool:
 #: can be rented, else an H200 (as fast or faster, 141 GB). Never the slower H100 PCIe: with one time limit
 #: for everyone a run near the limit must not depend on which variant it drew. On 2026-11-26 every secure
 #: HBM3 node rented whole only (8 GPUs), so H200 is the fallback that keeps evaluations running.
-EVAL_MACHINES = ("NVIDIA H100 80GB HBM3", "NVIDIA H200")
+EVAL_MACHINES = ("NVIDIA H100 80GB HBM3", "NVIDIA H200", "NVIDIA H200 NVL")  # NVL: owner, 2026-12-29
 EVAL_MACHINE = EVAL_MACHINES[0]
 
 
@@ -183,6 +184,8 @@ def rank_executors(
                                      float(e["price_per_gpu"])))  # fmt: skip
 
 
+#: GPU types asked of Lium's spec pick (its gpu_type filter); the machine it picks must be in EVAL_MACHINES
+SPEC_GPU_TYPES = ("H100", "H200")
 #: pods whose disk proved too small: tried for room at most this many per attempt (each costs a few cents)
 MAX_DISK_PROBES = 8
 #: how long an executor's small pod disk is remembered (it is the executor's volume, not a passing state)
@@ -218,6 +221,31 @@ class LiumRunner:
         self._disk_seen: dict[str, tuple[int, float]] = {}  # executor id -> (free bytes its pod had, when)
         self.gpus = gpus
 
+    def _spec_picks(self, need: int, bad: Sequence[str]) -> list[dict[str, Any]]:
+        """Executors Lium picks for one GPU of each type with at least ``need`` bytes of pod disk (dry runs),
+        kept when they are machines we evaluate on, under our price, and not failed for this submission."""
+        pick = getattr(self.client, "spec_pick", None)
+        if pick is None:
+            return []
+        try:
+            from humanizer_eval.runner.evaluate import TEMPLATE_DIND
+
+            pub = Path(str(self.ssh_key) + ".pub").read_text().strip()
+        except OSError:
+            return []
+        out: list[dict[str, Any]] = []
+        for gpu in SPEC_GPU_TYPES:
+            gb = math.ceil(need / 1e9) + 1
+            ex = pick(gpu, min_disk_gb=gb, max_price=self.max_price, hours=self.max_hours,
+                      ssh_public_key=pub, template_id=TEMPLATE_DIND)  # fmt: skip
+            if not ex or ex.get("machine_name") not in EVAL_MACHINES or ex.get("id") in bad:
+                continue
+            dup = any(e["id"] == ex["id"] for e in out)
+            if float(ex.get("price_per_gpu", 1e9)) <= self.max_price and not dup:
+                out.append(ex)
+        pref = {m: i for i, m in enumerate(EVAL_MACHINES)}
+        return sorted(out, key=lambda e: (pref.get(e["machine_name"], 9), float(e["price_per_gpu"])))
+
     def run(self, sub: Submission, items: list[dict[str, Any]], seed: int, workdir: Path) -> RunOutput:
         from humanizer_eval.runner.evaluate import DISK_SMALL, bundle_is_gzip, disk_needed, run_pod_job
 
@@ -241,6 +269,12 @@ class LiumRunner:
         known_small = {i for i, (free, ts) in self._disk_seen.items()
                        if need and free < need and now - ts < DISK_SEEN_TTL_S}  # fmt: skip
         ranked = [ex for ex in ranked if ex.get("id") not in known_small] or ranked
+        # the nodes Lium itself picks for a pod with that much disk (a dry run per GPU type: nothing rented)
+        # go first; the ranked list stays the fallback when Lium has none or picks a machine we do not use
+        picks = self._spec_picks(need, ()) if need else []
+        if picks:
+            ids = {p["id"] for p in picks}
+            ranked = picks + [ex for ex in ranked if ex.get("id") not in ids]
         rents, probes = 0, 0
         r, ex = None, ranked[0]
         for ex in ranked:
