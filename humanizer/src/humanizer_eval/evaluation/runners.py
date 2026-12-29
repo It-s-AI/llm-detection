@@ -282,7 +282,7 @@ class LiumRunner:
         ranked = [ex for ex in ranked if ex.get("id") not in known_small] or ranked
         # the nodes Lium itself picks for a pod with that much disk (a dry run per GPU type: nothing rented)
         # go first; the ranked list stays the fallback when Lium has none or picks a machine we do not use
-        picks = self._spec_picks(need, ()) if need else []
+        picks = self._spec_picks(need, bad) if need else []
         if picks:
             ids = {p["id"] for p in picks}
             ranked = picks + [ex for ex in ranked if ex.get("id") not in ids]
