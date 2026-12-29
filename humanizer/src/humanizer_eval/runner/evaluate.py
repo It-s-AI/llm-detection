@@ -89,24 +89,57 @@ def inner_docker_cmd(seed: int, time_limit_s: int, *, gpus: bool = True, memory:
     return [*cmd, IMAGE]
 
 
+#: marks the stage the job is in (read at the deadline) and appends it with its time to /work/STAGES, which
+#: comes back to the orchestrator with every run (how long the download, the build and the run took)
+STAGE_FN = """stage() {
+  { echo "$1" > /work/STAGE; } 2>/dev/null || true
+  { echo "$1 $(date +%s)" >> /work/STAGES; } 2>/dev/null || true
+}
+"""
+
+
+def get_fn(max_bytes: int) -> str:
+    """Shell function ``get URL``: the body to stdout, the HTTP status to /work/http_code, curl's exit codes.
+    Parallel ranged download (runner/pfetch.py); curl over one connection where that script cannot run."""
+    return f"""get() {{
+  r=90
+  if [ -f /work/pfetch.py ] && command -v python3 >/dev/null; then
+    python3 /work/pfetch.py "$1" --max-bytes {int(max_bytes)} --code-file /work/http_code \\
+      --connections {PFETCH_CONNECTIONS} 2>>/work/fetch.log; r=$?
+  fi
+  if [ $r -eq 90 ]; then
+    # -f: an HTTP error writes nothing into the stream (only then can --retry start over cleanly)
+    curl -fsSL --proto =https --proto-redir =https --retry 3 --connect-timeout 30 --max-filesize {int(max_bytes)} \\
+      -o /dev/fd/3 -w '%{{http_code}}' "$1" 3>&1 >/work/http_code 2>>/work/fetch.log; r=$?
+  fi
+  return $r
+}}
+"""
+
+
 def pod_script(seed: int, time_limit_s: int, gpus: bool = True, grace_s: int = KILL_GRACE_S) -> str:
     inner = " ".join(shlex.quote(c) for c in inner_docker_cmd(seed, time_limit_s, gpus=gpus))
     kill_at = int(time_limit_s) + int(grace_s)
     gpu = "--gpus all " if gpus else ""
-    return f"""set -e
-# the stage the job is in (read at the deadline: past it in a stage of the miner's bundle, the run is his)
-echo ours_setup > /work/STAGE
+    return (
+        STAGE_FN
+        + get_fn(BASE_IMAGE_MAX_BYTES)
+        + f"""set -e
+# the stage the job is in (read at the deadline; /work/STAGES keeps every stage with its start time)
+stage ours_setup
 # room kept for our own report files whatever the miner's code writes (it can fill /work/out)
 fallocate -l 160M /work/.reserve 2>/dev/null || dd if=/dev/zero of=/work/.reserve bs=1M count=160 2>/dev/null
 infra() {{ rm -f /work/.reserve; printf '{{"error": "%s"}}\\n' "$1" > /work/infra_error.json; exit 0; }}
 (docker info >/dev/null 2>&1) || (nohup dockerd >/tmp/dockerd.log 2>&1 & sleep 8)
 if ! docker image inspect {BASE_IMAGE} >/dev/null 2>&1; then
-  curl -fsSL --retry 3 --retry-delay 5 --max-time 1800 -o /work/base.tar "{BASE_IMAGE_URL}" || infra base_download
+  stage ours_base_image
+  get "{BASE_IMAGE_URL}" > /work/base.tar || infra base_download
   echo "{BASE_IMAGE_SHA256}  /work/base.tar" | sha256sum -c --status || infra base_sha256
   docker load -i /work/base.tar >/work/load.log 2>&1 || infra base_load
   rm -f /work/base.tar
 fi
 # the legacy builder uses the loaded base as it is (never contacts a registry)
+stage ours_build
 DOCKER_BUILDKIT=0 docker build -q -t {IMAGE} /work/harness >/work/build.log 2>&1 || infra build
 # our pod must start a container and see its GPU before any miner code runs
 docker run --rm --network none {gpu}--entrypoint {"nvidia-smi" if gpus else "true"} {IMAGE} {"-L" if gpus else ""} \\
@@ -119,7 +152,7 @@ chown 65534:65534 /work/out
 : > /work/pod.json; : > /work/result/outputs.jsonl; : > /work/result/meta.json; : > /work/result/run.log
 : > /work/snap_outputs.jsonl
 set +e
-echo miner_run > /work/STAGE
+stage miner_run
 t0=$(date +%s)
 # what the miner's code had written at its time limit: a run that switched the alarm off gains nothing
 # (never blocks: no symlink, non-blocking open, so a FIFO swapped in by the miner yields nothing)
@@ -140,6 +173,7 @@ started=true
 case "$(docker inspect -f '{{{{.State.StartedAt}}}}' {JOB_CONTAINER} 2>/dev/null)" in ""|0001-*) started=false ;; esac
 docker rm -f {JOB_CONTAINER} >/dev/null 2>&1 || true
 rm -f /work/.reserve
+stage ours_collect
 over=false
 if [ $secs -gt {int(time_limit_s) + OVER_LIMIT_SLACK_S} ]; then over=true; else kill $snap 2>/dev/null; fi
 docker_failed=false
@@ -156,6 +190,7 @@ if [ "$over" = true ]; then
   cp /work/snap_outputs.jsonl /work/result/outputs.jsonl; fi
 tail -c 1048576 /work/inner.log > /work/result/run.log 2>/dev/null || true
 """
+    )
 
 
 @dataclass
@@ -232,6 +267,11 @@ def _ssh_target(pod: dict[str, Any]) -> tuple[str, str]:
 
 
 BUNDLE_PY = Path(__file__).resolve().parent / "bundle.py"  # stdlib only: runs on the pod as a script
+PFETCH_PY = Path(__file__).resolve().parent / "pfetch.py"  # stdlib only: runs on the pod as a script
+#: one curl connection to HF gave ~10 MB/s on Lium pods (2026-12-28); ranges over several go in parallel
+PFETCH_CONNECTIONS = 8
+#: the docker save of the base image is ~3-4 GB; this only bounds a wrong file
+BASE_IMAGE_MAX_BYTES = 20 * 1024**3
 POLL_SECONDS = 30
 #: /work on the pod's largest filesystem: on Lium the root overlay holds ~26 GB, the pod's volume at /root
 #: ~100-260 GB; a 30 GB bundle filled the root and stalled a miner's run (2026-12-01). The volume is a FUSE
@@ -255,7 +295,13 @@ WORKDIR_SETUP = (
     f">/dev/null 2>&1 || {{ umount /work 2>/dev/null; rm -f {WORKDIR_IMG}; }}; fi; "
     "df -B1 --output=avail /work | tail -1"
 )
-SETUP_SECONDS = 3600  # download (up to 50 GB), checks, image build, extraction; within the 3 h pod lifetime
+#: our setup before the miner's code starts: download (up to 50 GB) checked and unpacked in one pass, the base
+#: image, the build, the GPU probe. The miner's own window (its time limit, the kill grace, the slack and
+#: COLLECT_SECONDS) starts only when its run starts, so a slow pod never shortens it (owner, 2026-12-29:
+#: the limit is the same for everyone). 2 h + the window + the rent wait stay inside the 4 h pod lifetime.
+SETUP_SECONDS = 7200
+#: after the miner's container ends: kill, inspect, remove, copy the capped results
+COLLECT_SECONDS = 300
 
 
 #: what the pod-side checker's exit codes mean (runner/bundle.py, ``EXIT_*``): its verdict follows the HTTP
@@ -272,8 +318,10 @@ esac"""
 
 
 def _unpack_head() -> str:
-    return """set -u
-echo ours_download > /work/STAGE
+    return (
+        STAGE_FN
+        + """set -u
+stage ours_download
 # the bundle is unpacked as it streams in (checked member by member, its sha256 compared at the end), so a
 # failure removes what was unpacked first: a part that filled the disk would keep the error report out
 fail() { rm -rf /work/sub; printf '{"error": "%s"}\\n' "$1" > /work/bundle_error.json; exit 0; }
@@ -281,6 +329,7 @@ fail() { rm -rf /work/sub; printf '{"error": "%s"}\\n' "$1" > /work/bundle_error
 infra() { rm -rf /work/sub; printf '{"error": "%s", "http": "%s"}\\n' "$1" "$2" > /work/infra_error.json; exit 0; }
 rm -rf /work/sub && mkdir -p /work/sub
 """
+    )
 
 
 def _archive_flag(archive_bytes: int | None) -> str:
@@ -289,7 +338,8 @@ def _archive_flag(archive_bytes: int | None) -> str:
 
 
 def fetch_script(url: str, sha256: str, max_bytes: int = MAX_BUNDLE_BYTES, archive_bytes: int | None = None) -> str:
-    """Pod side: download a remote bundle and unpack it in ONE pass: curl streams into the checker
+    """Pod side: download a remote bundle and unpack it in ONE pass: the download (runner/pfetch.py, parallel
+    ranges written in order; curl where it cannot run) streams into the checker
     (runner/bundle.py), which hashes the bytes, checks every header before its member is written and
     compares the sha256 at the end. Nothing in /work/sub runs before that; a mismatch removes it.
 
@@ -297,7 +347,8 @@ def fetch_script(url: str, sha256: str, max_bytes: int = MAX_BUNDLE_BYTES, archi
     ends the job without running anything; the orchestrator reports it to the miner as a failed bundle.
     The archive itself is never stored on the pod. Measured 2026-12-14 on Lium: a 93 GB archive took
     ~78 min to download, hash twice and untar (four passes over a ~110 MB/s disk); one pass takes the
-    download's time, 30.4 GB in 5.5 min.
+    download's time, 30.4 GB in 5.5 min. In prod (2026-12-28) one connection got ~10 MB/s: a 47 GB bundle
+    needed ~80 min, so ranges go over PFETCH_CONNECTIONS connections.
     """
     if not (
         url.startswith("https://") and len(sha256) == 64 and all(c in "0123456789abcdef" for c in sha256)
@@ -305,9 +356,9 @@ def fetch_script(url: str, sha256: str, max_bytes: int = MAX_BUNDLE_BYTES, archi
         raise ValueError("bundle_url must be https and bundle_sha256 a lowercase hex sha256")
     return (
         _unpack_head()
-        + f"""# -f: an HTTP error writes nothing into the stream (only then can --retry start over cleanly)
-curl -fsSL --proto =https --proto-redir =https --retry 3 --connect-timeout 30 --max-filesize {int(max_bytes)} \\
-  -o /dev/fd/3 -w '%{{http_code}}' {shlex.quote(url)} 3>&1 >/work/http_code 2>/work/fetch.log \\
+        + get_fn(max_bytes)
+        + f""": > /work/fetch.log
+get {shlex.quote(url)} \\
   | python3 /work/inspect_bundle.py - --extract /work/sub --sha256 {sha256} --max-bytes {int(max_bytes)}{_archive_flag(archive_bytes)} \\
     > /work/bundle_info.json 2>/work/inspect.log
 ps=("${{PIPESTATUS[@]}}"); rc=${{ps[0]}}; prc=${{ps[1]}}
@@ -339,6 +390,60 @@ rm -f /work/bundle.tar
     )
 
 
+#: one ssh call per poll: the job's exit code (empty until it ends) and the stage it is in
+POLL_CMD = 'printf "D=%s\\nS=%s\\n" "$(cat /work/DONE 2>/dev/null)" "$(cat /work/STAGE 2>/dev/null)"'
+#: the stages whose start begins the miner's own window
+RUN_STAGES = ("miner_run", "ours_collect")
+#: our own logs of the run, size-capped, copied back with every run (also after a missed deadline)
+DIAG_CMD = (
+    "mkdir -p /work/diag; for f in STAGES fetch.log inspect.log; do "
+    "[ -f /work/$f ] && tail -c 65536 /work/$f > /work/diag/$f; done; "
+    "df -B1 --output=avail /work 2>/dev/null | tail -1 > /work/diag/df; true"
+)
+
+
+def _parse_poll(out: str) -> tuple[int | None, str]:
+    done, stage = None, ""
+    for line in out.splitlines():
+        if line.startswith("D=") and line[2:].strip().isdigit():
+            done = int(line[2:].strip())
+        elif line.startswith("S="):
+            stage = line[2:].strip()[:40]
+    return done, stage
+
+
+def stage_timings(diag: Path) -> dict[str, Any]:
+    """Seconds spent in each stage (from /work/STAGES) and the download's speed (pfetch's summary)."""
+    out: dict[str, Any] = {}
+    marks: list[tuple[str, int]] = []
+    with contextlib.suppress(OSError):
+        for line in (diag / "STAGES").read_text(errors="replace").splitlines()[-50:]:
+            name, _, ts = line.strip().partition(" ")
+            if ts.isdigit() and name.replace("_", "").isalnum():
+                marks.append((name[:40], int(ts)))
+    for (name, t), nxt in zip(marks, [*marks[1:], None], strict=False):
+        if nxt is not None:
+            out[f"{name}_s"] = out.get(f"{name}_s", 0) + max(0, nxt[1] - t)
+    if marks:
+        out["last_stage"] = marks[-1][0]
+    with contextlib.suppress(OSError):
+        for line in (diag / "fetch.log").read_text(errors="replace").splitlines():
+            if line.startswith("pfetch: "):
+                kv = dict(p.split("=", 1) for p in line[8:].split() if "=" in p)
+                out.setdefault("downloads", []).append(
+                    {k: kv[k] for k in ("rc", "bytes", "seconds", "MBps", "retries") if k in kv}
+                )
+    return out
+
+
+def _brief(timings: dict[str, Any]) -> str:
+    parts = [f"{k[:-2]} {v // 60} min" for k, v in timings.items() if k.endswith("_s") and isinstance(v, int)]
+    dl = timings.get("downloads") or []
+    if dl and dl[0].get("MBps"):
+        parts.append(f"download {dl[0]['MBps']} MB/s")
+    return f"; {', '.join(parts)}" if parts else ""
+
+
 @dataclass
 class PodJobResult:
     """What came back from the pod. ``status``: ``ok`` (harness ran; outputs may still be partial),
@@ -353,6 +458,8 @@ class PodJobResult:
     cost_usd: float | None
     seconds: float
     log_dir: Path
+    #: how long each stage took on the pod and how fast the download went (diagnostics, ours)
+    timings: dict[str, Any] = field(default_factory=dict)
 
 
 def _flat_meta(meta: dict[str, Any]) -> dict[str, Any]:
@@ -475,6 +582,7 @@ def run_pod_job(
         return PodJobResult("infra_error", f"{tag}: {type(e).__name__}: {e}", {}, {}, {}, None,
                             round(time.time() - t0, 1), workdir)  # fmt: skip
     status, reason, outputs, meta, podinfo = "infra_error", "", {}, {}, {}
+    timings: dict[str, Any] = {}
     try:
         live = None
         deadline = time.time() + 900
@@ -498,22 +606,29 @@ def run_pod_job(
         if bundle is not None:
             sess.put(bundle, "/work/bundle.tar", timeout=7200)
         sess.put(BUNDLE_PY, "/work/inspect_bundle.py")
+        sess.put(PFETCH_PY, "/work/pfetch.py")
         script = fetch + pod_script(seed, time_limit_s, gpus)
         launch = (f"cat > /work/run.sh <<'EOF_JOB'\n{script}\nEOF_JOB\n"
                   # DONE exists before the job: writing it after needs no new inode (the miner's code
                   # could use them all up through /out, and a missing DONE would look like our failure)
-                  ": > /work/DONE; : > /work/run.log; : > /work/STAGE\n"
+                  ": > /work/DONE; : > /work/run.log; : > /work/STAGE; : > /work/STAGES\n"
                   "nohup bash -c 'bash /work/run.sh > /work/run.log 2>&1; echo $? > /work/DONE' "
                   ">/dev/null 2>&1 &")  # fmt: skip
         sess.run(launch, timeout=120)
-        done, ssh_failures = None, 0
-        # our setup (download and unpack included), the miner's run (its limit plus the kill grace) and
-        # slack: the run can never go past it, so missing it is always ours
-        job_deadline = time.time() + time_limit_s + KILL_GRACE_S + OVER_LIMIT_SLACK_S + SETUP_SECONDS
-        while time.time() < job_deadline:
-            time.sleep(poll_seconds)
+        done, stage, ssh_failures = None, "", 0
+        # two deadlines: our setup (download, unpack, base image, build) gets SETUP_SECONDS from the launch;
+        # the miner's run gets its own full window from the moment we see it start, whatever our setup took
+        # (the limit is the same for everyone). Neither can be missed by the miner's code: missing one is ours.
+        run_window = time_limit_s + KILL_GRACE_S + OVER_LIMIT_SLACK_S + COLLECT_SECONDS
+        setup_deadline, run_deadline = time.time() + SETUP_SECONDS, None
+        while True:
+            deadline = run_deadline if run_deadline is not None else setup_deadline
+            left = deadline - time.time()
+            if left <= 0:
+                break
+            time.sleep(min(poll_seconds, left))
             try:
-                r = sess.run("cat /work/DONE 2>/dev/null || true", timeout=120)
+                r = sess.run(POLL_CMD, timeout=120)
                 if r.returncode == 255:  # ssh itself failed (refused, reset): the pod may be gone
                     raise subprocess.TimeoutExpired("ssh", 120)
                 ssh_failures = 0
@@ -522,13 +637,23 @@ def run_pod_job(
                 if ssh_failures >= 10:
                     raise RuntimeError("lost the pod (ssh failed 10 times in a row)") from None
                 continue
-            if r.stdout.strip().isdigit():
-                done = int(r.stdout.strip())
+            got_done, got_stage = _parse_poll(r.stdout or "")
+            stage = got_stage or stage
+            if got_done is not None:
+                done = got_done
                 break
-        stage = ""
+            if run_deadline is None and stage in RUN_STAGES:
+                # seen at most a poll after it started (later only past failed polls): bounded by the setup
+                # deadline, so the job always ends inside the pod's lifetime
+                run_deadline = min(time.time(), setup_deadline) + run_window
         if done is None:  # past the deadline: in whose stage?
             with contextlib.suppress(Exception):
-                stage = sess.run("cat /work/STAGE 2>/dev/null || true", timeout=60).stdout.strip()
+                stage = sess.run("cat /work/STAGE 2>/dev/null || true", timeout=60).stdout.strip() or stage
+        with contextlib.suppress(Exception):  # diagnostics only: never fails a run
+            sess.run(DIAG_CMD, timeout=60)
+            sess.get("/work/diag", workdir)
+            timings = stage_timings(workdir / "diag")
+            log.info("pod %s (%s): %s", pod.pod_id, purpose, json.dumps(timings, sort_keys=True))
         for remote in ("/work/result", "/work/pod.json", "/work/bundle_error.json", "/work/infra_error.json",
                        "/work/build.log"):  # fmt: skip
             # absent files are part of the classification below; a failed copy is tried again (ours)
@@ -556,7 +681,10 @@ def run_pod_job(
                 text = row["text"][:20000].encode("utf-8", errors="replace").decode("utf-8")
                 outputs[row["id"]] = text
         if done is None:
-            status, reason = "infra_error", f"job did not finish in time (stage {stage or '?'})"
+            status, reason = (
+                "infra_error",
+                f"job did not finish in time (stage {stage or '?'}{_brief(timings)})",
+            )
         elif ierr:  # the download, the disk, docker or the GPU failed on our side: nothing charged, retried
             status, reason = "infra_error", f"pod: {ierr.get('error')} (http {ierr.get('http', '-')})"
         elif berr:
@@ -598,7 +726,7 @@ def run_pod_job(
                     time.sleep(5)
         scrub_run_dir(workdir)  # outputs, meta and podinfo are read above; no plaintext stays on disk
     return PodJobResult(status, reason, outputs, meta, podinfo, cost, round(time.time() - t0, 1),
-                        workdir)  # fmt: skip
+                        workdir, timings)  # fmt: skip
 
 
 @dataclass

@@ -312,6 +312,8 @@ def test_a_pod_without_room_for_the_bundle_is_deleted_before_the_download(tmp_pa
 
         def run(self, script, timeout):
             ran.append(script)
+            if script == evaluate.POLL_CMD:
+                return subprocess.CompletedProcess([], 0, "D=0\nS=ours_collect\n", "")
             return subprocess.CompletedProcess([], 0, f"{30 << 30}\n", "")
 
         def put(self, *a, **k):

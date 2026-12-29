@@ -7,7 +7,7 @@ metric is in [`spec.md`](spec.md).
 ## 1. What you build
 
 A **bundle**: one `bundle.tar` with your code, its Python wheels and your weights. It runs on one GPU, an H100 80GB
-HBM3 or, when none can be rented, an H200 (fit your code in 80 GB), with **no network**, within 60 minutes, and is at most **50 GB**. The layout, the entrypoint contract
+HBM3 or, when none can be rented, an H200 (fit your code in 80 GB), with **no network**, within 60 minutes (counted from when your code starts: our download, checks and build never use your time), and is at most **50 GB**. The layout, the entrypoint contract
 (`humanize(items) -> list[str]`) and a complete working example are in
 [`examples/ref_humanizer`](../examples/ref_humanizer/README.md). Check your bundle locally before you pay:
 

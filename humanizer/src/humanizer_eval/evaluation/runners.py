@@ -260,6 +260,7 @@ class LiumRunner:
             "executor": ex.get("machine_name"),
             "price_per_hour": ex.get("price_per_gpu"),
             "pod": r.pod,
+            "pod_timings": r.timings,
             "attempts": tried,
         }
         # the miner pays the pod time of the run that happened, not our refused rents
