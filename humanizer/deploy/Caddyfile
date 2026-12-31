@@ -12,6 +12,16 @@ SERVER_ADDRESS {
 	request_body {
 		max_size 1MB
 	}
+	# the detector competition (scripts/detector_intake_server.py, :8033): validators read its leaderboard and
+	# anyone its periods at /v1/detector/...; miners use https://SERVER_ADDRESS/v1/detector as their API base
+	# (the prefix is stripped here; requests are signed over the path without it)
+	@detector_public path /v1/detector/leaderboard /v1/detector/periods /v1/detector/periods/*
+	handle @detector_public {
+		reverse_proxy 127.0.0.1:8033
+	}
+	handle_path /v1/detector/* {
+		reverse_proxy 127.0.0.1:8033
+	}
 	@api path /v1/*
 	handle @api {
 		reverse_proxy 127.0.0.1:8032

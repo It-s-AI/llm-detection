@@ -42,7 +42,9 @@ v5: `neurons/miner.py` earns nothing any more.
 ## The bundle
 
 `bundle.tar` (≤ 50 GB), pinned on Hugging Face by an on-chain commitment of `<repo>@<commit>`, exactly as in the
-humanizer competition (see `miners.md` for the commitment, signing and payment steps):
+humanizer competition (see `miners.md` for the commitment, signing and payment steps). The detector competition's
+API is `https://<evaluator>/v1/detector` (the humanizer's is `https://<evaluator>`): use it as `--api`, e.g.
+`python scripts/miner_submit.py --api https://<evaluator>/v1/detector ... info`.
 
 ```
 submission.json     {"name": "my-detector", "entrypoint": "detect:detect", "license": "MIT"}
