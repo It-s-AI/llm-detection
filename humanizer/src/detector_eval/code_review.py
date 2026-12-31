@@ -63,6 +63,14 @@ MAX_FETCH_BYTES = 512 * 2**20  # bytes read from the bundle's host for one revie
 MAX_FETCH_REQUESTS = 20_000  # range requests for one review
 MAX_OUTPUT_TOKENS = 32_000
 PYPI_URL = "https://pypi.org/pypi"
+# PEP 503 indexes whose files are public builds too (CUDA builds of torch & co.), looked up when PyPI has no
+# file of that name; an index without the project answers 403/404
+EXTRA_INDEXES = ("https://download.pytorch.org/whl",)
+# CUDA kernels published only as GitHub release assets (GitHub gives each asset's sha256): project -> repo
+GITHUB_RELEASES = {"flash-attn": "Dao-AILab/flash-attention", "causal-conv1d": "Dao-AILab/causal-conv1d",
+                   "mamba-ssm": "state-spaces/mamba"}  # fmt: skip
+GITHUB_API = "https://api.github.com"
+DATA_HEAD_BYTES = 16 * 1024  # a large text file outside the code (tokenizer, vocab): its head is read
 MAX_HASH_BYTES = 8 * 2**30  # wheel bytes hashed against PyPI in one review (on top of MAX_FETCH_BYTES)
 HASH_CHUNK = 8 * 2**20
 
@@ -81,25 +89,76 @@ class ReadLimit(Exception):
 _WHEEL_NAME = re.compile(r"^(?P<dist>[^-]+)-(?P<ver>[^-]+)(-\d[^-]*)?-[^-]+-[^-]+-[^-]+\.whl$")
 
 
-class PypiIndex:
-    """The sha256 and size PyPI publishes for a wheel's file name (``None``: no such file on PyPI). PyPI
-    unreachable is our side: ``ReviewUnavailable`` (the review is tried again later, never charged)."""
+_HREF = re.compile(r'<a\s[^>]*href="(?P<url>[^"#]+)#sha256=(?P<sha>[0-9a-fA-F]{64})"')
 
-    def __init__(self, client: Any = None, base: str = PYPI_URL):
+
+class PypiIndex:
+    """The sha256 (and size, -1 when the index does not give it) published for a wheel's file name: PyPI
+    first, then the ``extra`` PEP 503 indexes, then the official GitHub releases of a few CUDA-kernel
+    projects (``None``: no such file anywhere). An index unreachable is our
+    side: ``ReviewUnavailable`` (the review is tried again later, never charged)."""
+
+    def __init__(self, client: Any = None, base: str = PYPI_URL, extra: tuple[str, ...] = EXTRA_INDEXES,
+                 github: dict[str, str] | None = None):  # fmt: skip
         self.client, self.base = client, base.rstrip("/")
+        self.extra = tuple(x.rstrip("/") for x in extra)
+        self.github = dict(GITHUB_RELEASES if github is None else github)
         self._cache: dict[tuple[str, str], dict[str, tuple[str, int]]] = {}
+        self._simple: dict[tuple[str, str], dict[str, tuple[str, int]]] = {}
+        self._releases: dict[tuple[str, str], dict[str, tuple[str, int]]] = {}
+
+    def _release_files(self, dist: str, ver: str) -> dict[str, tuple[str, int]]:
+        """The assets of the release ``v<version>`` (local label dropped) of the project's official repo."""
+        repo = self.github.get(re.sub(r"[-_.]+", "-", dist).lower())
+        if repo is None:
+            return {}
+        key = (repo, ver.split("+")[0])
+        if key not in self._releases:
+            r = self._get(f"{GITHUB_API}/repos/{repo}/releases/tags/v{key[1]}")
+            if r.status_code == 404:
+                self._releases[key] = {}
+            elif r.status_code != 200:
+                raise ReviewUnavailable(f"GitHub releases of {repo}: HTTP {r.status_code}")
+            else:
+                try:
+                    self._releases[key] = {
+                        str(a["name"]): (str(a["digest"]).split(":", 1)[1].lower(), int(a["size"]))
+                        for a in r.json().get("assets") or []
+                        if str(a.get("digest") or "").startswith("sha256:")}  # fmt: skip
+                except (ValueError, KeyError, TypeError, AttributeError) as e:
+                    raise ReviewUnavailable(f"GitHub releases of {repo}: unreadable ({type(e).__name__})") from e
+        return self._releases[key]
+
+    def _get(self, url: str) -> Any:
+        if self.client is None:
+            import httpx
+
+            self.client = httpx.Client(follow_redirects=True, timeout=30.0)
+        try:
+            return self.client.get(url)
+        except Exception as e:
+            raise ReviewUnavailable(f"package index: {type(e).__name__}") from e
+
+    def _simple_files(self, index: str, dist: str) -> dict[str, tuple[str, int]]:
+        from urllib.parse import unquote
+
+        project = re.sub(r"[-_.]+", "-", dist).lower()
+        key = (index, project)
+        if key not in self._simple:
+            r = self._get(f"{index}/{project}/")
+            if r.status_code in (403, 404):
+                self._simple[key] = {}
+            elif r.status_code != 200:
+                raise ReviewUnavailable(f"package index {index}: HTTP {r.status_code}")
+            else:
+                self._simple[key] = {unquote(m["url"].rsplit("/", 1)[-1]): (m["sha"].lower(), -1)
+                                     for m in _HREF.finditer(r.text)}  # fmt: skip
+        return self._simple[key]
 
     def _files(self, dist: str, ver: str) -> dict[str, tuple[str, int]]:
         key = (dist.lower(), ver)
         if key not in self._cache:
-            if self.client is None:
-                import httpx
-
-                self.client = httpx.Client(follow_redirects=True, timeout=30.0)
-            try:
-                r = self.client.get(f"{self.base}/{dist}/{ver}/json")
-            except Exception as e:
-                raise ReviewUnavailable(f"PyPI: {type(e).__name__}") from e
+            r = self._get(f"{self.base}/{dist}/{ver}/json")
             if r.status_code == 404:
                 self._cache[key] = {}
             elif r.status_code != 200:
@@ -117,7 +176,14 @@ class PypiIndex:
         m = _WHEEL_NAME.match(filename)
         if m is None:
             return None
-        return self._files(m["dist"], m["ver"]).get(filename)
+        pub = self._files(m["dist"], m["ver"]).get(filename)
+        for index in self.extra:
+            if pub is not None:
+                break
+            pub = self._simple_files(index, m["dist"]).get(filename)
+        if pub is None:
+            pub = self._release_files(m["dist"], m["ver"]).get(filename)
+        return pub
 
 
 def _sha256_member(f, m: tarfile.TarInfo, allowance: list[int]) -> str | None:
@@ -148,11 +214,11 @@ def _pypi_wheel(f, m: tarfile.TarInfo, name: str, entry: dict[str, Any], pypi: P
     if pypi is None:
         return False
     pub = pypi.published(PurePosixPath(name).name)
-    if pub is None or pub[1] != m.size:
+    if pub is None or pub[1] not in (-1, m.size):
         return False
     if _sha256_member(f, m, allowance) != pub[0]:
         return False
-    entry["read"] = "wheel, identical to the PyPI file of this name (sha256 checked), not read"
+    entry["read"] = "wheel, identical to the published file of this name (sha256 checked), not read"
     return True
 
 
@@ -342,6 +408,10 @@ def read_bundle_code(f, pypi: PypiIndex | None = None) -> BundleCode:
                     if code:
                         out.complete = False
                     continue
+                suffix = PurePosixPath(name).suffix.lower()
+                if not in_src and not code and suffix not in PY_SUFFIXES and m.size > DATA_HEAD_BYTES:
+                    budget = _read_data_head(tf, m, name, entry, out, budget)
+                    continue
                 if m.size > MAX_FILE_BYTES or m.size + len(name.encode()) + FILE_OVERHEAD > budget:
                     entry["read"] = "not read (too large)"
                     if in_src or code:
@@ -371,6 +441,29 @@ def read_bundle_code(f, pypi: PypiIndex | None = None) -> BundleCode:
     if len(dups) > len(shown):
         out.notes.append(f"... and {len(dups) - len(shown)} more members in the archive more than once")
     return out
+
+
+def _read_data_head(tf: tarfile.TarFile, m: tarfile.TarInfo, name: str, entry: dict[str, Any],
+                    out: BundleCode, budget: int) -> int:  # fmt: skip
+    """A large text file outside the code (never imported: a tokenizer, a vocabulary, a config): its first
+    ``DATA_HEAD_BYTES`` are shown, enough to tell what it holds, and it does not make the review incomplete."""
+    cost = DATA_HEAD_BYTES + len(name.encode()) + FILE_OVERHEAD
+    if cost > budget:
+        entry["read"] = "not read (too large)"
+        return budget
+    src = tf.extractfile(m)
+    raw = src.read(DATA_HEAD_BYTES) if src is not None else b"\x00"
+    text = None
+    for cut in range(4):  # the head may end inside a UTF-8 character
+        text = _decode(raw[: len(raw) - cut])
+        if text is not None:
+            break
+    if text is None:
+        entry["read"] = "not read (binary)"
+        return budget
+    out.files[name] = text
+    entry["read"] = f"read, its first {len(raw)} bytes only (a data file, not code)"
+    return budget - len(text.encode()) - len(name.encode()) - FILE_OVERHEAD
 
 
 _UNZIP_ERRORS = (zipfile.BadZipFile, zlib.error, NotImplementedError, RuntimeError, ValueError, EOFError,

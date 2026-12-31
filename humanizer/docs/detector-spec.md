@@ -32,8 +32,9 @@ Statuses: **✅ accepted**, **🟡 default (can be changed)**, **⏳ decided by 
   option (the server's `--review`; `detector_crown.py approve|reject`).
 - **DD-18 ✅** (owner 2026-12-23, 2026-12-28) **Code review before the run** (`detector_eval/code_review.py`,
   `configs/detector_code_review.md`): the bundle's code is read from the pinned commit (range reads of the plain
-  tar: text files and small wheels, weights listed; a wheel identical to its PyPI file by sha256 is not read)
-  and reviewed by Claude Opus (OpenRouter pinned to Anthropic).
+  tar: text files and small wheels, weights listed; a wheel identical to its PyPI or PyTorch-index file by
+  sha256 is not read, a large data text file outside the code is shown by its head) and reviewed by Claude Opus
+  (OpenRouter pinned to Anthropic).
   clean → the run; violation → refused before the run, the verdict with its quotes in the miner's signed status,
   the owner told; gray → waits for the owner without a time limit (`detector_crown.py code-ok|code-reject`), the
   decision and comment shown to the miner. Quotes are checked verbatim (a violation without one is gray; code not

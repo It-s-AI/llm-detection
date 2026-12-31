@@ -84,8 +84,9 @@ with the same harness on a period you build yourself.
 files and small wheels; weights are only listed) and reviewed by **Claude Opus**. The code is sent to
 Anthropic through OpenRouter (pinned to Anthropic, no data collection); nothing else of the bundle leaves our
 host. Keep the bundle a plain `.tar` so its code can be read without downloading the weights. A wheel that is
-byte for byte the file of the same name on PyPI (checked against PyPI's sha256) is a public package as it is:
-it is not read. Ship public packages as the unmodified PyPI files; any other wheel is read if small, and a
+byte for byte the file of the same name on PyPI, the PyTorch index (download.pytorch.org) or the official GitHub
+release of flash-attn, causal-conv1d or mamba-ssm (checked against the published sha256) is a public package as
+it is: it is not read. Ship public packages as those unmodified files; any other wheel is read if small, and a
 large one that cannot be read sends the bundle to the gray zone.
 - **clean:** the evaluation goes on as usual;
 - **violation:** the submission is refused before the run; you read the verdict, with the lines it quotes,

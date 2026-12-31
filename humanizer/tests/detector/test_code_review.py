@@ -479,7 +479,7 @@ def test_a_big_wheel_identical_to_pypi_is_not_read_and_the_review_stays_complete
     pypi, calls = _pypi({BIG_NAME.split("/")[1]: BIG_WHEEL})
     code = read_bundle_code(io.BytesIO(tar), pypi=pypi)
     assert code.complete and not any(k.startswith(BIG_NAME) for k in code.files)
-    assert {e["name"]: e["read"] for e in code.listing}[BIG_NAME].startswith("wheel, identical to the PyPI file")
+    assert {e["name"]: e["read"] for e in code.listing}[BIG_NAME].startswith("wheel, identical to the published file")
     assert calls[0].endswith("/numpy/1.26.4/json")
     assert "src/detect.py" in code.files  # the miner's own code is still read
 
@@ -539,3 +539,75 @@ def test_the_hash_allowance_bounds_what_one_review_downloads(monkeypatch):
     monkeypatch.setattr(cr, "MAX_HASH_BYTES", len(BIG_WHEEL) - 1)
     pypi, _ = _pypi({BIG_NAME.split("/")[1]: BIG_WHEEL})
     assert not read_bundle_code(io.BytesIO(_tar({**NO_WHEELS, BIG_NAME: BIG_WHEEL})), pypi=pypi).complete
+
+
+def test_a_cuda_build_identical_to_the_pytorch_index_is_not_read(monkeypatch):
+    import hashlib
+
+    import httpx
+
+    import detector_eval.code_review as cr
+    from detector_eval.code_review import PypiIndex
+
+    monkeypatch.setattr(cr, "MAX_WHEEL_BYTES", 100)
+    fname = "torch-2.7.1+cu128-cp311-cp311-manylinux_2_28_x86_64.whl"
+    sha = hashlib.sha256(BIG_WHEEL).hexdigest()
+
+    def handler(req):
+        u = str(req.url)
+        if "pypi.org" in u:
+            return httpx.Response(200, json={"urls": [{"filename": "torch-2.7.1-cp311-cp311-manylinux_2_28_x86_64.whl",
+                                                       "size": 1, "digests": {"sha256": "0" * 64}}]})  # fmt: skip
+        if u.endswith("/whl/torch/"):
+            href = f"https://download-r2.pytorch.org/whl/cu128/{fname.replace('+', '%2B')}#sha256={sha}"
+            return httpx.Response(200, text=f'<a href="{href}" data-upload-time="x">{fname}</a>')
+        return httpx.Response(403)
+
+    pypi = PypiIndex(client=httpx.Client(transport=httpx.MockTransport(handler)))
+    tar = _tar({**NO_WHEELS, f"wheels/{fname}": BIG_WHEEL})
+    code = read_bundle_code(io.BytesIO(tar), pypi=pypi)
+    assert code.complete
+    assert not read_bundle_code(io.BytesIO(_tar({**NO_WHEELS, f"wheels/{fname}": BIG_WHEEL + b"\0"})), pypi=pypi).complete
+    other = "mystery-1.0-py3-none-any.whl"  # on no index (PyPI 200 without it, the PyTorch index 403)
+    assert not read_bundle_code(io.BytesIO(_tar({**NO_WHEELS, f"wheels/{other}": BIG_WHEEL})), pypi=pypi).complete
+
+
+def test_a_large_data_text_file_outside_the_code_is_shown_by_its_head():
+    from detector_eval.code_review import DATA_HEAD_BYTES
+
+    merges = ("#version: 0.2\n" + "Ġ t\n" * 200_000).encode()
+    code = read_bundle_code(io.BytesIO(_tar({**BUNDLE, "weights/merges.txt": merges})))
+    assert code.complete and len(code.files["weights/merges.txt"].encode()) <= DATA_HEAD_BYTES
+    assert code.files["weights/merges.txt"].startswith("#version")
+    big_src = b"x = 1\n" * 200_000  # the code itself is never cut to a head
+    assert not read_bundle_code(io.BytesIO(_tar({**BUNDLE, "src/big.py": big_src}))).complete
+    assert not read_bundle_code(io.BytesIO(_tar({**BUNDLE, "lib/big.py": big_src}))).complete
+
+
+def test_a_kernel_wheel_identical_to_its_official_github_release_is_not_read(monkeypatch):
+    import hashlib
+
+    import httpx
+
+    import detector_eval.code_review as cr
+    from detector_eval.code_review import PypiIndex
+
+    monkeypatch.setattr(cr, "MAX_WHEEL_BYTES", 100)
+    fname = "flash_attn-2.8.3+cu12torch2.7cxx11abiTRUE-cp311-cp311-linux_x86_64.whl"
+    seen = []
+
+    def handler(req):
+        u = str(req.url)
+        seen.append(u)
+        if u.endswith("/repos/Dao-AILab/flash-attention/releases/tags/v2.8.3"):
+            return httpx.Response(200, json={"assets": [{"name": fname, "size": len(BIG_WHEEL),
+                                  "digest": "sha256:" + hashlib.sha256(BIG_WHEEL).hexdigest()}]})  # fmt: skip
+        return httpx.Response(404)
+
+    pypi = PypiIndex(client=httpx.Client(transport=httpx.MockTransport(handler)))
+    assert read_bundle_code(io.BytesIO(_tar({**NO_WHEELS, f"wheels/{fname}": BIG_WHEEL})), pypi=pypi).complete
+    assert not read_bundle_code(io.BytesIO(_tar({**NO_WHEELS, f"wheels/{fname}": BIG_WHEEL[:-1] + bytes([BIG_WHEEL[-1] ^ 1])})),
+                                pypi=pypi).complete  # fmt: skip
+    seen.clear()  # a project not in the list never asks GitHub
+    read_bundle_code(io.BytesIO(_tar({**NO_WHEELS, "wheels/other-1.0+x-py3-none-any.whl": BIG_WHEEL})), pypi=pypi)
+    assert not any("api.github.com" in u for u in seen)
