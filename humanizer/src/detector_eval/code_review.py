@@ -12,8 +12,10 @@ Opus with the competition's rules (``configs/detector_code_review.md``). Three v
 
 Every quote of a finding is checked word for word against the files that were read: a finding whose quote
 is not found does not count, and a violation without one verified quote is a gray zone. A bundle whose
-code could not be read in full is never ``clean`` by the review alone. The miner pays the review (the
-tokens at the price card's rate), whatever the verdict.
+code could not be read in full is never ``clean`` by the review alone. A wheel whose bytes are those of the
+file of the same name on PyPI (its published sha256) is a public package as it is: it is listed as such and
+needs no reading, so the review reads only the miner's own code. The miner pays the review (the tokens at
+the price card's rate), whatever the verdict.
 
 The code goes to Anthropic (through OpenRouter, pinned to Anthropic, no data collection); nothing else of
 the bundle leaves the host, and nothing of the period's texts is ever in the prompt.
@@ -22,6 +24,7 @@ the bundle leaves the host, and nothing of the period's texts is ever in the pro
 from __future__ import annotations
 
 import codecs
+import hashlib
 import io
 import json
 import logging
@@ -59,6 +62,9 @@ MAX_LISTING_BYTES = 400_000  # the listing of members not read, in UTF-8 bytes (
 MAX_FETCH_BYTES = 512 * 2**20  # bytes read from the bundle's host for one review
 MAX_FETCH_REQUESTS = 20_000  # range requests for one review
 MAX_OUTPUT_TOKENS = 32_000
+PYPI_URL = "https://pypi.org/pypi"
+MAX_HASH_BYTES = 8 * 2**30  # wheel bytes hashed against PyPI in one review (on top of MAX_FETCH_BYTES)
+HASH_CHUNK = 8 * 2**20
 
 
 class ReviewUnavailable(RuntimeError):
@@ -67,6 +73,87 @@ class ReviewUnavailable(RuntimeError):
 
 class ReadLimit(Exception):
     """The bundle needs more transfer than one review allows: the rest is not read (the bundle's shape)."""
+
+
+# --- wheels published on PyPI ---------------------------------------------------------------------
+
+
+_WHEEL_NAME = re.compile(r"^(?P<dist>[^-]+)-(?P<ver>[^-]+)(-\d[^-]*)?-[^-]+-[^-]+-[^-]+\.whl$")
+
+
+class PypiIndex:
+    """The sha256 and size PyPI publishes for a wheel's file name (``None``: no such file on PyPI). PyPI
+    unreachable is our side: ``ReviewUnavailable`` (the review is tried again later, never charged)."""
+
+    def __init__(self, client: Any = None, base: str = PYPI_URL):
+        self.client, self.base = client, base.rstrip("/")
+        self._cache: dict[tuple[str, str], dict[str, tuple[str, int]]] = {}
+
+    def _files(self, dist: str, ver: str) -> dict[str, tuple[str, int]]:
+        key = (dist.lower(), ver)
+        if key not in self._cache:
+            if self.client is None:
+                import httpx
+
+                self.client = httpx.Client(follow_redirects=True, timeout=30.0)
+            try:
+                r = self.client.get(f"{self.base}/{dist}/{ver}/json")
+            except Exception as e:
+                raise ReviewUnavailable(f"PyPI: {type(e).__name__}") from e
+            if r.status_code == 404:
+                self._cache[key] = {}
+            elif r.status_code != 200:
+                raise ReviewUnavailable(f"PyPI: HTTP {r.status_code}")
+            else:
+                try:
+                    urls = r.json().get("urls") or []
+                    self._cache[key] = {str(u["filename"]): (str(u["digests"]["sha256"]).lower(), int(u["size"]))
+                                        for u in urls if u.get("filename") and (u.get("digests") or {}).get("sha256")}  # fmt: skip
+                except (ValueError, KeyError, TypeError, AttributeError) as e:
+                    raise ReviewUnavailable(f"PyPI: an unreadable answer ({type(e).__name__})") from e
+        return self._cache[key]
+
+    def published(self, filename: str) -> tuple[str, int] | None:
+        m = _WHEEL_NAME.match(filename)
+        if m is None:
+            return None
+        return self._files(m["dist"], m["ver"]).get(filename)
+
+
+def _sha256_member(f, m: tarfile.TarInfo, allowance: list[int]) -> str | None:
+    """The sha256 of a member's bytes read straight from ``f`` in chunks (the hashed bytes have their own
+    allowance per review); ``None`` past the allowance."""
+    if m.size > allowance[0]:
+        return None
+    allowance[0] -= m.size
+    pos = f.tell()
+    if hasattr(f, "max_bytes"):  # HttpRangeFile: the hashed bytes do not count against the code's cap
+        f.max_bytes += m.size
+        f.max_requests += m.size // HASH_CHUNK + 2
+    h, left = hashlib.sha256(), m.size
+    f.seek(m.offset_data)
+    while left > 0:
+        b = f.read(min(HASH_CHUNK, left))
+        if not b:
+            raise EOFError("the archive ends inside a wheel")
+        h.update(b)
+        left -= len(b)
+    f.seek(pos)
+    return h.hexdigest()
+
+
+def _pypi_wheel(f, m: tarfile.TarInfo, name: str, entry: dict[str, Any], pypi: PypiIndex | None,
+                allowance: list[int]) -> bool:  # fmt: skip
+    """Whether this wheel is, byte for byte, the PyPI file of its name (then it is not read)."""
+    if pypi is None:
+        return False
+    pub = pypi.published(PurePosixPath(name).name)
+    if pub is None or pub[1] != m.size:
+        return False
+    if _sha256_member(f, m, allowance) != pub[0]:
+        return False
+    entry["read"] = "wheel, identical to the PyPI file of this name (sha256 checked), not read"
+    return True
 
 
 # --- reading the bundle ----------------------------------------------------------------------------
@@ -198,9 +285,11 @@ def _member_name(name: str) -> str:
     return "/".join(p for p in PurePosixPath(name).parts if p != "/")
 
 
-def read_bundle_code(f) -> BundleCode:
-    """The code of a plain-tar bundle from a seekable file (``HttpRangeFile`` or a local file)."""
+def read_bundle_code(f, pypi: PypiIndex | None = None) -> BundleCode:
+    """The code of a plain-tar bundle from a seekable file (``HttpRangeFile`` or a local file). With
+    ``pypi``, a wheel identical to its PyPI file is listed as such and not read."""
     out = BundleCode()
+    allowance = [MAX_HASH_BYTES]
     head = f.read(512)
     f.seek(0)
     if head[:2] == b"\x1f\x8b" or head[257:262] != b"ustar":
@@ -242,7 +331,8 @@ def read_bundle_code(f) -> BundleCode:
                 code = PurePosixPath(name).suffix.lower() in CODE_SUFFIXES
                 if name.startswith("wheels/"):
                     if name.endswith(".whl"):
-                        budget = _read_wheel(tf, m, name, entry, out, budget)
+                        if not _pypi_wheel(f, m, name, entry, pypi, allowance):
+                            budget = _read_wheel(tf, m, name, entry, out, budget)
                     else:  # only wheels are installed; anything else there is code that was not read
                         entry["read"] = "not read (not a wheel)"
                         out.complete = False
@@ -432,13 +522,14 @@ class CodeReviewer:
     """One review: the bundle's code to the model, its verdict checked against the files."""
 
     def __init__(self, router: Any, *, model: str = REVIEW_MODEL, rules: str | None = None,
-                 http_client: Any = None):  # fmt: skip
+                 http_client: Any = None, pypi: PypiIndex | None = None):  # fmt: skip
         self.router, self.model = router, model
         self.rules = rules if rules is not None else RULES_PATH.read_text()
         self.http_client = http_client
+        self.pypi = pypi if pypi is not None else PypiIndex()
 
     def read(self, url: str, size: int) -> BundleCode:
-        return read_bundle_code(HttpRangeFile(url, size, client=self.http_client))
+        return read_bundle_code(HttpRangeFile(url, size, client=self.http_client), pypi=self.pypi)
 
     def review_bundle(self, url: str, size: int) -> ReviewResult:
         return self.review(self.read(url, size))

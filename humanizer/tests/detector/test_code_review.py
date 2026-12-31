@@ -439,3 +439,103 @@ def test_repeated_members_give_a_bounded_number_of_notes():
     assert not code.complete
     dup = [n for n in code.notes if "more than once" in n]
     assert len(dup) == MAX_DUPLICATE_NOTES + 1 and dup[-1].startswith("... and 10 more")
+
+
+# --- wheels identical to their PyPI file are not read (and not "code not read in full") ---------------
+
+
+def _pypi(files: dict[str, bytes], status: int = 200):
+    """A PyPI JSON API double: each wheel's published sha256 and size; ``status`` for every answer."""
+    import hashlib
+
+    import httpx
+
+    calls = []
+
+    def handler(req):
+        calls.append(str(req.url))
+        if status != 200:
+            return httpx.Response(status)
+        urls = [{"filename": n, "size": len(b), "digests": {"sha256": hashlib.sha256(b).hexdigest()}}
+                for n, b in files.items()]  # fmt: skip
+        return httpx.Response(200, json={"urls": urls})
+
+    from detector_eval.code_review import PypiIndex
+
+    return PypiIndex(client=httpx.Client(transport=httpx.MockTransport(handler))), calls
+
+
+BIG_WHEEL = _wheel({f"numpy/m{k}.py": f"V{k} = {k}\n" * 20 for k in range(30)})
+BIG_NAME = "wheels/numpy-1.26.4-cp312-cp312-manylinux_2_17_x86_64.whl"
+NO_WHEELS = {k: v for k, v in BUNDLE.items() if not k.startswith("wheels/")}
+
+
+def test_a_big_wheel_identical_to_pypi_is_not_read_and_the_review_stays_complete(monkeypatch):
+    import detector_eval.code_review as cr
+
+    monkeypatch.setattr(cr, "MAX_WHEEL_BYTES", 100)  # numpy & co. are far over the real limit
+    tar = _tar({**NO_WHEELS, BIG_NAME: BIG_WHEEL})
+    assert not read_bundle_code(io.BytesIO(tar)).complete  # without PyPI: gray, as before
+    pypi, calls = _pypi({BIG_NAME.split("/")[1]: BIG_WHEEL})
+    code = read_bundle_code(io.BytesIO(tar), pypi=pypi)
+    assert code.complete and not any(k.startswith(BIG_NAME) for k in code.files)
+    assert {e["name"]: e["read"] for e in code.listing}[BIG_NAME].startswith("wheel, identical to the PyPI file")
+    assert calls[0].endswith("/numpy/1.26.4/json")
+    assert "src/detect.py" in code.files  # the miner's own code is still read
+
+
+def test_a_wheel_that_differs_from_its_pypi_file_is_read_as_before(monkeypatch):
+    import detector_eval.code_review as cr
+
+    name = "wheels/mylib-1.0-py3-none-any.whl"
+    pypi, _ = _pypi({"mylib-1.0-py3-none-any.whl": _wheel({"mylib/__init__.py": "X = 2\n"})})
+    code = read_bundle_code(io.BytesIO(_tar(BUNDLE)), pypi=pypi)  # same size, other bytes
+    assert f"{name}!/mylib/__init__.py" in code.files and code.complete
+    monkeypatch.setattr(cr, "MAX_WHEEL_BYTES", 100)
+    pypi, _ = _pypi({BIG_NAME.split("/")[1]: BIG_WHEEL + b"\x00"})
+    assert not read_bundle_code(io.BytesIO(_tar({**NO_WHEELS, BIG_NAME: BIG_WHEEL})), pypi=pypi).complete
+
+
+def test_a_wheel_not_on_pypi_is_read_as_before():
+    pypi, _ = _pypi({}, status=404)
+    code = read_bundle_code(io.BytesIO(_tar(BUNDLE)), pypi=pypi)
+    assert "wheels/mylib-1.0-py3-none-any.whl!/mylib/__init__.py" in code.files and code.complete
+
+
+def test_pypi_unreachable_is_our_side_not_a_gray_verdict():
+    pypi, _ = _pypi({}, status=503)
+    with pytest.raises(ReviewUnavailable):
+        read_bundle_code(io.BytesIO(_tar(BUNDLE)), pypi=pypi)
+
+
+def test_hashing_a_wheel_over_http_does_not_eat_the_code_cap(monkeypatch):
+    import httpx
+
+    import detector_eval.code_review as cr
+    from detector_eval.code_review import HttpRangeFile
+
+    monkeypatch.setattr(cr, "MAX_WHEEL_BYTES", 100)
+    monkeypatch.setattr(cr, "HASH_CHUNK", 4096)
+    data = _tar({**NO_WHEELS, BIG_NAME: BIG_WHEEL})
+
+    def handler(req):
+        a, b = req.headers["Range"].split("=")[1].split("-")
+        return httpx.Response(206, content=data[int(a): int(b) + 1])
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    f = HttpRangeFile("https://hf.example/b.tar", len(data), client=client, chunk=1024)
+    read_bundle_code(f)  # without PyPI: what reading the code costs (the wheel is not opened)
+    cap = f.fetched + len(BIG_WHEEL) // 2  # hashing the wheel alone would go past it
+    f = HttpRangeFile("https://hf.example/b.tar", len(data), client=client, chunk=1024, max_bytes=cap)
+    pypi, _ = _pypi({BIG_NAME.split("/")[1]: BIG_WHEEL})
+    code = read_bundle_code(f, pypi=pypi)
+    assert code.complete and "src/detect.py" in code.files and f.fetched > cap
+
+
+def test_the_hash_allowance_bounds_what_one_review_downloads(monkeypatch):
+    import detector_eval.code_review as cr
+
+    monkeypatch.setattr(cr, "MAX_WHEEL_BYTES", 100)
+    monkeypatch.setattr(cr, "MAX_HASH_BYTES", len(BIG_WHEEL) - 1)
+    pypi, _ = _pypi({BIG_NAME.split("/")[1]: BIG_WHEEL})
+    assert not read_bundle_code(io.BytesIO(_tar({**NO_WHEELS, BIG_NAME: BIG_WHEEL})), pypi=pypi).complete

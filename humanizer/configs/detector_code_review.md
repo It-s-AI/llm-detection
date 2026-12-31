@@ -41,6 +41,7 @@ Answer only with the JSON object asked for:
   `why`: one sentence. For `clean`, an empty list.
 
 A large file whose name or size suggests a store of texts or hashes (and no model) is a reason for `gray` at
-least, and for `violation` when the code shows it is used to look texts up. Well-known public packages in
-`wheels/` (torch, transformers, numpy, ...) need no comment. Do not guess: when unsure between `clean` and a
+least, and for `violation` when the code shows it is used to look texts up. A wheel listed as identical to
+its PyPI file (sha256 checked) is that public package unchanged: it needs no comment and is not code you could
+not read. Well-known public packages in `wheels/` (torch, transformers, numpy, ...) need no comment. Do not guess: when unsure between `clean` and a
 problem, answer `gray`.
