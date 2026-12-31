@@ -18,8 +18,8 @@ Statuses: **✅ accepted**, **🟡 default (can be changed)**, **⏳ decided by 
   (`detection/validator/humanizer_mechanism.py`: `HUMANIZER_SHARE`, `DETECTOR_SHARE`, `combine`). A
   competition with no king to pay has its half **burned** (weight to the UID of the subnet owner's hotkey,
   the standard Bittensor burn); with no king in either, all of it is burned. The validator's default URL is
-  `/v1/detector/leaderboard`; the public key is pinned at deployment (`DETECTOR_PUBLIC_KEY`, empty until
-  then: the detector half is burned).
+  `/v1/detector/leaderboard`; the public key is pinned (`DETECTOR_PUBLIC_KEY`, 2026-12-31): while the
+  owner's baseline reigns or no leaderboard is served, the detector half is burned.
 - **DD-03 ✅ Closed source.** Only the owner sees the miners' detectors: the kings' code and weights are never
   published (unlike D-70), uncrowned bundles are not stored, the leaderboard shows hotkeys and scores
   only. A bundle must carry `MIT`, `Apache-2.0`, `BSD-3-Clause` or `OWNER-GRANT` (the right of the owner to

@@ -51,9 +51,9 @@ KING_SHARES: Tuple[float, ...] = (0.85, 0.10, 0.05)
 DEFAULT_PUBLIC_KEY = "68e3af98273b94279c06381deaaef3811723304f238478e489d7f95fc7d880cf"
 DEFAULT_URLS: Tuple[str, ...] = ("https://188.245.168.78/v1/leaderboard",)
 #: the public key of the detector leaderboard's signing key (<var>/keys/detector_leaderboard_ed25519.key on
-#: the evaluator): TO BE PINNED at deployment. Empty = the detector competition has no king to pay yet, and
-#: its half is burned.
-DETECTOR_PUBLIC_KEY = ""
+#: the evaluator, created 2026-12-31). While the owner's baseline reigns (or no leaderboard is served) the
+#: detector competition has no king to pay, and its half is burned.
+DETECTOR_PUBLIC_KEY = "a7a3b5eb2dfa4833c80831b5c2135fe0502781a27147b86920cf52395456e829"
 DETECTOR_URLS: Tuple[str, ...] = ("https://188.245.168.78/v1/detector/leaderboard",)
 
 
