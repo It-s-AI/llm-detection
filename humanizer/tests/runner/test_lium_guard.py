@@ -1,5 +1,6 @@
 import json
 import re
+import sys
 from pathlib import Path
 
 import httpx
@@ -188,3 +189,23 @@ def test_with_auto_top_up_a_positive_balance_is_enough_to_rent(tmp_path):
     fake.balance = 0.0
     with pytest.raises(GuardError, match="balance floor"):  # an empty account is still refused
         c.check_can_rent(3.75, 3)
+
+
+def test_a_failed_delete_of_a_pod_whose_id_contains_404_is_not_taken_as_gone(tmp_path, monkeypatch):
+    pid = "11111111-2222-3333-4404-555555555555"
+    monkeypatch.setattr(sys.modules[__name__], "NEW_ID", pid)
+    fake = FakeLium()
+    base = fake.handler
+
+    def handler(request):
+        if request.method == "DELETE":
+            return httpx.Response(502, text="bad gateway")
+        return base(request)
+
+    fake.handler = handler
+    c, _ = client(tmp_path, fake)
+    c.rent(EXEC, purpose="a", ssh_public_key="k")
+    with pytest.raises(RuntimeError):
+        c.delete(pid)
+    own = c.registry.load()[pid]
+    assert not own.removed and own.delete_failed  # reconcile() deletes it again

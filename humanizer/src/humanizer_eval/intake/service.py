@@ -129,8 +129,10 @@ class IntakeService:
         about: dict[str, Any]
         | None = None,  # shown in /v1/info: {"mode": "test", "network": ..., "netuid": ...}
         uid: Callable[[str], int | None] | None = None,  # hotkey -> UID (the public queue shows it)
+        king_run: Callable[[Any], Any] | None = None,  # PeriodContext -> the king's KingRun on it, or None
     ):
         self.uid = uid
+        self.king_run = king_run
         self.queue = queue
         self.billing = billing
         self.period = period
@@ -173,6 +175,7 @@ class IntakeService:
                 "max_evals_per_day": self.limits.max_evals_per_day,
                 "evals_last_24h": self._evals_last_24h(),
             },
+            "king_on_period": self.king_on_period(ctx),
             **self.about,
         }
 
@@ -380,7 +383,7 @@ class IntakeService:
         late = row.expires_ts is not None and now > row.expires_ts
         if self.billing.amount_due(row.quote_id) > 0:
             # never while the miner's TAO is on its way (a slow or paused bridge is not the miner's doing)
-            if late and not self._converting(row.hotkey):
+            if late and (now > row.expires_ts + LATE_GIVE_UP_S or not self._converting(row.hotkey)):
                 return self._expire(row)
             return row
         try:
@@ -472,6 +475,27 @@ class IntakeService:
                         "enqueued_ts": r.enqueued_ts, "started_ts": r.started_ts})  # fmt: skip
         out.sort(key=lambda x: (x["state"] != "running", x["enqueued_ts"] or 0.0))
         return {"queue": out}
+
+    def king_on_period(self, ctx: Any = None) -> dict[str, Any] | None:
+        """The bar of the period: the current king's score ``S`` on this period's inputs, from the king's run
+        here. A challenger is compared with exactly this run (paired, the same inputs), not with the king's
+        score at his coronation (``delta_s`` of /v1/kings), which was on another period. None: no run yet."""
+        if self.king_run is None:
+            return None
+        ctx = ctx or self.period()
+        try:
+            kr = self.king_run(ctx)
+        except Exception:
+            log.exception("king run of %s not readable", ctx.period_id)
+            return None
+        if kr is None:
+            return None
+        st = self.store_for(ctx.period_id).status(kr.record_id) if kr.record_id else None
+        s = (st or {}).get("S")
+        if s is None:  # the fixed baseline (no record) or a record without a score
+            return None
+        return {"period_id": ctx.period_id, "submission_id": kr.submission_id, "hotkey": kr.hotkey,
+                "S": s, "scored_at": (st or {}).get("updated_at")}  # fmt: skip
 
     def results(self, period_id: str | None = None, limit: int = 500) -> dict[str, Any]:
         """Finished submissions of a period (default: the current one), newest first: public scores only."""

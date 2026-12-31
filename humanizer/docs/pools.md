@@ -39,7 +39,7 @@ rest.
 
 ## Rebuilding `pool-ar-v8`
 
-About 1.5–2 h on 2 CPUs, ~10 GB of disk, free (no API key; a Hugging Face token only lifts rate limits).
+About 1.5 h on 2 CPUs (step 4 alone: 29 min), ~10 GB of disk, free (no API key; a Hugging Face token only lifts rate limits).
 Paths are relative to the repository root.
 
 ```bash
@@ -139,7 +139,18 @@ Rebuild of `pool-ar-v8` from scratch, 2026-12-12, on 2 CPUs, from the pinned rev
 - step 2: the downloads identical to the ones the pool was built from (both Hespress parquet files, all 18
   SaudiNewsNet days, the OpenAlex scan);
 - step 3: all 7 extra buckets identical (sha256 above);
-- step 4: the full build without a candidate cache — result pending, to be added here.
+- step 4: the full build without a candidate cache (every HF corpus streamed again, 29 min): 126,394 texts,
+  `content_sha256` and `text_sha256` **equal** to the fingerprints above — the same pool, text for text.
+
+Rebuild of `pool-full-v2` from scratch, 2026-12-14, from the pinned revisions (a fresh Hugging Face cache):
+all 40 sources streamed again, then the build: 320,021 texts, `content_sha256` and `text_sha256` **equal** to
+the fingerprints above. Two things to know when rebuilding on a small machine:
+
+- `reddit`, `hackernews` and `writingprompts` need more than ~5 GB of RAM in their worker; under a lower
+  memory limit the worker is killed and the build stops with `BrokenProcessPool`. Re-run with
+  `--reuse-candidates` on a machine with more memory (finished sources stay cached).
+- Do not build a source alone with `--sources <id>` and reuse its cached candidates in the full build: alone,
+  the source gets its genre's whole quota, its candidates are drawn differently and the pool will not match.
 
 The evaluator's `pool-ar-v8` and `pool-full-v2` have the fingerprints above (the evaluator's `pool-ar-v8` is
 byte-identical to the build: same `pool.parquet`).

@@ -401,7 +401,56 @@ def test_lium_runner_moves_on_from_a_pod_without_room(tmp_path, monkeypatch):
 
     sub = Submission("s1", "hk", bundle_url="https://h/b", bundle_sha256="a" * 64, bundle_bytes=10 << 30)
     out = LiumRunner(Client(), tmp_path / "k").run(sub, [], 0, tmp_path)
-    assert seen == [("small", 48 << 30), ("big", 48 << 30)] and out.status == "ok"
+    assert seen == [("small", 36 << 30), ("big", 36 << 30)] and out.status == "ok"  # a download: 2x + slack
+
+
+def test_pods_without_room_are_not_attempts_and_are_remembered(tmp_path, monkeypatch):
+    """A plain tar asks 1x + slack; pods too small for it are tried past rent_attempts (each costs cents) and
+    not rented again for a bundle that size (sub-08e4ed94, 2026-12-29: 47 GB asked 103 GB, one small pod,
+    parked)."""
+    from humanizer_eval.evaluation.runners import EVAL_MACHINE, LiumRunner, Submission
+    from humanizer_eval.runner import evaluate
+    from humanizer_eval.runner.evaluate import PodJobResult
+
+    ids = ("s1", "s2", "s3", "s4", "big")
+    exs = [{"id": i, "machine_name": EVAL_MACHINE, "price_per_gpu": 3.5, "tier": "secure",
+            "reliability_score": 99, "available_gpu_count": 1, "gpu_count": 1} for i in ids]  # fmt: skip
+    seen = []
+
+    def fake_job(items, *, executor, need_bytes, **kw):
+        seen.append((executor["id"], need_bytes))
+        if executor["id"] != "big":
+            return PodJobResult("infra_error", f"{evaluate.DISK_SMALL}: 50 GB free, 63 GB needed", {}, {}, {},
+                                0.03, 60.0, tmp_path)  # fmt: skip
+        return PodJobResult("ok", "", {"a": "x"}, {}, {"exit": 0}, 0.1, 600.0, tmp_path)
+
+    monkeypatch.setattr(evaluate, "run_pod_job", fake_job)
+    monkeypatch.setattr(evaluate, "bundle_is_gzip", lambda bundle=None, url=None: False)
+
+    class Client:
+        def executors(self):
+            return exs
+
+    sub = Submission("s1", "hk", bundle_url="https://h/b", bundle_sha256="a" * 64, bundle_bytes=47 << 30)
+    run = LiumRunner(Client(), tmp_path / "k")
+    out = run.run(sub, [], 0, tmp_path)
+    assert out.status == "ok" and [i for i, _ in seen] == list(ids)
+    assert {n for _, n in seen} == {(47 << 30) + evaluate.DISK_SLACK_BYTES}  # a plain tar: 1x + slack
+    seen.clear()
+    assert run.run(sub, [], 0, tmp_path).status == "ok" and [i for i, _ in seen] == ["big"]  # small: skipped
+
+
+def test_disk_needed_by_archive_kind(tmp_path):
+    from humanizer_eval.runner import evaluate
+
+    assert evaluate.disk_needed(10 << 30, gzip=False) == (26 << 30)
+    assert evaluate.disk_needed(10 << 30, stored=True, gzip=False) == (36 << 30)
+    plain, gz = tmp_path / "a.tar", tmp_path / "a.tar.gz"
+    plain.write_bytes(b"sub" + b"\0" * 509)
+    gz.write_bytes(b"\x1f\x8b\x08" + b"\0" * 20)
+    assert evaluate.bundle_is_gzip(plain) is False and evaluate.bundle_is_gzip(gz) is True
+    assert evaluate.bundle_is_gzip(tmp_path / "missing") is True  # unknown: the larger disk
+    assert evaluate.bundle_is_gzip(url="http://plain-http/b.tar") is True
 
 
 # --- identical conditions for king and challenger (owner's requirement 2026-11-21) -----------------
@@ -539,6 +588,19 @@ def test_fingerprint_covers_code_config_and_detectors():
     assert fp != scoring_fingerprint({**cfg, "g3": {"minor_base": 4}}, dets, {"n_boot": 2000})
     assert fp != scoring_fingerprint(cfg, dets, {"n_boot": 1000})
     assert fp != scoring_fingerprint(cfg, {k: v for k, v in dets.items() if k != "zerogpt"}, {"n_boot": 2000})
+
+
+def test_fingerprint_covers_the_modules_the_gates_import():
+    import ast
+
+    from humanizer_eval.evaluation.conditions import PKG, SCORING_MODULES
+
+    for gate in ("gates/judges.py", "gates/meaning.py", "gates/normalize.py"):
+        for node in ast.walk(ast.parse((PKG / gate).read_text())):
+            if isinstance(node, ast.ImportFrom) and (node.module or "").startswith("humanizer_eval."):
+                rel = node.module.removeprefix("humanizer_eval.").replace(".", "/") + ".py"
+                if rel.startswith(("gates/", "lang", "scoring/")):
+                    assert rel in SCORING_MODULES, f"{gate} imports {rel}, which decides levels"
 
 
 def test_canary_tolerance_absorbs_gptzeros_two_backends_only(monkeypatch):
@@ -933,3 +995,35 @@ def test_an_arabic_item_goes_through_g0_to_g3_with_arabic_rules():
     kinds = {p.split(":")[-1] for p, _ in llm.calls}
     assert {"injection", "recall", "precision", "style", "natural", "natural-swapped"} <= kinds
     assert all("Arabic" in system for _, system in llm.calls)
+
+
+def test_lium_runner_retries_a_failed_submission_on_another_executor(tmp_path, monkeypatch):
+    """Owner 2026-12-18: our pod failed after it was rented -> the one retry runs on another executor."""
+    from humanizer_eval.evaluation.runners import EVAL_MACHINE, LiumRunner, Submission
+    from humanizer_eval.runner import evaluate
+    from humanizer_eval.runner.evaluate import PodJobResult
+
+    exs = [{"id": i, "machine_name": EVAL_MACHINE, "price_per_gpu": 3.5, "tier": "secure",
+            "reliability_score": 99, "available_gpu_count": 1, "gpu_count": 1} for i in ("a", "b")]  # fmt: skip
+    seen = []
+
+    def fake_job(items, *, executor, **kw):
+        seen.append(executor["id"])
+        if executor["id"] == "a":
+            return PodJobResult("infra_error", "docker pull failed", {}, {}, {}, 0.5, 300.0, tmp_path)
+        return PodJobResult("ok", "", {"x": "y"}, {}, {"exit": 0}, 0.1, 600.0, tmp_path)
+
+    monkeypatch.setattr(evaluate, "run_pod_job", fake_job)
+
+    class Client:
+        def executors(self):
+            return exs
+
+    run = LiumRunner(Client(), tmp_path / "k")
+    work = tmp_path / "sub" / "run"
+    assert run.run(Submission("s1", "hk"), [], 0, work).status == "infra_error"
+    assert run.run(Submission("s1", "hk"), [], 0, work).status == "ok"
+    assert seen == ["a", "b"]  # not "a" again
+    exs.pop()  # only the failed one left: no rent at all
+    out = run.run(Submission("s1", "hk"), [], 0, work)
+    assert out.status == "infra_error" and "no suitable executor" in out.reason and seen == ["a", "b"]

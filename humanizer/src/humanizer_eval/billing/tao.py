@@ -157,6 +157,7 @@ class TaoRail:
         cfg: TaoConfig | None = None,
         now: Callable[[], float] = time.time,
         alert: Callable[[str], None] | None = None,
+        signer_lock: Path | str | None = None,
     ):
         if len(master_key) < 32:
             raise ValueError("the deposit master key needs 32 bytes")
@@ -168,7 +169,14 @@ class TaoRail:
         self.cfg = cfg or TaoConfig()
         self._now = now
         self._alert = alert or (lambda m: None)
-        self._lock = threading.RLock()
+        self._lock: Any = threading.RLock()
+        if signer_lock is not None:
+            # two processes signing with one treasury key (the humanizer's and the detector's intake) take
+            # nonces from the node's pending count: both could sign nonce N and one tx would be dropped (its
+            # row then stuck). Every step that signs runs under self._lock: held across processes too.
+            from humanizer_eval.runner.lium import _RegistryLock
+
+            self._lock = _RegistryLock(Path(signer_lock))
         with self._conn() as c:
             c.executescript(_SCHEMA)
             have = {row[1] for row in c.execute("PRAGMA table_info(refunds)")}
@@ -267,14 +275,26 @@ class TaoRail:
 
     def tao_for_cents(self, cents: int, price: float | None = None) -> int:
         """Wei of TAO to send so that ``cents`` arrive: x (1 + buffer) at the current rate, plus the
-        bridge's cost, rounded up to 0.0001 TAO."""
+        bridge's cost x (1 + buffer), rounded up to 0.0001 TAO; never less than what ``collect`` bridges (the
+        minimum bridge amount x (1 + buffer) plus its cost): the bridge's fee and gas may grow a little
+        between the quote and the TAO's arrival, and the amount must still clear the minimum then."""
         price = self.route.price() if price is None else price
         if not math.isfinite(price) or price <= 0:
             raise TaoError("no TAO price")
-        wei = cents / 100.0 * (1.0 + self.cfg.buffer) / price * WEI
-        wei += self.route.bridge_out_cost(int(wei))
+        k = 1.0 + self.cfg.buffer
+        net = cents / 100.0 * k / price * WEI
+        net = max(net, self.cfg.min_bridge_wei * k + RAO_WEI)
+
+        def cost(x: int) -> float:
+            return self.route.bridge_out_cost(x) * k
+
         step = WEI // 10_000
-        return int(math.ceil(wei / step) * step)
+        out = int(math.ceil((net + cost(int(net))) / step) * step)
+        for _ in range(3):  # the cost may grow with the amount
+            if out - cost(out) >= net:
+                break
+            out = int(math.ceil((net + cost(out)) / step) * step)
+        return out
 
     def incoming(self, hotkey: str) -> bool:
         """TAO of this hotkey on its way: a conversion in flight, or TAO on its deposit address not bridged
@@ -308,9 +328,11 @@ class TaoRail:
                 c.execute("UPDATE deposits SET checked_ts = ? WHERE hotkey = ?", (self._now(), hotkey))
                 busy = c.execute("SELECT 1 FROM inbound WHERE hotkey = ? AND stage = 'bridging'",
                                  (hotkey,)).fetchone()  # fmt: skip
-                reverted = c.execute(
-                    "SELECT COUNT(*) FROM inbound WHERE hotkey = ? AND stage = 'failed' AND note = ?",
-                    (hotkey, "bridge call reverted"),
+                reverted = c.execute(  # in a row: since the deposit's last bridge that went through
+                    "SELECT COUNT(*) FROM inbound WHERE hotkey = ? AND stage = 'failed' AND note = ? "
+                    "AND rowid > COALESCE((SELECT MAX(rowid) FROM inbound WHERE hotkey = ? "
+                    "AND stage NOT IN ('bridging', 'failed')), 0)",
+                    (hotkey, "bridge call reverted", hotkey),
                 ).fetchone()[0]
             if d is None:
                 raise TaoError(f"no deposit address for {hotkey}")

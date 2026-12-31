@@ -16,7 +16,10 @@ therefore enforces, in code, before any request is sent:
 from __future__ import annotations
 
 import contextlib
+import fcntl
 import json
+import logging
+import os
 import re
 import secrets
 import threading
@@ -31,6 +34,8 @@ import httpx
 from humanizer_eval.budget import SpendLedger
 from humanizer_eval.detectors.http import HttpClient, RetryPolicy
 
+log = logging.getLogger(__name__)
+
 API = "https://lium.io/api"
 POD_PREFIX = "humeval-"
 PENDING = "pending:"  # registry key of a rent whose answer was lost (no pod id known yet)
@@ -44,6 +49,7 @@ _ALLOWED: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("GET", re.compile(r"^/executors$")),
     ("GET", re.compile(r"^/templates$")),
     ("POST", re.compile(r"^/executors/[0-9a-f-]{36}/rent$")),
+    ("POST", re.compile(r"^/executors/rent-by-spec$")),  # dry runs only (spec_pick): never rents
     ("POST", re.compile(r"^/pods/[0-9a-f-]{36}/schedule-removal$")),
     ("DELETE", re.compile(r"^/pods/[0-9a-f-]{36}$")),
 )
@@ -72,12 +78,53 @@ class OwnPod:
     delete_failed: bool = False  # its run is over but the delete failed: reconcile() deletes it
 
 
+class _RegistryLock:
+    """A re-entrant lock held across processes (``flock`` on ``<registry>.lock``): every read-modify-write of
+    the registry file is one step, also between two processes renting into the same registry (a stale save
+    by one would otherwise drop a pod the other just recorded, and that pod could then never be deleted)."""
+
+    def __init__(self, path: Path):
+        self._path = path
+        self._local = threading.RLock()
+        self._depth = 0
+        self._fd: int | None = None
+
+    def __enter__(self) -> _RegistryLock:
+        self._local.acquire()
+        try:
+            if self._depth == 0:
+                fd = os.open(self._path, os.O_RDWR | os.O_CREAT, 0o600)
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_EX)
+                except BaseException:
+                    os.close(fd)
+                    raise
+                self._fd = fd
+            self._depth += 1
+        except BaseException:
+            self._local.release()
+            raise
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self._depth -= 1
+        if self._depth == 0 and self._fd is not None:
+            fd, self._fd = self._fd, None
+            with contextlib.suppress(OSError):
+                fcntl.flock(fd, fcntl.LOCK_UN)
+            os.close(fd)
+        self._local.release()
+
+
 class Registry:
     """Local record of pods created by THIS project (the only pods we may touch)."""
 
     def __init__(self, path: Path | str):
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
+
+    def lock(self) -> _RegistryLock:
+        return _RegistryLock(self.path.with_name(self.path.name + ".lock"))
 
     def load(self) -> dict[str, OwnPod]:
         if not self.path.exists():
@@ -106,14 +153,19 @@ class LiumClient:
         max_hours: int = 2,
         transport: httpx.BaseTransport | None = None,
         auto_topup: bool = False,
+        prefix: str = POD_PREFIX,
     ):
+        # each renting instance has its own registry AND its own pod-name prefix: its sweep at start and its
+        # guards then never touch another instance's pods (the humanizer's and the detector's intake)
+        self.prefix = prefix
         self.ledger = ledger
         self.registry = registry
         self.enabled = enabled
         self.floor_hours = floor_hours
         self.max_price_per_hour = max_price_per_hour
         self.max_concurrent = max_concurrent
-        self._rent_lock = threading.RLock()  # the check and the rent are one step; delete() re-enters it
+        # the check and the rent are one step; delete() re-enters it; held across processes (registry file)
+        self._rent_lock = registry.lock()
         self.max_hours = max_hours
         self.auto_topup = auto_topup
         self.http = HttpClient(
@@ -145,6 +197,46 @@ class LiumClient:
         out = self._request("GET", "/executors", params={"size": 500, **filters})
         return out if isinstance(out, list) else out.get("items", [])
 
+    def spec_pick(
+        self,
+        gpu_type: str,
+        *,
+        min_disk_gb: float,
+        max_price: float,
+        hours: int,
+        ssh_public_key: str,
+        template_id: str | None = None,
+    ) -> dict[str, Any] | None:
+        """The node Lium would rent for this spec (``rent-by-spec`` with ``dry_run``: nothing is rented), as
+        an executor dict (id, machine_name, price_per_gpu), or None when no node matches (409) or the call
+        fails. Lium knows the disk each node gives a pod (``min_disk_gb``), which a listing does not show."""
+        body: dict[str, Any] = {
+            "pod_name": "humeval-dry-run",
+            "gpu_type": gpu_type,
+            "gpu_count": 1,
+            "min_disk_gb": float(min_disk_gb),
+            "max_price_per_gpu_hour": float(max_price),
+            "docker_in_docker": True,
+            "termination_hours": int(hours),
+            "user_public_key": [ssh_public_key],
+            "dry_run": True,  # never False here: renting goes through rent() (ledger, registry, guards)
+        }
+        if template_id:
+            body["template_id"] = template_id
+        try:
+            out = self._request("POST", "/executors/rent-by-spec", json=body)
+        except Exception as e:  # 409 no_executor_matches_spec, or the API's trouble: no pick
+            log.info("lium spec pick %s >= %.0f GB: none (%s)", gpu_type, min_disk_gb, str(e)[:160])
+            return None
+        if not isinstance(out, dict) or not out.get("dry_run", True) or out.get("pod_id"):
+            log.error("lium spec pick answered like a rent: %s", str(out)[:300])  # must never happen
+            return None
+        ex = out.get("selected_executor") or {}
+        if not ex.get("id") or not ex.get("machine_name"):
+            return None
+        price = ex.get("price_per_gpu") or out.get("price_per_hour")
+        return {**ex, "price_per_gpu": float(price)} if price is not None else None
+
     def statement(self, pod_id: str) -> dict[str, Any]:
         return self._request("GET", f"/pods/{pod_id}/statement")
 
@@ -173,7 +265,7 @@ class LiumClient:
                 known_names = {v.name for v in pods.values() if not v.removed}
                 for p in listed:
                     pid, nm = p.get("id"), p.get("pod_name") or ""
-                    if pid and nm.startswith(POD_PREFIX) and pid not in known_ids:
+                    if pid and nm.startswith(self.prefix) and pid not in known_ids:
                         rid, est = open_res.get(nm, ("", 0.0))
                         pods[pid] = OwnPod(
                             pid, nm, str(p.get("executor_id") or ""), 0.0, 0, time.time(), rid, est
@@ -219,15 +311,24 @@ class LiumClient:
         live = {p.get("id") for p in listed}
         gone = [k for k in active if k not in live and not k.startswith(PENDING)]
         if gone:
-            pods = self.registry.load()
+            actual: dict[str, float] = {}
             for k in gone:
-                own = pods[k]
-                own.removed = True
                 with contextlib.suppress(Exception):
-                    own.actual_usd = float(self.statement(k).get("total"))
-                pods[k] = own
+                    actual[k] = float(self.statement(k).get("total"))
+            settle = []
+            with self._rent_lock:  # never a stale save over a rent made meanwhile (this or another process)
+                pods = self.registry.load()
+                for k in gone:
+                    own = pods.get(k)
+                    if own is None or own.removed:
+                        continue
+                    own.removed = True
+                    own.actual_usd = actual.get(k)
+                    pods[k] = own
+                    settle.append(own)
+                self.registry.save(pods)
+            for own in settle:
                 self._settle(own)
-            self.registry.save(pods)
         return gone
 
     def _set_pending(self, name: str, pod: OwnPod | None) -> None:
@@ -272,8 +373,8 @@ class LiumClient:
         if own is None:
             raise GuardError(f"pod {pod_id} was not created by this project; refusing to touch it")
         live = next((p for p in self.pods() if p.get("id") == pod_id), None)
-        if live is not None and not str(live.get("pod_name", "")).startswith(POD_PREFIX):
-            raise GuardError(f"pod {pod_id} name {live.get('pod_name')!r} lacks prefix {POD_PREFIX!r}")
+        if live is not None and not str(live.get("pod_name", "")).startswith(self.prefix):
+            raise GuardError(f"pod {pod_id} name {live.get('pod_name')!r} lacks prefix {self.prefix!r}")
         return own
 
     def check_can_rent(self, price_per_hour: float, max_hours: int) -> dict[str, float]:
@@ -340,7 +441,7 @@ class LiumClient:
             raise
         except Exception as e:  # the pre-rent check (balance, pods) failed: nothing was rented
             raise RentRefused(f"pre-rent check failed: {type(e).__name__}: {e}") from e
-        name = f"{POD_PREFIX}{re.sub(r'[^a-z0-9-]', '-', purpose.lower())[:20]}-{secrets.token_hex(3)}"
+        name = f"{self.prefix}{re.sub(r'[^a-z0-9-]', '-', purpose.lower())[:20]}-{secrets.token_hex(3)}"
         res = self.ledger.reserve(self.service, price * max_hours, ref=f"lium:{name}")
         # recorded before the request: a kill anywhere below leaves a record that _adopt_pending resolves
         # (the pod found by its name is deleted with this reservation; none within 15 min: released)
@@ -421,7 +522,8 @@ class LiumClient:
             try:
                 self._request("DELETE", f"/pods/{pod_id}")
             except RuntimeError as e:
-                if "404" not in str(e):
+                # only Lium's own 404 for this pod (the message carries the pod id, which may contain "404")
+                if not str(e).startswith(f"lium DELETE /pods/{pod_id}: HTTP 404:"):
                     with contextlib.suppress(Exception):
                         self.mark_delete_failed(pod_id)  # reconcile() (before every rent) deletes it again
                     raise

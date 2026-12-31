@@ -15,7 +15,7 @@ import argparse
 import json
 import sys
 
-PREFIX = "sn32-humanizer/1 "
+PREFIXES = ("sn32-humanizer/1 ", "sn32-detector/1 ")  # the two competitions' period remarks
 
 
 def main() -> int:
@@ -44,8 +44,8 @@ def main() -> int:
         )
         return 0
     text = sys.stdin.read().strip()
-    if not text.startswith(PREFIX) or len(text.encode()) > 1024:
-        raise SystemExit("refusing: not a sn32-humanizer remark (or longer than 1 KiB)")
+    if not text.startswith(PREFIXES) or len(text.encode()) > 1024:
+        raise SystemExit("refusing: not a sn32-humanizer or sn32-detector remark (or longer than 1 KiB)")
     call = st.substrate.compose_call(call_module="System", call_function="remark_with_event",
                                      call_params={"remark": text})  # fmt: skip
     r = st.sign_and_send_extrinsic(call, w, sign_with="coldkey", wait_for_inclusion=True,

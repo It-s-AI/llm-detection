@@ -47,6 +47,8 @@ docker run --rm --entrypoint pip -v /work/bundle/wheels:/w -v /work/bundle/requi
   {IMAGE} download -q -r /r.txt -d /w > /work/wheels.log 2>&1
 tar -cf /work/bundle.tar -C /work/bundle --exclude=./adapter --exclude=./train_log.json .
 du -sb /work/bundle.tar | cut -f1 > /work/bundle_bytes
+# pod_script runs what is in /work/sub (a miner's bundle is unpacked by the download stage)
+rm -rf /work/sub && mkdir -p /work/sub && tar -xf /work/bundle.tar -C /work/sub
 """
     return build + pod_script(seed, time_limit_s, gpus=True)
 

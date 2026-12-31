@@ -7,9 +7,10 @@ Before any challenger of a period runs, the king must have a run on that period'
 
 Outcomes of one evaluation:
 * done / failed (``evaluate_submission`` decided; money settled or released there);
-* paused (judges or detectors unavailable): retried later with backoff, the hold and outputs kept; after
-  ``max_pauses`` the owner gives up, the hold is released and nothing is charged;
-* our bug (any other exception): retried up to ``max_attempts``, then released like a pause give-up.
+* paused (our side: a pod, judges, detectors or Hugging Face failed): retried once (a pod on another
+  executor), the hold and outputs kept; a second failure parks it for the owner, who is alerted and resumes
+  it by hand (scripts/parked.py): no timed retry loop on a persistent problem (owner, 2026-12-18);
+* our bug (any other exception): retried once (``max_attempts``), then parked the same way.
 A restart puts a row left ``running`` back in the queue; saved outputs are reused, the pod is not rerun.
 """
 
@@ -50,7 +51,7 @@ log = logging.getLogger(__name__)
 CONDITIONS_FILE = "CONDITIONS_CHANGED"
 #: re-runs of a miner king that failed on our side before the owner is alerted; the retries go on with a
 #: backoff up to KING_RETRY_MAX_S (the king is never scored as failed for our failures)
-KING_MAX_FAILED_RUNS = 3
+KING_MAX_FAILED_RUNS = 2  # one retry, then stop and alert (owner, 2026-12-18)
 #: failures that rented no pod (a GPU shortage): they never use up a king re-run attempt
 NO_POD = ("rent refused", "no suitable executor", "executor list failed")
 
@@ -112,10 +113,12 @@ class QueueWorker:
         billing: Any,
         env: WorkerEnv,
         *,
-        max_attempts: int = 3,
-        # local retries only: 15 min, 30, 1 h, 2 h (about 4 h), then the submission is parked for the owner,
-        # who is alerted at the first pause and looks within hours
-        max_pauses: int = 4,
+        max_attempts: int = 2,
+        # one retry (in 15 min; a pod on another executor), then the submission is parked for the owner, who
+        # is alerted at the first pause (owner, 2026-12-18: at most ~$36 of pods per submission on our side)
+        max_pauses: int = 1,
+        # waits for the king's run before a crown is settled: free (no pod, nothing paid), kept as before
+        max_crown_waits: int = 4,
         pause_base_s: float = 900.0,
         pause_max_s: float = 2 * 3600.0,
         retry_s: float = 600.0,
@@ -129,6 +132,7 @@ class QueueWorker:
         self.env = env
         self.max_attempts = max_attempts
         self.max_pauses = max_pauses
+        self.max_crown_waits = max_crown_waits
         self.pause_base_s = pause_base_s
         self.pause_max_s = pause_max_s
         self.retry_s = retry_s
@@ -405,7 +409,8 @@ class QueueWorker:
             pauses = row.pauses + 1
             if pauses == 1:
                 self._alert(
-                    f"{row.id}: Hugging Face unavailable ({e}); retried for ~4 h", dedupe=f"hf-{row.id}"
+                    f"{row.id}: Hugging Face unavailable ({e}); retried once, then parked for you",
+                    dedupe=f"hf-{row.id}",
                 )
             if pauses > self.max_pauses:
                 return self._park(row, store, "Hugging Face stayed unavailable")
@@ -495,7 +500,7 @@ class QueueWorker:
         if waits == 1:
             self._alert(f"{row.id}: waits for us ({why}); retried with backoff",
                         dedupe=f"crownwait-{row.id}")  # fmt: skip
-        if waits > self.max_pauses:
+        if waits > self.max_crown_waits:
             return self._park(row, store, f"could not continue ({why})")
         wait = min(self.pause_max_s, self.pause_base_s * 2 ** (waits - 1))
         self.queue.update(row.id, state="paused", retry_at=self._now() + wait, pauses=row.pauses + 1)
@@ -721,8 +726,8 @@ class QueueWorker:
             self.queue.update(row.id, state="paused", pauses=pauses, retry_at=self._now() + wait)
             self.queue.note(row.id, paused=str(e))
             if pauses == 1:  # the owner hears of it at once, not after the retries
-                self._alert(f"evaluation {row.id} paused: {e}; retried for ~4 h, then parked for you",
-                            dedupe=f"paused-{row.id}")  # fmt: skip
+                self._alert(f"evaluation {row.id} paused: {e}; retried once (another executor), then "
+                            "parked for you", dedupe=f"paused-{row.id}")  # fmt: skip
             return {"submission_id": row.id, "state": "paused"}
         except InsufficientBalance:  # no hold: should not happen for a queued row
             self._give_up(row, store, "payment not found; nothing was charged")

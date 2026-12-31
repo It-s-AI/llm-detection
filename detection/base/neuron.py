@@ -201,7 +201,11 @@ class BaseNeuron(ABC):
         self.least_acceptable_version = "0.0.0"
 
         bt.logging.info(f"Parsing versions...")
-        response = requests.get(version_url)
+        try:  # on the weight-setting loop's path: a stalled read must never block it (the thread stays alive)
+            response = requests.get(version_url, timeout=(5, 10))
+        except Exception as e:
+            bt.logging.warning(f"Could not fetch versions: {e}")
+            return
         bt.logging.info(f"Response: {response.status_code}")
         if response.status_code == 200:
             content = response.text

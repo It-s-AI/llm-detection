@@ -33,6 +33,29 @@ def human_cache_path(pdir: Path, tag: str = CROWN_TAG) -> Path:
     return pdir / f"human_scores.{tag}.enc"
 
 
+def open_on_period(state: Path, pid: str, now: float | None = None) -> int:
+    """Evaluations still deciding on period ``pid``'s inputs (its reveal waits for them): queued, running or
+    paused, 'paused' too (a charged run waiting for its crown); a parked row that never ran there and was
+    not charged does not count (resumed, it moves to the current period)."""
+    q = state / "queue.sqlite"
+    if not q.exists():
+        return 0
+    now = time.time() if now is None else now
+    with sqlite3.connect(f"file:{q}?mode=ro", uri=True) as c:
+        rows = c.execute("SELECT id, state, retry_at FROM submissions WHERE state IN ('queued', 'running', "
+                         "'paused') AND period_id = ?", (pid,)).fetchall()  # fmt: skip
+    settled: set[str] = set()
+    b = state / "billing.sqlite"
+    parked = [sid for sid, st, retry in rows if st == "paused" and retry is not None and retry > now + 365 * 86400]
+    if parked and b.exists():
+        with sqlite3.connect(f"file:{b}?mode=ro", uri=True) as c:
+            settled = {sid for sid in parked if c.execute(
+                "SELECT 1 FROM holds WHERE status = 'settled' AND submission_id = ?", (sid,)).fetchone()}  # fmt: skip
+    gone = {sid for sid in parked if sid not in settled
+            and not (state / "periods" / pid / "submissions" / sid / "outputs.enc").exists()}  # fmt: skip
+    return len(rows) - len(gone)
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--state", type=Path, default=None, help="the intake state dir (queue, submissions)")
@@ -151,13 +174,7 @@ def main() -> int:
         return res.manifest
 
     def running(pid: str) -> int:
-        q = state / "queue.sqlite"
-        if not q.exists():
-            return 0
-        with sqlite3.connect(f"file:{q}?mode=ro", uri=True) as c:
-            # 'paused' too: a charged run waiting for its crown is still deciding on this period's inputs
-            return int(c.execute("SELECT COUNT(*) FROM submissions WHERE state IN ('queued', 'running', 'paused') "
-                                 "AND period_id = ?", (pid,)).fetchone()[0])  # fmt: skip
+        return open_on_period(state, pid)
 
     def revealer(pid: str) -> dict:
         from humanizer_eval.evaluation.context import load_human_scores

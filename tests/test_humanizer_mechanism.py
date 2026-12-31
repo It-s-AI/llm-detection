@@ -74,7 +74,7 @@ def vec(**by_uid):
 
 
 def test_shares_are_constants_of_the_code():
-    assert hm.HUMANIZER_SHARE == 0.35 and hm.KING_SHARES == (0.85, 0.10, 0.05)
+    assert hm.HUMANIZER_SHARE == 0.5 and hm.DETECTOR_SHARE == 0.5 and hm.KING_SHARES == (0.85, 0.10, 0.05)
     assert not hasattr(hm, "BURN_KEY")
 
 
@@ -94,7 +94,6 @@ def test_missing_and_deregistered_slots_go_to_the_current_king():
 def test_no_king_means_detection_only():
     assert board({"https://a": envelope([])}).dense(HOTKEYS) is None  # the owner's baseline reigns
     assert board({"https://a": envelope(["5Fgone"])}).dense(HOTKEYS) is None
-    assert hm.blend([0.0, 1.0, 1.0, 0.0], None) == [0.0, 1.0, 1.0, 0.0]
 
 
 def test_never_a_valid_leaderboard_means_detection_only():
@@ -167,22 +166,6 @@ def test_an_old_schema_with_weights_is_refused():
         hm.verify_envelope(env, PUB, netuid=32, now=T0)
 
 
-def test_blend_is_65_35():
-    det = [0.0, 2.0, 1.0, 1.0]  # validator scores, not normalized
-    hum = [0.0, 0.10, 0.85, 0.05]
-    out = hm.blend(det, hum)
-    assert sum(out) == pytest.approx(1.0)
-    assert out == pytest.approx([0.0, 0.325 + 0.035, 0.1625 + 0.2975, 0.1625 + 0.0175])
-    assert sum(o - 0.65 * d / 4 for o, d in zip(out, det)) == pytest.approx(hm.HUMANIZER_SHARE)
-
-
-def test_blend_with_no_detection_scores_and_misaligned_lengths():
-    # no detection weight at all: its 65% is spread evenly, the king still gets only his 35%
-    a = 0.65 / 3
-    assert hm.blend([0.0, 0.0, 0.0], [0.0, 1.0]) == pytest.approx([a, a + 0.35, a])
-    assert hm.blend([1.0, 1.0], [0.0, 0.5, 0.5]) == pytest.approx([0.325, 0.5])  # UID 2 not known yet
-
-
 def test_a_king_that_registered_again_is_not_paid_even_from_a_stale_leaderboard():
     """The evaluator drops a king whose hotkey re-registered (D-66); a validator holding an old envelope
     (the owner's server down) must not keep paying him 85%."""
@@ -199,9 +182,66 @@ def test_malformed_registrations_refused():
         hm.verify_envelope(envelope(["5Fb"], regs=[1, 2]), PUB, netuid=32, mechid=1, now=T0)
 
 
-def test_blend_never_gives_the_kings_more_than_their_share():
+# --- v5: two competitions, 50/50 ----------------------------------------------------------------------
+
+
+def denvelope(kings, *, now=T0, key=KEY, seq=None):
+    p = {
+        "schema": hm.DETECTOR_SCHEMA, "netuid": 32, "mechid": hm.DETECTOR_MECHID,
+        "seq": int(now * 1000) if seq is None else seq, "issued_at": now, "expires_at": now + 3 * 3600,
+        "kings": kings, "king_registered_at": [None] * len(kings), "shares_bp": [8500, 1000, 500],
+        "scores": [{"hotkey": h, "S": 0.7, "crowned_at": "2026-12-17T00:00:00+00:00"} for h in kings],
+    }
+    body = json.dumps(p, sort_keys=True, separators=(",", ":"))
+    return {"payload": body, "signature": key.sign(body.encode()).signature.hex(), "public_key": PUB}
+
+
+def dboard(env):
+    return hm.detector_leaderboard(["https://d"], PUB, 32, fetch=lambda u, t: env, now=Clock())
+
+
+def test_detector_board_reads_its_own_schema_only():
+    assert dboard(denvelope(["5Fc", "5Fa"])).dense(HOTKEYS) == pytest.approx(vec(u3=0.90, u1=0.10))
+    assert dboard(envelope(["5Fc"])).dense(HOTKEYS) is None  # a humanizer envelope is not a detector one
+    assert board({"https://a": denvelope(["5Fc"])}).dense(HOTKEYS) is None  # nor the other way round
+
+
+def test_combine_both_kings_50_50():
+    hum = vec(u1=0.85, u2=0.10, u3=0.05)
+    det = vec(u3=1.0)
+    out = hm.combine(hum, det, 4, burn_uid=0)
+    assert out == pytest.approx([0.0, 0.425, 0.05, 0.025 + 0.5])  # nothing burned
+    assert sum(out) == pytest.approx(1.0)
+
+
+def test_combine_a_competition_without_king_has_its_half_burned():
+    """Owner 2026-12-17: the half of a competition with no king goes to the subnet owner's UID (burn)."""
+    hum = vec(u1=0.85, u2=0.10, u3=0.05)
+    assert hm.combine(hum, None, 4, burn_uid=0) == pytest.approx([0.5, 0.425, 0.05, 0.025])
+    assert hm.combine(None, vec(u2=1.0), 4, burn_uid=0) == pytest.approx([0.5, 0.0, 0.5, 0.0])
+    assert hm.combine(hum, NONE, 4, burn_uid=0) == pytest.approx([0.5, 0.425, 0.05, 0.025])  # all zero = none
+
+
+def test_combine_no_king_at_all_burns_everything():
+    assert hm.combine(None, None, 4, burn_uid=0) == pytest.approx([1.0, 0.0, 0.0, 0.0])
     nan = float("nan")
-    out = hm.blend([nan, nan, nan, nan], [0.0, 0.0, 0.0, 1.0])
-    assert out[3] == pytest.approx(0.65 / 4 + 0.35) and sum(out) == pytest.approx(1.0)
-    out = hm.blend([0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0])
-    assert out == pytest.approx([0.1625, 0.1625, 0.1625, 0.5125])
+    assert hm.combine([nan, nan], [0.0, -1.0], 2, burn_uid=1) == pytest.approx([0.0, 1.0])
+
+
+def test_burn_uid_is_the_subnet_owner_hotkey():
+    assert hm.burn_uid(HOTKEYS, "5Fowner") == 0
+    assert hm.burn_uid(HOTKEYS, "5Fb") == 2
+    assert hm.burn_uid(HOTKEYS, "5Fgone") is None and hm.burn_uid(HOTKEYS, None) is None
+    # owner not found: the missing half is left out (never handed to the other competition)
+    # a share to burn and no burn UID: no weights this round (left out, the other half would be rescaled to
+    # 100% by the chain; all zero, bittensor spreads it over every UID)
+    assert hm.combine(vec(u1=1.0), None, 4, burn_uid=None) is None
+    assert hm.combine(None, None, 4, burn_uid=None) is None
+    assert hm.combine(None, None, 4, burn_uid=7) is None  # out of range
+    assert hm.combine(vec(u1=1.0), vec(u2=1.0), 4, burn_uid=None) == pytest.approx(vec(u1=0.5, u2=0.5))
+
+
+def test_combine_aligns_to_the_metagraph():
+    # a vector from an older metagraph (fewer UIDs) or a larger one (extra cut, then renormalized)
+    out = hm.combine([0.0, 1.0], [0.0, 0.0, 0.5, 0.5, 9.0], 4, burn_uid=0)
+    assert out == pytest.approx([0.0, 0.5, 0.25, 0.25])

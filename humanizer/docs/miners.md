@@ -7,7 +7,7 @@ metric is in [`spec.md`](spec.md).
 ## 1. What you build
 
 A **bundle**: one `bundle.tar` with your code, its Python wheels and your weights. It runs on one GPU, an H100 80GB
-HBM3 or, when none can be rented, an H200 (fit your code in 80 GB), with **no network**, within 60 minutes, and is at most **50 GB**. The layout, the entrypoint contract
+HBM3 or, when none can be rented, an H200 or H200 NVL (fit your code in 80 GB), with **no network**, within 60 minutes (counted from when your code starts: our download, checks and build never use your time), and is at most **50 GB**. The layout, the entrypoint contract
 (`humanize(items) -> list[str]`) and a complete working example are in
 [`examples/ref_humanizer`](../examples/ref_humanizer/README.md). Check your bundle locally before you pay:
 
@@ -173,6 +173,12 @@ never refunds twice; refunds are refused while one of your submissions is held. 
 [`billing-policy.md`](billing-policy.md#refunds).
 
 ## 6. Payouts
+
+> **v5 (on this branch; on `main` about a week after the announcement):** the humanizer competition and the
+> new detector competition ([`detector-miners.md`](detector-miners.md)) get **50% each** of every
+> validator's weights; the axon detection mechanism is retired (validators query no miners and need no GPU).
+> A competition with no miner king has its 50% **burned** (weight to the subnet owner's UID). The v4 text
+> below describes the split before v5.
 
 The competition gets 35% of every validator's weights (detection keeps 65%; SN32 v4, one weight vector)
 and pays 85% of it to the current king and 10% / 5% to the two previous kings with different hotkeys; the

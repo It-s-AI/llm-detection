@@ -54,3 +54,37 @@ def test_variation_selectors_and_braille_blank_are_removed():
     from humanizer_eval.gates.normalize import normalize
 
     assert normalize("T\ufe0fh\u2800e c\U000e0100ity")[0] == "The city"
+
+
+def test_control_characters_are_removed():
+    out, rep = normalize("The re\x1fsult of the st\x01udy was\x0b clear\x7f and pre\x85cise")
+    assert out == "The result of the study was clear and precise" and rep.removed_invisible == 5
+
+
+def test_unicode_line_and_paragraph_separators_become_newlines():
+    out, _ = normalize("one line two line three")
+    assert out == "one line\ntwo line\n\nthree"
+
+
+def test_words_written_only_with_lookalikes_are_mapped():
+    s, rep = normalize("τһе сар іѕ а good one")
+    assert s == "the cap is a good one" and rep.homoglyph_words == 4
+
+
+def test_armenian_and_ipa_lookalikes_are_mapped():
+    s, _ = normalize("yօu hօսe ıt cɑt")
+    assert s == "you houe it cat"
+
+
+def test_genuine_words_of_other_scripts_are_kept():
+    genuine = "λόγος слово բարեւ"
+    s, rep = normalize(f"the word {genuine} here")
+    assert genuine in s and rep.homoglyph_words == 0
+
+
+def test_small_capitals_lisu_and_cherokee_lookalikes_are_mapped():
+    assert normalize("ᴄᴏst of ꜱᴜpport")[0] == "cost of support"
+    assert normalize("ꓔhe ꓲt ꓢtudy")[0] == "The It Study"
+    assert normalize("Ꭲhe cat")[0] == "The cat"
+    assert normalize("ꭲhe")[0] == "the"  # Cherokee small letter
+    assert normalize("hеllᴏ")[0] == "hello"

@@ -84,6 +84,36 @@ class PileDataset(TextDataset):
         return dataset
 
 
+class PileShardDataset(TextDataset):
+    """Pile documents from a ``PileShardPool`` (the period builder): drawn uniformly from whole shards chosen
+    by the period's seed, not from a shard's head as the online stream above. The pool is already a uniform
+    sample, so no 1% thinning; its errors are not retried (a broken download must fail the build)."""
+
+    def __init__(self, max_prompt_len, pool):
+        self.pool = pool
+        super().__init__(max_prompt_len, 'text')
+
+    def get_iter(self):
+        return iter(self.pool)
+
+    def init_dataset(self):
+        return self.get_iter()
+
+    def filter_rules_pass(self, prompt, completion):
+        return True
+
+    def __next__(self):
+        el = next(self.dataset)
+        text = el[self.text_field].replace('\x00', '')
+        document_text = text[:int(self.max_prompt_len * 1.25)]
+        context_len = int(len(document_text) * np.random.uniform(0.25, 0.75))
+        return {'prompt': document_text[:context_len], 'real_completion': text[context_len:]}
+
+
+def _pile(max_prompt_len, pile_pool):
+    return PileShardDataset(max_prompt_len, pile_pool) if pile_pool is not None else PileDataset(max_prompt_len)
+
+
 class CommonCrawlDataset(TextDataset):
     def __init__(self, max_prompt_len):
         self.dumps_2023 = get_2023_dumps()
@@ -114,9 +144,9 @@ class CommonCrawlDataset(TextDataset):
 
 
 class HumanDataset(Iterator):
-    def __init__(self, max_prompt_len=1500):
+    def __init__(self, max_prompt_len=1500, pile_pool=None):
         super().__init__()
-        self.pile_dataset = PileDataset(max_prompt_len)
+        self.pile_dataset = _pile(max_prompt_len, pile_pool)
         self.common_crawl = CommonCrawlDataset(max_prompt_len)
 
     def __next__(self) -> dict:
@@ -133,9 +163,9 @@ class HumanDataset(Iterator):
 
 
 class PromptDataset(Iterator):
-    def __init__(self, max_prompt_len=1500):
+    def __init__(self, max_prompt_len=1500, pile_pool=None):
         super().__init__()
-        self.pile_dataset = PileDataset(max_prompt_len)
+        self.pile_dataset = _pile(max_prompt_len, pile_pool)
         self.common_crawl = CommonCrawlDataset(max_prompt_len)
         self.max_prompt_len = max_prompt_len
 

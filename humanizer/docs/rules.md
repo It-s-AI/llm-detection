@@ -13,6 +13,13 @@ decisions behind them are in [`spec.md`](spec.md) (`D-xx`). How to build and sub
 * The competition pays **85%** to the current king and **10% / 5%** to the two previous kings with
   **different hotkeys**. If there is no previous king (or it is the owner's baseline), its share goes to
   the current king. Nothing is burned.
+
+> **v5 (on this branch; on `main` about a week after the announcement):** the humanizer competition and the
+> new detector competition ([`detector-miners.md`](detector-miners.md)) get **50% each** of every
+> validator's weights; the axon detection mechanism is retired (validators query no miners and need no GPU).
+> A competition with no miner king has its 50% **burned** (weight to the subnet owner's UID). The v4 text
+> below describes the split before v5.
+
 * The competition gets **35%** of every validator's weights (detection keeps the other **65%**). The
   split and the 85/10/5 shares are constants of the validator code (SN32 v4, one weight vector); the
   leaderboard signed by the subnet owner says only who the kings are. If the owner's server is down,
@@ -165,7 +172,7 @@ is used for tests only and never decides a crown.
 * **The same detector models.** If a detector vendor changes its model during a period (a new version
   string, or two control texts from H scoring differently), evaluations pause until H and the king are
   rescored by the new model.
-* **The GPU:** every run, the king's included, uses one NVIDIA H100 80GB HBM3 (SXM) GPU, or an NVIDIA H200
+* **The GPU:** every run, the king's included, uses one NVIDIA H100 80GB HBM3 (SXM) GPU, or an NVIDIA H200 / H200 NVL
   when no single H100 HBM3 can be rented; never the slower H100 PCIe. Your code must fit in 80 GB.
 
 LLM judges are not deterministic across different texts, but the same text always gets the same verdict

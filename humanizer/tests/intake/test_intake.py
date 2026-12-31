@@ -1224,3 +1224,53 @@ def test_snapshot_coldkeys_link_the_owners(tmp_path):
     assert seen == [{"5A": "5C", "5B": "5C", "5gone": "5C"}]
     m.registration("5A")  # unchanged file: not read again
     assert len(seen) == 1
+
+
+def test_info_and_kings_show_the_kings_score_on_this_period(tmp_path):
+    """2026-12-18: only the king's margin at his coronation (another period) was public; miners took it for
+    the bar. The bar is his run on this period: its S is shown with the period."""
+    from humanizer_eval.evaluation.context import KingRun
+
+    w = World(tmp_path)
+    assert w.svc.info()["king_on_period"] is None  # no king run reader: nothing claimed
+    w.svc.king_run = lambda ctx: KingRun.load(w.env.king_run_path(ctx), KEY)
+    assert w.svc.king_on_period() is None  # no run on this period yet
+    rid = "sub-k-kingrun-fp-x"
+    w.store_for(w.ctx.period_id).set_stage(rid, "5Fking", "done", S=0.1322)
+    KingRun("sub-k", "5Fking", [], [], {}, record_id=rid).save(w.env.king_run_path(w.ctx), KEY)
+    bar = w.svc.info()["king_on_period"]
+    assert bar["S"] == 0.1322 and bar["period_id"] == w.ctx.period_id and bar["submission_id"] == "sub-k"
+    KingRun("baseline-identity", "owner-baseline", [], [], {}).save(w.env.king_run_path(w.ctx), KEY)
+    assert w.svc.king_on_period() is None  # the fixed baseline has no record: no number made up
+
+
+def test_defaults_retry_once_then_park(tmp_path):
+    """Owner 2026-12-18: no timed retry loop on our failures: one retry, then parked for the owner."""
+    w = World(tmp_path)
+    assert (w.worker.max_pauses, w.worker.max_attempts) == (1, 2)
+    m = SeedSigner(b"\x05" * 32).ss58_address
+    w.pay(m)
+    sid = w.svc.submit(m, bundle_url=URL, bundle_sha256=_sha(m), bundle_bytes=10)["submission_id"]
+    w.worker.ensure_king(w.ctx)
+    w.env.detectors = _failing_detectors(w.env.detectors, "gptzero")
+    assert w.worker.run_once()["state"] == "paused"
+    assert '"parked"' not in (w.queue.get(sid).note or "")
+    w.t[0] += 10_000
+    assert w.worker.run_once()["state"] == "paused"
+    assert '"parked"' in w.queue.get(sid).note and w.billing.accounts.hold(sid).status == "open"
+
+
+def test_a_late_row_waits_for_the_tao_at_most_an_hour_past_its_window(tmp_path):
+    from humanizer_eval.intake.service import LATE_GIVE_UP_S
+
+    w = _pay_world(tmp_path)
+    hk = "5Fhk-stuck"
+    sub = w.svc.submit(hk, bundle_url=URL, bundle_sha256=_sha("stuck"), bundle_bytes=10**9)
+    sid = sub["submission_id"]
+    w.svc._converting = lambda hotkey: True  # the deposit never settles (an RPC down, a bridge on hold)
+    w.t[0] = sub["payment"]["expires_ts"] + 60
+    w.converge()
+    assert w.queue.get(sid).state == "awaiting_payment"
+    w.t[0] = sub["payment"]["expires_ts"] + LATE_GIVE_UP_S + 1
+    w.converge()
+    assert w.queue.get(sid).state == "expired"

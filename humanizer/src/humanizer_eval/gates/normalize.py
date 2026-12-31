@@ -101,10 +101,60 @@ _HOMOGLYPHS = str.maketrans(
         "\u03a4": "T",  # Greek Capital Tau
         "\u03a5": "Y",  # Greek Capital Upsilon
         "\u03a7": "X",  # Greek Capital Chi
+        "\u03f2": "c",  # Greek Lunate Sigma
+        "\u03f9": "C",  # Greek Capital Lunate Sigma
+        "\u03f3": "j",  # Greek Letter Yot
+        "\u04af": "y",  # Cyrillic Small Straight U
+        "\u04ae": "Y",  # Cyrillic Capital Straight U
+        "\u0475": "v",  # Cyrillic Small Izhitsa
+        "\u0585": "o",  # Armenian Small Oh
+        "\u0555": "O",  # Armenian Capital Oh
+        "\u057d": "u",  # Armenian Small Seh
+        "\u054d": "U",  # Armenian Capital Seh
+        "\u0578": "n",  # Armenian Small Vo
+        "\u0570": "h",  # Armenian Small Ho
+        "\u0581": "g",  # Armenian Small Co
+        "\u0566": "q",  # Armenian Small Za
+        "\u0131": "i",  # Latin Small Dotless I
+        "\u0237": "j",  # Latin Small Dotless J
+        "\u0251": "a",  # Latin Small Alpha
+        "\u0269": "i",  # Latin Small Iota
     }
 )
+# Latin small capitals (NFKC keeps them): rendered like the lowercase letter
+_SMALL_CAPS = {
+    "\u1d00": "a", "\u0299": "b", "\u1d04": "c", "\u1d05": "d", "\u1d07": "e", "\ua730": "f",
+    "\u0262": "g", "\u029c": "h", "\u026a": "i", "\u1d0a": "j", "\u1d0b": "k", "\u029f": "l",
+    "\u1d0d": "m", "\u0274": "n", "\u1d0f": "o", "\u1d18": "p", "\ua7af": "q", "\u0280": "r",
+    "\ua731": "s", "\u1d1b": "t", "\u1d1c": "u", "\u1d20": "v", "\u1d21": "w", "\u028f": "y",
+    "\u1d22": "z",
+}  # fmt: skip
+# Lisu letters that render like Latin capitals
+_LISU = {
+    "\ua4d0": "B", "\ua4d1": "P", "\ua4d2": "d", "\ua4d3": "D", "\ua4d4": "T", "\ua4d6": "G", "\ua4d7": "K",
+    "\ua4d9": "J", "\ua4da": "C", "\ua4dc": "Z", "\ua4dd": "F", "\ua4df": "M", "\ua4e0": "N", "\ua4e1": "L",
+    "\ua4e2": "S", "\ua4e3": "R", "\ua4e6": "V", "\ua4e7": "H", "\ua4ea": "W", "\ua4eb": "X", "\ua4ec": "Y",
+    "\ua4ee": "A", "\ua4f0": "E", "\ua4f2": "I", "\ua4f3": "O", "\ua4f4": "U",
+}  # fmt: skip
+# Cherokee capitals that render like Latin letters; the Cherokee small letters (U+AB70..U+ABBF, which NFKC
+# keeps) render like small capitals of the same letters: mapped to the lowercase letter
+_CHEROKEE = {
+    "\u13a0": "D", "\u13a1": "R", "\u13a2": "T", "\u13a5": "i", "\u13a9": "Y", "\u13aa": "A", "\u13ab": "J",
+    "\u13ac": "E", "\u13b3": "W", "\u13b7": "M", "\u13bb": "H", "\u13bd": "Y", "\u13c0": "G", "\u13c2": "h",
+    "\u13c3": "Z", "\u13cf": "b", "\u13d2": "R", "\u13d4": "W", "\u13d5": "S", "\u13da": "S", "\u13de": "L",
+    "\u13df": "C", "\u13e2": "P", "\u13e6": "K", "\u13e7": "d", "\u13f4": "B",
+}  # fmt: skip
+_HOMOGLYPHS.update({ord(k): v for k, v in {**_SMALL_CAPS, **_LISU, **_CHEROKEE}.items()})
+_HOMOGLYPHS.update({ord(k) - 0x13A0 + 0xAB70: v.lower() for k, v in _CHEROKEE.items() if ord(k) < 0x13F0})
 _LATIN = re.compile(r"[A-Za-z]")
-_NONLATIN_LETTER = re.compile(_cls(range(0x0370, 0x0400), range(0x0400, 0x0500), range(0x0500, 0x0530)))
+_NONLATIN_LETTER = re.compile(
+    _cls(0x0131, 0x0237, range(0x0250, 0x02B0), range(0x0370, 0x0590), range(0x13A0, 0x1400),
+         range(0x1D00, 0x1D2C), range(0xA4D0, 0xA500), range(0xA730, 0xA732), 0xA7AF, range(0xAB70, 0xABC0))
+)  # fmt: skip
+#: letters of a word written only with look-alikes of Latin letters (and ASCII letters)
+_LOOKALIKE_OR_LATIN = frozenset(chr(c) for c in _HOMOGLYPHS) | frozenset(
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+)
 
 # Arabic (design 08, docs/design/04-gates.md "Arabic"): G0 removes only what is an evasion trick, never the
 # ordinary variation of human Arabic writing (inputs and the human reference are not normalized this way, so
@@ -180,13 +230,21 @@ class NormalizationReport:
 
 
 def _fix_homoglyph_word(word: str) -> str:
-    if _LATIN.search(word) and _NONLATIN_LETTER.search(word):
+    """Look-alikes mapped in a Latin word that mixes in other scripts, and in a word whose every letter is a
+    look-alike of a Latin one (a word with a letter that has no Latin look-alike is kept as written)."""
+    if not _NONLATIN_LETTER.search(word):
+        return word
+    if _LATIN.search(word) or all(ch in _LOOKALIKE_OR_LATIN for ch in word if ch.isalpha()):
         return word.translate(_HOMOGLYPHS)
     return word
 
 
 #: variation selectors, Mongolian free variation selectors, the braille blank: invisible to a reader
 _SELECTORS = re.compile("[\ufe00-\ufe0f\U000e0100-\U000e01ef\u180b-\u180f\u2800]")
+
+
+#: control characters (category Cc) other than tab and newline
+_CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]")
 
 
 def normalize(text: str, lang: str = "en") -> tuple[str, NormalizationReport]:
@@ -198,7 +256,9 @@ def normalize(text: str, lang: str = "en") -> tuple[str, NormalizationReport]:
     s, rep.removed_invisible = _INVISIBLE.subn("", s)
     s, n_sel = _SELECTORS.subn("", s)  # invisible, category Mn/So: not caught by the Cf filter below
     rep.removed_invisible += n_sel
-    s = s.replace("\r\n", "\n").replace("\r", "\n")
+    s = s.replace("\r\n", "\n").replace("\r", "\n").replace("\u2028", "\n").replace("\u2029", "\n\n")
+    s, n_ctl = _CONTROL.subn("", s)  # C0/C1 controls other than tab and newline (as pool/clean.py)
+    rep.removed_invisible += n_ctl
     # remaining format characters (category Cf) other than newlines/tabs
     s = "".join(ch for ch in s if unicodedata.category(ch) not in ("Cf", "Cs"))  # Cs: lone surrogates
     if lang == "ar":

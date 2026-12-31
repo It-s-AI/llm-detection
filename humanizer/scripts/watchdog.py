@@ -124,7 +124,7 @@ def main() -> int:
         problems.append(("disk", f"disk: {free_gb:.0f} GB free ({free_frac:.0%})"))
     facts.append(f"disk {free_gb:.0f} GB free")
     root = shutil.disk_usage("/")  # nothing of ours is there, but a full system disk breaks ssh and journald
-    if root.free < 2 * 2**30:
+    if root.free < 0.5 * 2**30:  # owner, 2026-12-16: alert at half a gigabyte
         problems.append(("root-disk", f"system disk /: {root.free / 2**30:.1f} GB free (everything of ours is on "
                          "the volume; free the system disk)"))  # fmt: skip
 
@@ -202,10 +202,7 @@ def main() -> int:
             me = lc.me()
             balance, burn = float(me.get("balance") or 0), float(me.get("burn_per_hour") or 0)
             facts.append(f"Lium ${balance:.0f} (burn ${burn:.2f}/h)")
-            if burn and balance / burn < 24:
-                problems.append(
-                    ("lium-runway", f"Lium: ${balance:.2f} left, {balance / burn:.0f} h at ${burn:.2f}/h")
-                )
+            problems += lium_balance_problems(balance, burn)
             reg = lc.registry.load()
             for p in lc.pods():  # live pods with our prefix, aged from our registry
                 name = str(p.get("pod_name") or p.get("name") or "")
@@ -254,6 +251,19 @@ def main() -> int:
             alerter.send(summary, dedupe=f"summary-{now.date()}", min_interval_s=86400)
     print(json.dumps({"problems": [t for _, t in problems], "facts": facts}))
     return 0
+
+
+#: the Lium balance alerted below this, whatever the burn (auto top-up has failed before)
+LIUM_MIN_BALANCE_USD = 25.0
+
+
+def lium_balance_problems(balance: float, burn: float) -> list[tuple[str, str]]:
+    out = []
+    if balance < LIUM_MIN_BALANCE_USD:
+        out.append(("lium-balance", f"Lium balance is ${balance:.2f} (under ${LIUM_MIN_BALANCE_USD:.0f})"))
+    if burn and balance / burn < 24:
+        out.append(("lium-runway", f"Lium: ${balance:.2f} left, {balance / burn:.0f} h at ${burn:.2f}/h"))
+    return out
 
 
 if __name__ == "__main__":

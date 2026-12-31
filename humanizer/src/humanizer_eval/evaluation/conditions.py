@@ -37,6 +37,7 @@ SCORING_MODULES = (
     "gates/judges.py",
     "gates/meaning.py",
     "gates/normalize.py",
+    "lang.py",
     "evaluation/pipeline.py",
     "evaluation/conditions.py",
     "scoring/metric.py",

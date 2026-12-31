@@ -248,7 +248,40 @@ def test_h160_mirror_is_bittensors_mapping():
 def test_tao_asked_covers_the_amount_the_buffer_and_the_bridge(tmp_path):
     r, _, _, _ = rail(tmp_path)
     wei = r.tao_for_cents(16_500)  # 165 USDC
-    assert wei / WEI == pytest.approx(165 * 1.05 / PRICE + BRIDGE_OUT_COST / WEI, abs=1e-4)
+    assert wei / WEI == pytest.approx(165 * 1.05 / PRICE + BRIDGE_OUT_COST * 1.05 / WEI, abs=1e-4)
+
+
+@pytest.mark.parametrize("cents", [1, 100, 150])
+def test_a_small_amount_asked_is_still_bridged_and_credited(tmp_path, cents):
+    r, route, acc, _ = rail(tmp_path)
+    send(r, route, HK, r.tao_for_cents(cents) / WEI)
+    assert r.incoming(HK)
+    assert settle_all(r, HK) >= cents and acc.balance(HK) >= cents
+
+
+@pytest.mark.parametrize("cents", [1, 100])
+def test_a_small_amount_asked_still_clears_the_minimum_when_the_bridge_cost_grows(tmp_path, cents, monkeypatch):
+    r, route, acc, _ = rail(tmp_path)
+    wei = r.tao_for_cents(cents)
+    monkeypatch.setattr(route, "bridge_out_cost", lambda amount: BRIDGE_OUT_COST * 103 // 100)  # fee/gas up 3%
+    send(r, route, HK, wei / WEI)
+    assert r.incoming(HK)
+    assert settle_all(r, HK) >= cents and acc.balance(HK) >= cents
+
+
+def test_reverted_bridge_calls_are_counted_since_the_last_bridge_that_went_through(tmp_path):
+    r, route, _acc, _ = rail(tmp_path)
+    for _ in range(2):  # two reverts, then a bridge that goes through
+        send(r, route, HK, 1.0)
+        route.revert_next = True
+        settle_all(r, HK, n=2)
+        assert settle_all(r, HK) > 0
+    send(r, route, HK, 1.0)
+    route.revert_next = True
+    settle_all(r, HK, n=2)
+    assert settle_all(r, HK) > 0  # 3 reverts in all, never 3 in a row: not stopped
+    reverts = [x for x in r.inbound(HK) if x["stage"] == "failed"]
+    assert len(reverts) == 3
 
 
 def test_each_deposit_is_bridged_whole_swapped_and_credited_in_usdc(tmp_path):
@@ -521,3 +554,31 @@ def test_a_refund_waits_while_the_treasury_lacks_the_usdc(tmp_path):
         with contextlib.suppress(Exception):
             r.drive_refund("k-w")
     assert r.refund_state("k-w")["stage"] == "delivered"
+
+
+def test_signer_lock_is_held_across_processes(tmp_path):
+    """The humanizer's and the detector's intakes sign with one treasury key (nonces from the node's pending
+    count) and serialized only per process: both could sign the same nonce, one tx dropped, its row stuck."""
+    import fcntl
+    import os
+
+    lock = tmp_path / "keys" / "tao_treasury.lock"
+    lock.parent.mkdir()
+    acc = Accounts(tmp_path / "b.sqlite")
+    r = TaoRail(tmp_path / "tao.sqlite", FakeRoute(), b"m" * 32, acc, TaoConfig(), signer_lock=lock)
+
+    def other_process_can_take_it():
+        fd = os.open(lock, os.O_RDWR | os.O_CREAT)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return True
+        except BlockingIOError:
+            return False
+        finally:
+            os.close(fd)
+
+    with r._lock, r._lock:  # re-entrant within the process (collect -> _advance_inbound)
+        assert not other_process_can_take_it()
+    assert other_process_can_take_it()
+    r.deposit("hk")
+    assert r.collect("hk") == 0  # the paths that sign still run under it

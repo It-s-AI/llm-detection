@@ -239,6 +239,7 @@ class OpenRouter:
         policy: RoutingPolicy = PUBLIC,
         purpose: str = "",
         reasoning: dict[str, Any] | None = None,
+        top_p: float | None = None,
     ) -> ChatResult:
         payload: dict[str, Any] = {
             "model": model,
@@ -250,6 +251,8 @@ class OpenRouter:
         }
         if seed is not None:
             payload["seed"] = seed
+        if top_p is not None:
+            payload["top_p"] = top_p
         if reasoning is not None:
             payload["reasoning"] = (
                 reasoning  # e.g. {"effort": "low"}; thinking tokens count toward max_tokens

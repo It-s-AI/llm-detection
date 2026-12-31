@@ -59,6 +59,11 @@ class Settings(BaseSettings):
     budget_openrouter_usd: float = 25.0
     budget_lium_usd: float = 50.0
     budget_phrasly_usd: float = 15.0
+    #: the detector competition's period builds (scripts/build_detector_period.py), paid by the owner on lines
+    #: of their own: never in the dynamic pool (the miners' money), reported apart. 0 (refused) until set:
+    #: inf on prod (each build is bounded by its own --max-usd and --max-hours), a finite dev cap in .env.v5
+    budget_detector_build_openrouter_usd: float = 0.0
+    budget_detector_build_lium_usd: float = 0.0
     #: the soft limit (scripts/watchdog.py): since this UTC time (ISO 8601) our spend on every paid service
     #: should stay under what miners paid in plus this gap; past it the owner gets an alert, nothing stops
     soft_limit_since: str = ""
@@ -87,6 +92,8 @@ class Settings(BaseSettings):
             "openrouter": self.budget_openrouter_usd,
             "lium": self.budget_lium_usd,
             "phrasly": self.budget_phrasly_usd,
+            "detector_build_openrouter": self.budget_detector_build_openrouter_usd,
+            "detector_build_lium": self.budget_detector_build_lium_usd,
             # It's AI is our own service: no cost, but still metered for visibility.
             "its_ai": float("inf"),
         }
