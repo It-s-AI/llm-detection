@@ -110,7 +110,7 @@ def cmd_eval(a) -> int:
 
         s = get_settings()
         client = LiumClient(s.lium_api_key, detector_ledger(s, a.state_dir), owner_lium_registry(),
-                            enabled=a.yes, floor_hours=s.lium_balance_floor_hours, max_price_per_hour=a.max_price,
+                            enabled=a.yes, auto_topup=s.lium_auto_topup, floor_hours=s.lium_balance_floor_hours, max_price_per_hour=a.max_price,
                             max_hours=a.max_hours, prefix=OWNER_POD_PREFIX)  # fmt: skip
         def rank(ex):
             if a.gpu:  # tests on a cheaper GPU; the competition itself runs on H100/H200 only (DD-21)

@@ -395,8 +395,9 @@ class LiumClient:
         burn = float(me.get("burn_per_hour") or 0.0)
         own_burn = sum(p.price_per_hour for p in self._own_active().values())
         other_burn = max(0.0, burn - own_burn)
-        floor = other_burn * self.floor_hours
-        # with auto top-up the account refills as it is spent: a positive balance is enough
+        # with auto top-up the account refills as it is spent: a positive balance is enough (no up-front cost,
+        # no runway kept for the other pods: a parallel pod must not refuse a paid run)
+        floor = 0.0 if self.auto_topup else other_burn * self.floor_hours
         needed = 0.0 if self.auto_topup else projected
         if balance <= 0 or balance - needed < floor:
             raise GuardError(
