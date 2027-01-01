@@ -191,6 +191,18 @@ def test_with_auto_top_up_a_positive_balance_is_enough_to_rent(tmp_path):
         c.check_can_rent(3.75, 3)
 
 
+def test_with_auto_top_up_other_pods_keep_no_runway(tmp_path):
+    """2027-01-01: a humanizer king pod ran beside the detector queue; the 48 h runway for it refused the
+    detector's paid run twice and halted the queue although the account tops itself up."""
+    fake = FakeLium(balance=49.31, burn=2.40)
+    c, _ = client(tmp_path, fake, max_price_per_hour=4.0, max_hours=3)
+    c.floor_hours = 48.0
+    with pytest.raises(GuardError, match="balance floor"):
+        c.check_can_rent(2.40, 3)
+    c.auto_topup = True
+    assert c.check_can_rent(2.40, 3)["floor"] == 0.0
+
+
 def test_a_failed_delete_of_a_pod_whose_id_contains_404_is_not_taken_as_gone(tmp_path, monkeypatch):
     pid = "11111111-2222-3333-4404-555555555555"
     monkeypatch.setattr(sys.modules[__name__], "NEW_ID", pid)

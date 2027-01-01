@@ -203,7 +203,7 @@ def main() -> int:
         return 1
 
     client = LiumClient(s.lium_api_key, led, owner_lium_registry(), enabled=a.yes,
-                        floor_hours=s.lium_balance_floor_hours, max_price_per_hour=a.max_price,
+                        auto_topup=s.lium_auto_topup, floor_hours=s.lium_balance_floor_hours, max_price_per_hour=a.max_price,
                         max_hours=a.max_hours, prefix=OWNER_POD_PREFIX)  # fmt: skip
     client.service = lium_line  # the owner pays the pod: its rent books to the build line, not the pool
     # --gpu is a comma-separated preference list: every match of the first, then of the next, ...
