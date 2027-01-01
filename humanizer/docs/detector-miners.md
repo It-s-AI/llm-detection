@@ -1,4 +1,4 @@
-# Mining the SN32 detector competition (v5, draft — not open yet)
+# Mining the SN32 detector competition (v5)
 
 You submit an AI-text **detector**. It scores the hidden texts of the current period. The best detector holds
 the crown, and the crown is paid. The rules are in [`detector-spec.md`](detector-spec.md). This page covers what
